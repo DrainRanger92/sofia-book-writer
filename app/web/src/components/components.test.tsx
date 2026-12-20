@@ -641,6 +641,33 @@ describe("переиспользуемые компоненты", () => {
     expect(close).toHaveFocus();
   });
 
+  it("BottomSheet с готовым содержимым шапки сохраняет доступное имя диалога и кнопку закрытия", () => {
+    render(
+      <BottomSheet
+        open
+        title="Просмотр черновика"
+        onClose={() => {}}
+        headerContent={<p>Бейджи и выбор цели</p>}
+      >
+        <p>Текст черновика</p>
+      </BottomSheet>,
+    );
+    const dialog = screen.getByRole("dialog", { name: "Просмотр черновика" });
+    expect(dialog).toHaveClass("theme-menu", "sheet__panel");
+    const labelledBy = dialog.getAttribute("aria-labelledby");
+    expect(labelledBy).toBeTruthy();
+    const label = document.getElementById(labelledBy ?? "");
+    expect(label).toHaveClass("visually-hidden");
+    expect(label).toHaveTextContent("Просмотр черновика");
+    expect(dialog.querySelector(".sheet__header-body")).toHaveTextContent(
+      "Бейджи и выбор цели",
+    );
+    expect(dialog.querySelector(".sheet__title")).toBeNull();
+    const close = screen.getByRole("button", { name: "Закрыть" });
+    expect(close.querySelector('[data-icon="close"]')).not.toBeNull();
+    expect(dialog).toHaveTextContent("Текст черновика");
+  });
+
   it("Tabs связывает вкладки и панели, оставляя неактивную панель в DOM с hidden", async () => {
     render(<TabsHarness />);
     const tablist = screen.getByRole("tablist", { name: "Способ правки" });

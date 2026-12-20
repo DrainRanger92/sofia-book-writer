@@ -149,6 +149,17 @@ T-008 обновил `tokens.test.ts` (+88/−18) в том же пакете, �
 `theme-desk-ink-2`) и правило `.state__icon` в `components.test` (факты
 `184`–`185`, ADR-091).
 
+Цикл 44 T-009 — `tokens.test.ts` (+21/−3) обновлён одним пакетом с CSS;
+целевой прогон 6 файлов поймал 1 failed в `tokens.test.ts` («переносит
+длинные подписи и держит зоны нажатия ≥44 px на всех экранах») после
+удаления старых правил шторки, исправлено правкой `components.css` (затем
+`tokens.test` 51 passed, `components.test` 33 passed); новые
+`.drafts__target-select`/`.drafts__sheet-footer` проверены по живым
+селекторам, 44 px и 320–430 px; старые `.drafts__sheet-target`/
+`.drafts__sheet-book`/`.drafts__rename`/`.drafts__rename-actions`/
+`.drafts__selects`/`.drafts__title-row` удалены вместе с ожиданиями старых
+подписей и второго `<time>` (факты `186`–`187`, ADR-092).
+
 ## Связанные
 
 - Скилы: `test-gates` (поведение/контракт вместо текста), `ui-kit` (классы

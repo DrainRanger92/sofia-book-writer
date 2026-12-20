@@ -557,6 +557,16 @@ textarea.field__control {
   border-bottom: 1px solid var(--menu-border);
 }
 
+.sheet__header-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.draft-sheet .sheet__header {
+  border-bottom: 0;
+  padding-bottom: var(--space-1);
+}
+
 .sheet__title {
   flex: 1 1 auto;
   min-width: 0;
@@ -2527,21 +2537,28 @@ textarea.field__control {
   overflow-wrap: anywhere;
 }
 
+.drafts__text-card {
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--paper-line);
+  border-radius: var(--radius-lg);
+}
+
 .drafts__full-text {
   margin: 0;
-  padding: var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-muted);
-  color: var(--text);
-  /* Полный текст прокручивается внутри блока и не обрезается: высота
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--paper-ink);
+  /* Полный текст прокручивается внутри карточки и не обрезается: высота
      ограничена для длинной записи, переводы строк и все символы сохранены. */
   max-height: 40vh;
   overflow-y: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-size: var(--font-size-md);
-  line-height: var(--line-height);
+  font-family: var(--font-display);
+  font-size: var(--font-size-body-lg);
+  line-height: var(--line-height-body-lg);
 }
 
 .drafts__variants {
@@ -2716,61 +2733,160 @@ textarea.field__control {
 .drafts__sheet {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-4);
   min-width: 0;
 }
 
 .drafts__sheet-head {
   display: flex;
   flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.drafts__sheet-target-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.drafts__target-select {
+  max-width: 100%;
+  min-width: 0;
+  min-height: var(--tap-min);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--paper-line);
+  border-radius: var(--radius-pill);
+  font-family: var(--font-body);
+  font-size: var(--font-size-label-sm);
+  line-height: var(--line-height-label-sm);
+  overflow-wrap: anywhere;
+  transition:
+    border-color var(--motion-state) var(--ease-state),
+    background-color var(--motion-state) var(--ease-state),
+    color var(--motion-state) var(--ease-state);
+}
+
+.drafts__target-select:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+  box-shadow: var(--focus-ring-shadow);
+}
+
+.drafts__sheet-meta {
+  margin: 0;
+  min-width: 0;
+  color: var(--paper-ink-2);
+  font-family: var(--font-body);
+  font-size: var(--font-size-label-md);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--line-height-label-md);
+  overflow-wrap: anywhere;
+}
+
+.drafts__title-block {
+  display: flex;
+  flex-direction: column;
   gap: var(--space-1);
   min-width: 0;
 }
 
-.drafts__sheet-target,
-.drafts__sheet-book,
-.drafts__sheet-meta {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height);
-  overflow-wrap: anywhere;
-}
-
-.drafts__sheet-meta {
-  font-variant-numeric: tabular-nums;
-}
-
-.drafts__title-row {
+.drafts__title-display {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
+  width: 100%;
   min-width: 0;
+  min-height: var(--tap-min);
+  padding: var(--space-1) 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: opacity var(--motion-state) var(--ease-state);
+}
+
+.drafts__title-display:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.drafts__title-display:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+  box-shadow: var(--focus-ring-shadow);
 }
 
 .drafts__sheet-title {
-  margin: 0;
   flex: 1 1 auto;
   min-width: 0;
-  color: var(--text);
+  margin: 0;
+  color: var(--paper-ink-2);
   font-family: var(--font-display);
-  font-size: var(--font-size-title-lg);
+  font-size: var(--font-size-headline-md);
   font-style: italic;
-  font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-tight);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--letter-spacing-headline-md);
+  line-height: var(--line-height-headline-md);
+  overflow: hidden;
   overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.drafts__rename {
+.drafts__title-edit-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: var(--space-6);
+  height: var(--space-6);
+  border-radius: var(--radius-pill);
+  font-size: var(--font-size-title-lg);
+  line-height: 1;
+  opacity: 0.85;
+}
+
+.drafts__title-edit {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
   min-width: 0;
 }
 
-.drafts__rename-actions,
+.drafts__title-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: var(--tap-min);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--paper-line);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-display);
+  font-size: var(--font-size-headline-md);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-headline-md);
+  overflow-wrap: anywhere;
+}
+
+.drafts__title-input:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+  box-shadow: var(--focus-ring-shadow);
+}
+
+.drafts__title-save {
+  flex-shrink: 0;
+  border-radius: var(--radius-pill);
+}
+
 .drafts__sheet-actions {
   display: flex;
   flex-wrap: wrap;
@@ -2778,17 +2894,26 @@ textarea.field__control {
   min-width: 0;
 }
 
-.drafts__rename-actions > .button,
 .drafts__sheet-actions > .button {
   flex: 1 1 auto;
   text-align: center;
 }
 
-.drafts__selects {
+.drafts__sheet-footer {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
   min-width: 0;
+}
+
+.drafts__sheet-footer > .drafts__delete-button {
+  flex: 0 0 auto;
+}
+
+.drafts__sheet-footer > .drafts__commit-button {
+  flex: 1 1 auto;
+  text-align: center;
 }
 
 .drafts__variant {

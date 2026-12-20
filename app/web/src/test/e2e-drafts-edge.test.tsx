@@ -125,10 +125,13 @@ describe("e2e TMA: черновики — удалённая глава, busy и
     ).toBe("");
 
     // Выбор другой книги и главы в шторке: черновик пишется в выбранную цель.
-    const bookSelect = await within(sheet).findByLabelText("Книга");
-    await user.selectOptions(bookSelect, chosenBook.id);
-    const chapterSelect = await within(sheet).findByLabelText("Глава");
-    await user.selectOptions(chapterSelect, chosenChapterId);
+    const targetSelect = await within(sheet).findByLabelText("Целевая глава");
+    expect(
+      await within(targetSelect).findByRole("option", {
+        name: CHOSEN_TITLE,
+      }),
+    ).toBeInTheDocument();
+    await user.selectOptions(targetSelect, chosenChapterId);
     await user.click(
       within(sheet).getByRole("button", { name: "Записать в главу" }),
     );

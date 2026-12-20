@@ -12,6 +12,11 @@ export interface BottomSheetProps {
   className?: string | undefined;
   /** Поле/кнопка, на которое перевести фокус при открытии (например, поле формы). */
   initialFocusRef?: { readonly current: HTMLElement | null } | undefined;
+  /**
+   * Содержимое шапки вместо видимого заголовка (например, бейджи и выбор цели
+   * в шторке черновика). Доступное имя диалога сохраняется скрытым `h2`.
+   */
+  headerContent?: ReactNode | undefined;
 }
 
 const FOCUSABLE_SELECTOR = [
@@ -45,6 +50,7 @@ export function BottomSheet({
   closeLabel = "Закрыть",
   className,
   initialFocusRef,
+  headerContent,
 }: BottomSheetProps): ReactNode {
   const generatedId = useId();
   const headingId = titleId ?? `${generatedId}-title`;
@@ -132,6 +138,7 @@ export function BottomSheet({
   const classes = ["sheet", className ?? ""]
     .filter((item) => item !== "")
     .join(" ");
+  const hasHeaderContent = headerContent !== undefined && headerContent !== null;
 
   return createPortal(
     <div className={classes}>
@@ -150,10 +157,25 @@ export function BottomSheet({
         aria-labelledby={headingId}
         tabIndex={-1}
       >
-        <div className="sheet__header">
-          <h2 className="sheet__title" id={headingId}>
-            {title}
-          </h2>
+        <div
+          className={
+            hasHeaderContent
+              ? "sheet__header sheet__header--custom"
+              : "sheet__header"
+          }
+        >
+          {hasHeaderContent ? (
+            <>
+              <h2 className="visually-hidden" id={headingId}>
+                {title}
+              </h2>
+              <div className="sheet__header-body">{headerContent}</div>
+            </>
+          ) : (
+            <h2 className="sheet__title" id={headingId}>
+              {title}
+            </h2>
+          )}
           <button
             type="button"
             className="sheet__close"

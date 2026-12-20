@@ -860,7 +860,7 @@ describe("экран «Черновики»: действия карточек �
       name: "Просмотр черновика",
     });
     expect(within(dialog).getByText("Цель не выбрана")).toBeInTheDocument();
-    expect(within(dialog).getByLabelText("Книга")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Целевая глава")).toBeInTheDocument();
     expect(
       server.callsTo(`/api/dictation/texts/${DRAFT_TEXT_ID_1}/confirm`, "POST"),
     ).toHaveLength(0);

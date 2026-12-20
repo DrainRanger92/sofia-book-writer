@@ -32,6 +32,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  useQueries,
   useQuery,
   useQueryClient,
   type QueryClient,
@@ -64,7 +65,7 @@ import { newIdempotencyKey } from "../lib/uuid";
 import { BottomSheet } from "../components/BottomSheet";
 import { StatusBadge, type BadgeTone } from "../components/Badge";
 import { Button } from "../components/Button";
-import { Field } from "../components/Field";
+import { Icon } from "../components/Icon";
 import { InlineConfirm } from "../components/InlineConfirm";
 import { ErrorState, Loading } from "../components/States";
 import { SegmentedTabs } from "../components/Tabs";
@@ -192,16 +193,6 @@ export function draftTitleLabel(title: string | null): string {
   return trimmed === "" ? NO_TITLE_LABEL : trimmed;
 }
 
-/** Подпись цели записи для карточки и шторки. */
-export function draftTargetLabel(
-  target: DictationTextListItem["target"],
-): string {
-  if (target === null) {
-    return NO_TARGET_LABEL;
-  }
-  return `Целевая глава: ${target.chapterTitle}`;
-}
-
 const DRAFT_DATE_FORMATTER = new Intl.DateTimeFormat("ru-RU", {
   day: "numeric",
   month: "short",
@@ -218,7 +209,10 @@ export function formatDraftMoment(iso: string): string {
   return DRAFT_DATE_FORMATTER.format(date);
 }
 
-/** Бейджи состояния/статуса форматирования: `StatusBadge` с тонами. */
+/**
+ * Бейджи шапки шторки: бейдж «Черновик» как в макете и бейдж статуса
+ * (состояние 009 или этап форматирования) на токенах дизайн-системы.
+ */
 export function DraftStatusBadges({
   state,
   formatStatus,
@@ -227,23 +221,35 @@ export function DraftStatusBadges({
   formatStatus: ApiDictationFormatStatus;
 }): ReactNode {
   const status = statusLabels(state, formatStatus);
+  const draftStage = state === "draft" ? status.stage : null;
+  const draftStageTone = state === "draft" ? status.stageTone : null;
   return (
     <div className="drafts__badges">
       <StatusBadge
-        tone={badgeTone(status.tone)}
-        className={`drafts__status drafts__status--${status.tone}`}
+        tone="neutral"
+        dot={false}
+        className="drafts__status drafts__status--draft theme-paper-btn"
       >
-        {status.primary}
+        {STATUS_DRAFT}
       </StatusBadge>
-      {status.stage !== null && status.stageTone !== null ? (
+      {state === "draft" ? (
+        draftStage !== null && draftStageTone !== null ? (
+          <StatusBadge
+            tone={badgeTone(draftStageTone)}
+            dot={false}
+            className={`drafts__stage drafts__stage--${draftStageTone}`}
+          >
+            {draftStage}
+          </StatusBadge>
+        ) : null
+      ) : (
         <StatusBadge
-          tone={badgeTone(status.stageTone)}
-          dot={false}
-          className={`drafts__stage drafts__stage--${status.stageTone}`}
+          tone={badgeTone(status.tone)}
+          className={`drafts__status drafts__status--${status.tone}`}
         >
-          {status.stage}
+          {status.primary}
         </StatusBadge>
-      ) : null}
+      )}
     </div>
   );
 }
@@ -413,15 +419,12 @@ export function DraftSheet({
   const chaptersApi = useChaptersApi();
   const queryClient = useQueryClient();
   const fieldId = useId();
-  const titleInputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(
-    null,
-  );
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
 
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(item.title ?? "");
   const [renameError, setRenameError] = useState<string | null>(null);
   const [variant, setVariant] = useState<ApiDictationTextVariant>("raw");
-  const [bookChoice, setBookChoice] = useState<string | null>(null);
   const [explicitChapterId, setExplicitChapterId] = useState<string | null>(
     null,
   );
@@ -488,58 +491,59 @@ export function DraftSheet({
     queryFn: ({ signal }) => booksApi.list({ signal }),
   });
   const books = booksQuery.data?.books ?? [];
-  const targetBookId = item.target?.bookId ?? null;
-  const targetBookAvailable =
-    targetBookId !== null &&
-    (booksQuery.isPending || books.some((book) => book.id === targetBookId));
-  const effectiveBookId =
-    bookChoice ??
-    (targetBookAvailable ? targetBookId : null) ??
-    booksQuery.data?.activeBookId ??
-    books[0]?.id ??
-    null;
-
-  const chaptersQuery = useQuery({
-    queryKey: queryKeys.structure(effectiveBookId ?? ""),
-    queryFn: ({ signal }) =>
-      chaptersApi.structure(effectiveBookId ?? "", { signal }),
-    enabled: effectiveBookId !== null,
+  const bookStructureQueries = useQueries({
+    queries: books.map((book) => ({
+      queryKey: queryKeys.structure(book.id),
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        chaptersApi.structure(book.id, { signal }),
+    })),
   });
-  const chapters = chaptersQuery.data?.chapters ?? [];
-  const targetChapterAvailable =
-    item.target !== null &&
-    item.target.bookId === effectiveBookId &&
-    (chaptersQuery.isPending ||
-      chapters.some((chapter) => chapter.id === item.target?.chapterId));
+  const chaptersByBook = new Map<
+    string,
+    ChapterStructure["chapters"]
+  >();
+  for (const query of bookStructureQueries) {
+    if (query.data) {
+      chaptersByBook.set(query.data.book.id, query.data.chapters);
+    }
+  }
+  const structuresPending =
+    booksQuery.isSuccess && bookStructureQueries.some((query) => query.isPending);
+  const structureError =
+    bookStructureQueries.find((query) => query.isError) ?? null;
+  const anyChapters = books.some(
+    (book) => (chaptersByBook.get(book.id)?.length ?? 0) > 0,
+  );
+  const targetChapterAvailable = (() => {
+    const target = item.target;
+    if (target === null || !booksQuery.isSuccess) {
+      return false;
+    }
+    const chapters = chaptersByBook.get(target.bookId);
+    if (chapters !== undefined) {
+      return chapters.some((chapter) => chapter.id === target.chapterId);
+    }
+    const index = books.findIndex((book) => book.id === target.bookId);
+    if (index === -1) {
+      return false;
+    }
+    return bookStructureQueries[index]?.isPending === true;
+  })();
   const selectedChapterValue =
     explicitChapterId ??
     (targetChapterAvailable ? item.target?.chapterId ?? "" : "");
-  const targetStillSelected =
-    explicitChapterId === null &&
-    item.target !== null &&
-    effectiveBookId === item.target.bookId &&
-    targetChapterAvailable;
-
-  const explicitChapter =
-    explicitChapterId === null
-      ? null
-      : chapters.find((chapter) => chapter.id === explicitChapterId) ?? null;
-  const selectedBook =
-    effectiveBookId === null
-      ? null
-      : books.find((book) => book.id === effectiveBookId) ?? null;
-  const targetSummaryTitle =
-    explicitChapter !== null
-      ? explicitChapter.title
-      : targetStillSelected
-        ? item.target?.chapterTitle ?? null
-        : null;
-  const targetSummaryBook =
-    explicitChapter !== null
-      ? selectedBook?.title ?? null
-      : targetStillSelected
-        ? item.target?.bookTitle ?? null
-        : null;
+  const selectedChapterBookId = (() => {
+    const chapterId = explicitChapterId ?? item.target?.chapterId ?? null;
+    if (chapterId === null) {
+      return undefined;
+    }
+    for (const [bookId, chapters] of chaptersByBook) {
+      if (chapters.some((chapter) => chapter.id === chapterId)) {
+        return bookId;
+      }
+    }
+    return undefined;
+  })();
 
   const hasFormattedDetail =
     detail !== null &&
@@ -552,10 +556,6 @@ export function DraftSheet({
     variant === "formatted" && formattedAvailable ? "formatted" : "raw";
 
   const pending = pendingAction !== null;
-  const chapterRequired =
-    bookChoice !== null &&
-    explicitChapterId === null &&
-    bookChoice !== item.target?.bookId;
 
   const actionKeyFor = (action: string): string => {
     if (actionKeyRef.current?.action === action) {
@@ -666,9 +666,6 @@ export function DraftSheet({
   };
 
   const runConfirm = async (): Promise<void> => {
-    if (chapterRequired) {
-      return;
-    }
     if (!beginAction("confirm")) {
       return;
     }
@@ -691,7 +688,7 @@ export function DraftSheet({
         const bookId =
           chapterId === undefined
             ? item.target?.bookId
-            : effectiveBookId ?? undefined;
+            : selectedChapterBookId;
         removeDraftFromCaches(queryClient, item.id);
         putConfirmedDraftChapter(
           queryClient,
@@ -744,194 +741,189 @@ export function DraftSheet({
     }
   };
 
+  const cancelTitleEdit = (): void => {
+    if (pendingAction === "rename") {
+      return;
+    }
+    setEditingTitle(false);
+    setTitleDraft(item.title ?? "");
+    setRenameError(null);
+  };
+
   const titleLabel = draftTitleLabel(item.title);
-  const titleFieldId = `${fieldId}-title`;
-  const bookFieldId = `${fieldId}-book`;
-  const chapterFieldId = `${fieldId}-chapter`;
   const variantHintId = `${fieldId}-variant-hint`;
+  const showFormatAction =
+    item.formatStatus === "idle" || item.formatStatus === "failed";
+  const showDraftAction = item.state === "unconfirmed";
+  const headerContent = missing ? undefined : (
+    <div className="drafts__sheet-head">
+      <DraftStatusBadges state={item.state} formatStatus={item.formatStatus} />
+      <div className="drafts__sheet-target-row">
+        <select
+          className="drafts__target-select theme-paper-input"
+          aria-label="Целевая глава"
+          value={selectedChapterValue}
+          disabled={pending}
+          onChange={(event) => {
+            actionKeyRef.current = null;
+            const next = event.target.value;
+            setExplicitChapterId(next === "" ? null : next);
+            setActionError(null);
+            setNotice(null);
+          }}
+        >
+          <option value="">{NO_TARGET_LABEL}</option>
+          {books.map((book) => {
+            const chapters = chaptersByBook.get(book.id) ?? [];
+            if (chapters.length === 0) {
+              return null;
+            }
+            return (
+              <optgroup key={book.id} label={book.title}>
+                {chapters.map((chapter) => (
+                  <option key={chapter.id} value={chapter.id}>
+                    {chapter.title}
+                  </option>
+                ))}
+              </optgroup>
+            );
+          })}
+        </select>
+        <span className="drafts__sheet-meta theme-paper-ink-2">
+          <time dateTime={item.updatedAt}>
+            {formatDraftMoment(item.updatedAt)}
+          </time>
+        </span>
+      </div>
+    </div>
+  );
   return (
     <BottomSheet
       open
       title="Просмотр черновика"
       onClose={onClose}
       className="draft-sheet"
+      headerContent={headerContent}
     >
       {missing ? (
         <ErrorState title="Не найдено." message={NOT_FOUND_MESSAGE} />
       ) : (
         <div className="drafts__sheet">
-          <div className="drafts__sheet-head">
-            <DraftStatusBadges
-              state={item.state}
-              formatStatus={item.formatStatus}
-            />
-            <p className="drafts__sheet-target">
-              {targetSummaryTitle === null
-                ? NO_TARGET_LABEL
-                : `Целевая глава: ${targetSummaryTitle}`}
-            </p>
-            {targetSummaryBook !== null ? (
-              <p className="drafts__sheet-book">Книга: {targetSummaryBook}</p>
-            ) : null}
-            <p className="drafts__sheet-meta">
-              Создан:{" "}
-              <time dateTime={item.createdAt}>
-                {formatDraftMoment(item.createdAt)}
-              </time>
-              {" · "}
-              Изменён:{" "}
-              <time dateTime={item.updatedAt}>
-                {formatDraftMoment(item.updatedAt)}
-              </time>
-            </p>
-          </div>
+          {booksQuery.isPending ? <Loading label="Загрузка книг…" /> : null}
+          {booksQuery.isError ? (
+            <div className="state state--error" role="alert">
+              <p className="state__text">
+                {describeError(booksQuery.error, BOOKS_FAILED_MESSAGE)}
+              </p>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  void booksQuery.refetch();
+                }}
+              >
+                Повторить
+              </Button>
+            </div>
+          ) : null}
+          {booksQuery.isSuccess && books.length === 0 ? (
+            <p className="field__hint">Книг пока нет.</p>
+          ) : null}
+          {structuresPending ? <Loading label="Загрузка глав…" /> : null}
+          {structureError !== null ? (
+            <div className="state state--error" role="alert">
+              <p className="state__text">
+                {describeError(structureError.error, CHAPTERS_FAILED_MESSAGE)}
+              </p>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  for (const query of bookStructureQueries) {
+                    if (query.isError) {
+                      void query.refetch();
+                    }
+                  }
+                }}
+              >
+                Повторить
+              </Button>
+            </div>
+          ) : null}
+          {booksQuery.isSuccess &&
+          books.length > 0 &&
+          !structuresPending &&
+          structureError === null &&
+          !anyChapters ? (
+            <p className="field__hint">В книге пока нет глав.</p>
+          ) : null}
 
-          <div className="drafts__rename-block">
+          <div className="drafts__title-block">
             {editingTitle ? (
-              <div className="drafts__rename">
-                <div id={titleFieldId}>
-                  <Field
-                    label="Название черновика"
-                    value={titleDraft}
-                    onChange={(value) => {
-                      setTitleDraft(value);
-                      setRenameError(null);
-                    }}
-                    placeholder="Название черновика…"
-                    disabled={pendingAction === "rename"}
-                    error={renameError ?? undefined}
-                    inputRef={titleInputRef}
-                  />
-                </div>
-                <div className="drafts__rename-actions">
-                  <Button
-                    loading={pendingAction === "rename"}
-                    disabled={pending && pendingAction !== "rename"}
-                    onClick={() => {
+              <div className="drafts__title-edit">
+                <input
+                  ref={titleInputRef}
+                  className="drafts__title-input theme-paper-input"
+                  type="text"
+                  aria-label="Название черновика"
+                  placeholder="Название черновика…"
+                  value={titleDraft}
+                  disabled={pendingAction === "rename"}
+                  onChange={(event) => {
+                    setTitleDraft(event.target.value);
+                    setRenameError(null);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
                       void saveTitle();
-                    }}
-                  >
-                    Сохранить
-                  </Button>
-                </div>
+                    } else if (event.key === "Escape") {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      cancelTitleEdit();
+                    }
+                  }}
+                />
+                <Button
+                  variant="secondary"
+                  className="drafts__title-save theme-active-badge"
+                  aria-label="Сохранить название"
+                  loading={pendingAction === "rename"}
+                  disabled={pending && pendingAction !== "rename"}
+                  onClick={() => {
+                    void saveTitle();
+                  }}
+                >
+                  <Icon name="check" />
+                </Button>
               </div>
             ) : (
-              <div className="drafts__title-row">
-                <h3 className="drafts__sheet-title">{titleLabel}</h3>
-                <Button
-                  variant="secondary"
-                  className="drafts__rename-trigger"
-                  disabled={pending}
-                  onClick={() => {
-                    setEditingTitle(true);
-                    setTitleDraft(item.title ?? "");
-                    setRenameError(null);
-                    setActionError(null);
-                    setNotice(null);
-                  }}
+              <button
+                type="button"
+                className="drafts__title-display"
+                aria-label="Изменить название черновика"
+                disabled={pending}
+                onClick={() => {
+                  setEditingTitle(true);
+                  setTitleDraft(item.title ?? "");
+                  setRenameError(null);
+                  setActionError(null);
+                  setNotice(null);
+                }}
+              >
+                <h2 className="drafts__sheet-title theme-paper-ink-2">
+                  {titleLabel}
+                </h2>
+                <span
+                  className="drafts__title-edit-icon theme-paper-ink-2"
+                  aria-hidden="true"
                 >
-                  Изменить название
-                </Button>
-              </div>
+                  <Icon name="edit" />
+                </span>
+              </button>
             )}
-          </div>
-
-          <div className="drafts__selects">
-            {booksQuery.isPending ? <Loading label="Загрузка книг…" /> : null}
-            {booksQuery.isError ? (
-              <div className="state state--error" role="alert">
-                <p className="state__text">
-                  {describeError(booksQuery.error, BOOKS_FAILED_MESSAGE)}
-                </p>
-                <Button
-                  variant="secondary"
-                  onClick={() => {
-                    void booksQuery.refetch();
-                  }}
-                >
-                  Повторить
-                </Button>
-              </div>
-            ) : null}
-            {booksQuery.isSuccess && books.length === 0 ? (
-              <p className="field__hint">Книг пока нет.</p>
-            ) : null}
-            {booksQuery.isSuccess && books.length > 0 ? (
-              <>
-                <label className="field__label" htmlFor={bookFieldId}>
-                  Книга
-                </label>
-                <select
-                  id={bookFieldId}
-                  className="field__control"
-                  value={effectiveBookId ?? ""}
-                  disabled={pending}
-                  onChange={(event) => {
-                    actionKeyRef.current = null;
-                    setBookChoice(event.target.value);
-                    setExplicitChapterId(null);
-                    setActionError(null);
-                    setNotice(null);
-                  }}
-                >
-                  {books.map((book) => (
-                    <option key={book.id} value={book.id}>
-                      {book.title}
-                    </option>
-                  ))}
-                </select>
-              </>
-            ) : null}
-
-            {effectiveBookId !== null && chaptersQuery.isPending ? (
-              <Loading label="Загрузка глав…" />
-            ) : null}
-            {effectiveBookId !== null && chaptersQuery.isError ? (
-              <div className="state state--error" role="alert">
-                <p className="state__text">
-                  {describeError(chaptersQuery.error, CHAPTERS_FAILED_MESSAGE)}
-                </p>
-                <Button
-                  variant="secondary"
-                  onClick={() => {
-                    void chaptersQuery.refetch();
-                  }}
-                >
-                  Повторить
-                </Button>
-              </div>
-            ) : null}
-            {effectiveBookId !== null &&
-            chaptersQuery.isSuccess &&
-            chapters.length === 0 ? (
-              <p className="field__hint">В книге пока нет глав.</p>
-            ) : null}
-            {chapters.length > 0 ? (
-              <>
-                <label className="field__label" htmlFor={chapterFieldId}>
-                  Глава
-                </label>
-                <select
-                  id={chapterFieldId}
-                  className="field__control"
-                  value={selectedChapterValue}
-                  disabled={pending}
-                  onChange={(event) => {
-                    actionKeyRef.current = null;
-                    const next = event.target.value;
-                    setExplicitChapterId(next === "" ? null : next);
-                    setActionError(null);
-                    setNotice(null);
-                  }}
-                >
-                  <option value="">Выберите главу</option>
-                  {chapters.map((chapter) => (
-                    <option key={chapter.id} value={chapter.id}>
-                      {chapter.title}
-                    </option>
-                  ))}
-                </select>
-              </>
+            {renameError !== null ? (
+              <p className="field__error drafts__sheet-error" role="alert">
+                {renameError}
+              </p>
             ) : null}
           </div>
 
@@ -980,44 +972,48 @@ export function DraftSheet({
             </div>
           ) : null}
           {detail !== null ? (
-            <div
-              className="drafts__full-text"
-              data-variant={effectiveVariant}
-            >
-              {effectiveVariant === "formatted"
-                ? detail.formattedText ?? ""
-                : detail.rawText}
+            <div className="drafts__text-card theme-paper-btn">
+              <div
+                className="drafts__full-text theme-paper-ink"
+                data-variant={effectiveVariant}
+              >
+                {effectiveVariant === "formatted"
+                  ? detail.formattedText ?? ""
+                  : detail.rawText}
+              </div>
             </div>
           ) : null}
 
-          <div className="drafts__sheet-actions">
-            {item.formatStatus === "idle" || item.formatStatus === "failed" ? (
-              <Button
-                variant="secondary"
-                loading={pendingAction === "format"}
-                disabled={pending && pendingAction !== "format"}
-                onClick={() => {
-                  void runFormat();
-                }}
-              >
-                {item.formatStatus === "failed"
-                  ? "Повторить форматирование"
-                  : "Отформатировать"}
-              </Button>
-            ) : null}
-            {item.state === "unconfirmed" ? (
-              <Button
-                variant="secondary"
-                loading={pendingAction === "draft"}
-                disabled={pending && pendingAction !== "draft"}
-                onClick={() => {
-                  void runSaveDraft();
-                }}
-              >
-                Сохранить в черновик
-              </Button>
-            ) : null}
-          </div>
+          {showFormatAction || showDraftAction ? (
+            <div className="drafts__sheet-actions">
+              {showFormatAction ? (
+                <Button
+                  variant="secondary"
+                  loading={pendingAction === "format"}
+                  disabled={pending && pendingAction !== "format"}
+                  onClick={() => {
+                    void runFormat();
+                  }}
+                >
+                  {item.formatStatus === "failed"
+                    ? "Повторить форматирование"
+                    : "Отформатировать"}
+                </Button>
+              ) : null}
+              {showDraftAction ? (
+                <Button
+                  variant="secondary"
+                  loading={pendingAction === "draft"}
+                  disabled={pending && pendingAction !== "draft"}
+                  onClick={() => {
+                    void runSaveDraft();
+                  }}
+                >
+                  Сохранить в черновик
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
 
           {confirmDelete ? (
             <InlineConfirm
@@ -1033,10 +1029,11 @@ export function DraftSheet({
             />
           ) : null}
 
-          <div className="drafts__sheet-actions">
+          <div className="drafts__sheet-footer">
             {confirmDelete ? null : (
               <Button
-                variant="danger"
+                variant="secondary"
+                className="drafts__delete-button theme-paper-btn"
                 loading={pendingAction === "delete"}
                 disabled={pending}
                 onClick={() => {
@@ -1045,19 +1042,20 @@ export function DraftSheet({
                   setNotice(null);
                 }}
               >
-                Удалить
+                <Icon name="delete" className="theme-status-danger" />
+                <span className="theme-status-danger">Удалить</span>
               </Button>
             )}
             <Button
+              className="drafts__commit-button record-lit"
               loading={pendingAction === "confirm"}
-              disabled={
-                (pending && pendingAction !== "confirm") || chapterRequired
-              }
+              disabled={pending && pendingAction !== "confirm"}
               onClick={() => {
                 void runConfirm();
               }}
             >
-              Записать в главу
+              <Icon name="check" />
+              <span>Записать в главу</span>
             </Button>
           </div>
 

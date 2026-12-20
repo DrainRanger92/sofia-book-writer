@@ -40,6 +40,7 @@ import {
   testChapter,
 } from "../test/drafts-fakes";
 import { renderDraftsScreen } from "../test/drafts-render";
+import { formatDraftMoment } from "./DraftSheet";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
@@ -81,38 +82,114 @@ describe("шторка «Просмотр черновика»: состав и 
     const dialog = await openSheet("Полный исходный текст черновика.");
 
     expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(dialog).toHaveClass("sheet__panel", "theme-menu");
+    expect(dialog.closest(".sheet")).toHaveClass("draft-sheet");
+    const sheetLabelId = dialog.getAttribute("aria-labelledby");
+    expect(sheetLabelId).toBeTruthy();
+    expect(document.getElementById(sheetLabelId ?? "")).toHaveClass(
+      "visually-hidden",
+    );
+    expect(document.getElementById(sheetLabelId ?? "")).toHaveTextContent(
+      "Просмотр черновика",
+    );
+    expect(
+      within(dialog).getByRole("button", { name: "Закрыть" }),
+    ).toBeInTheDocument();
+
+    const draftBadge = within(dialog).getByText("Черновик");
+    expect(draftBadge).toHaveClass(
+      "badge",
+      "drafts__status",
+      "theme-paper-btn",
+    );
+    expect(draftBadge.querySelector(".status-badge__dot")).toBeNull();
     expect(within(dialog).getByText("Не подтверждено")).toBeInTheDocument();
+
+    const targetSelect = await within(dialog).findByLabelText("Целевая глава");
+    expect(targetSelect).toHaveClass(
+      "drafts__target-select",
+      "theme-paper-input",
+    );
+    expect(within(dialog).queryByLabelText("Книга")).toBeNull();
+    expect(within(dialog).queryByLabelText("Глава")).toBeNull();
     expect(
-      within(dialog).getByText("Целевая глава: Начало"),
-    ).toBeInTheDocument();
-    expect(within(dialog).getByText("Книга: Повесть")).toBeInTheDocument();
-    expect(dialog.querySelectorAll("time")).toHaveLength(2);
+      await within(targetSelect).findByRole("option", { name: "Начало" }),
+    ).toHaveAttribute("value", DRAFT_CHAPTER_ID_1);
+    expect(targetSelect).toHaveValue(DRAFT_CHAPTER_ID_1);
     expect(
-      within(dialog).getByText("Без названия"),
-    ).toBeInTheDocument();
+      targetSelect.querySelector('optgroup[label="Повесть"]'),
+    ).not.toBeNull();
+    expect(within(dialog).queryByText(/Целевая глава:/u)).toBeNull();
+    expect(within(dialog).queryByText(/Книга:/u)).toBeNull();
+    expect(dialog.querySelector(".drafts__sheet-book")).toBeNull();
+
+    const times = dialog.querySelectorAll("time");
+    expect(times).toHaveLength(1);
+    expect(times[0]).toHaveAttribute("datetime", "2026-02-14T10:00:00.000Z");
+    expect(times[0]?.textContent).toBe(
+      formatDraftMoment("2026-02-14T10:00:00.000Z"),
+    );
+    expect(dialog.querySelector(".drafts__sheet-meta")).toHaveClass(
+      "theme-paper-ink-2",
+    );
+
+    const titleHeading = within(dialog).getByRole("heading", {
+      name: "Без названия",
+    });
+    expect(titleHeading).toHaveClass(
+      "drafts__sheet-title",
+      "theme-paper-ink-2",
+    );
+    const editTitle = within(dialog).getByRole("button", {
+      name: "Изменить название черновика",
+    });
+    expect(editTitle).toHaveClass("drafts__title-display");
+    expect(editTitle.querySelector('[data-icon="edit"]')).not.toBeNull();
+    expect(editTitle.querySelector("h2")).toBe(titleHeading);
     expect(
-      within(dialog).getByRole("button", { name: "Изменить название" }),
-    ).toBeInTheDocument();
-    expect(
-      within(dialog).getByRole("tab", { name: "Исходный" }),
-    ).toHaveAttribute("aria-selected", "true");
+      within(dialog).queryByRole("button", { name: "Изменить название" }),
+    ).toBeNull();
+    expect(within(dialog).queryByText("Изменить название")).toBeNull();
+
+    const rawTab = within(dialog).getByRole("tab", { name: "Исходный" });
+    expect(rawTab).toHaveAttribute("aria-selected", "true");
+    expect(rawTab).toHaveClass("theme-active-badge");
+    expect(rawTab.closest(".tabs__list")).toHaveClass("lamp-shadow-card");
     expect(
       within(dialog).getByRole("tab", { name: "Отформатированный" }),
     ).toBeDisabled();
 
+    const textCard = dialog.querySelector(".drafts__text-card");
+    expect(textCard).toHaveClass("theme-paper-btn");
     const full = dialog.querySelector(".drafts__full-text");
-    expect(full).not.toBeNull();
+    expect(full).toHaveClass("drafts__full-text", "theme-paper-ink");
     expect(full?.textContent).toBe("Полный исходный текст черновика.");
 
     expect(
       within(dialog).getByRole("button", { name: "Отформатировать" }),
     ).toBeInTheDocument();
-    expect(
-      within(dialog).getByRole("button", { name: "Удалить" }),
-    ).toBeInTheDocument();
-    expect(
-      within(dialog).getByRole("button", { name: "Записать в главу" }),
-    ).toBeInTheDocument();
+    const deleteButton = within(dialog).getByRole("button", {
+      name: "Удалить",
+    });
+    expect(deleteButton).toHaveClass(
+      "drafts__delete-button",
+      "theme-paper-btn",
+    );
+    expect(deleteButton.querySelector('[data-icon="delete"]')).toHaveClass(
+      "theme-status-danger",
+    );
+    const commitButton = within(dialog).getByRole("button", {
+      name: "Записать в главу",
+    });
+    expect(commitButton).toHaveClass(
+      "button--primary",
+      "drafts__commit-button",
+      "record-lit",
+    );
+    expect(commitButton.querySelector('[data-icon="check"]')).not.toBeNull();
+    expect(deleteButton.closest(".drafts__sheet-footer")).toBe(
+      commitButton.closest(".drafts__sheet-footer"),
+    );
     expect(
       server.callsTo(`/api/dictation/texts/${DRAFT_TEXT_ID_1}`, "GET"),
     ).toHaveLength(1);
@@ -175,12 +252,22 @@ describe("шторка «Просмотр черновика»: название
     const path = `/api/dictation/texts/${DRAFT_TEXT_ID_1}`;
 
     await user.click(
-      within(dialog).getByRole("button", { name: "Изменить название" }),
+      within(dialog).getByRole("button", { name: "Изменить название черновика" }),
     );
     const input = within(dialog).getByLabelText("Название черновика");
     expect(input).toHaveValue("");
+    expect(input).toHaveAttribute("placeholder", "Название черновика…");
+    expect(input).toHaveClass("drafts__title-input", "theme-paper-input");
+    const saveTitleButton = within(dialog).getByRole("button", {
+      name: "Сохранить название",
+    });
+    expect(saveTitleButton).toHaveClass(
+      "drafts__title-save",
+      "theme-active-badge",
+    );
+    expect(saveTitleButton.querySelector('[data-icon="check"]')).not.toBeNull();
     fireEvent.change(input, { target: { value: "  Новое имя  " } });
-    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить название" }));
     await waitFor(() => {
       expect(server.callsTo(path, "PATCH")).toHaveLength(1);
     });
@@ -196,12 +283,12 @@ describe("шторка «Просмотр черновика»: название
 
     // Повтор с тем же названием идемпотентен и не ломает запись.
     await user.click(
-      within(dialog).getByRole("button", { name: "Изменить название" }),
+      within(dialog).getByRole("button", { name: "Изменить название черновика" }),
     );
     expect(within(dialog).getByLabelText("Название черновика")).toHaveValue(
       "Новое имя",
     );
-    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить название" }));
     await waitFor(() => {
       expect(server.callsTo(path, "PATCH")).toHaveLength(2);
     });
@@ -212,11 +299,11 @@ describe("шторка «Просмотр черновика»: название
 
     // Пустая/пробельная строка очищает название: UI показывает «Без названия».
     await user.click(
-      within(dialog).getByRole("button", { name: "Изменить название" }),
+      within(dialog).getByRole("button", { name: "Изменить название черновика" }),
     );
     const blankInput = within(dialog).getByLabelText("Название черновика");
     fireEvent.change(blankInput, { target: { value: "   " } });
-    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить название" }));
     await waitFor(() => {
       expect(server.callsTo(path, "PATCH")).toHaveLength(3);
     });
@@ -229,6 +316,59 @@ describe("шторка «Просмотр черновика»: название
     );
   });
 
+  it("сохраняет название по Enter и отменяет инлайн-правку по Escape, не закрывая шторку", async () => {
+    const user = userEvent.setup();
+    const server = new DraftsFakeServer();
+    server.addText({
+      id: DRAFT_TEXT_ID_1,
+      title: "Старое имя",
+      rawText: "Черновик для клавиш названия.",
+    });
+    renderDraftsScreen({ server });
+    const dialog = await openSheet("Черновик для клавиш названия.");
+    const path = `/api/dictation/texts/${DRAFT_TEXT_ID_1}`;
+
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: "Изменить название черновика",
+      }),
+    );
+    const input = within(dialog).getByLabelText("Название черновика");
+    fireEvent.change(input, { target: { value: "Отменённое имя" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(
+      within(dialog).queryByRole("textbox", { name: "Название черновика" }),
+    ).toBeNull();
+    expect(
+      within(dialog).getByRole("heading", { name: "Старое имя" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Просмотр черновика" })).toBe(
+      dialog,
+    );
+    expect(server.callsTo(path, "PATCH")).toHaveLength(0);
+
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: "Изменить название черновика",
+      }),
+    );
+    const enterInput = within(dialog).getByLabelText("Название черновика");
+    fireEvent.change(enterInput, { target: { value: "Имя по Enter" } });
+    fireEvent.keyDown(enterInput, { key: "Enter" });
+    await waitFor(() => {
+      expect(server.callsTo(path, "PATCH")).toHaveLength(1);
+    });
+    expect(
+      JSON.parse(lastCall(server, path, "PATCH").body ?? "{}"),
+    ).toEqual({ title: "Имя по Enter" });
+    expect(
+      await within(dialog).findByText("Имя по Enter"),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("textbox", { name: "Название черновика" }),
+    ).toBeNull();
+  });
+
   it("400 при длинном названии показывает русский текст и сохраняет введённое", async () => {
     const user = userEvent.setup();
     const server = new DraftsFakeServer();
@@ -239,12 +379,12 @@ describe("шторка «Просмотр черновика»: название
     renderDraftsScreen({ server });
     const dialog = await openSheet("Черновик для лимита.");
     await user.click(
-      within(dialog).getByRole("button", { name: "Изменить название" }),
+      within(dialog).getByRole("button", { name: "Изменить название черновика" }),
     );
     const input = within(dialog).getByLabelText("Название черновика");
     const tooLong = "я".repeat(201);
     fireEvent.change(input, { target: { value: tooLong } });
-    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить название" }));
 
     expect(
       await within(dialog).findByText(DRAFT_TITLE_TOO_LONG_MESSAGE),
@@ -258,7 +398,7 @@ describe("шторка «Просмотр черновика»: название
     );
 
     fireEvent.change(input, { target: { value: "Короткое" } });
-    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить название" }));
     expect(await within(dialog).findByText("Короткое")).toBeInTheDocument();
     expect(
       within(dialog).queryByText(DRAFT_TITLE_TOO_LONG_MESSAGE),
@@ -277,13 +417,13 @@ describe("шторка «Просмотр черновика»: название
     const before = server.listCalls().length;
     const dialog = await openSheet("Чужой черновик.");
     await user.click(
-      within(dialog).getByRole("button", { name: "Изменить название" }),
+      within(dialog).getByRole("button", { name: "Изменить название черновика" }),
     );
     fireEvent.change(
       within(dialog).getByLabelText("Название черновика"),
       { target: { value: "Новое" } },
     );
-    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить название" }));
 
     expect(
       await within(dialog).findByText(NOT_FOUND_MESSAGE),
@@ -306,7 +446,7 @@ describe("шторка «Просмотр черновика»: название
     const dialog = await openSheet("Черновик для повтора названия.");
     const path = `/api/dictation/texts/${DRAFT_TEXT_ID_1}`;
     await user.click(
-      within(dialog).getByRole("button", { name: "Изменить название" }),
+      within(dialog).getByRole("button", { name: "Изменить название черновика" }),
     );
     const input = within(dialog).getByLabelText("Название черновика");
     fireEvent.change(input, { target: { value: "Упорное название" } });
@@ -316,7 +456,7 @@ describe("шторка «Просмотр черновика»: название
       "tma_unavailable",
       "Мини-приложение недоступно.",
     );
-    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить название" }));
     expect(
       await within(dialog).findByText("Мини-приложение недоступно."),
     ).toBeInTheDocument();
@@ -324,13 +464,13 @@ describe("шторка «Просмотр черновика»: название
 
     server.renameError = null;
     server.renameFailOnce = true;
-    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить название" }));
     expect(
       await within(dialog).findByText("Нет соединения с сервером. Проверьте сеть."),
     ).toBeInTheDocument();
     expect(input).toHaveValue("Упорное название");
 
-    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить название" }));
     expect(
       await within(dialog).findByText("Упорное название"),
     ).toBeInTheDocument();
@@ -507,13 +647,17 @@ describe("шторка «Просмотр черновика»: варианты
     });
     const dialog = await openSheet("Текст в другую главу.");
 
-    const bookSelect = await within(dialog).findByLabelText("Книга");
-    await user.selectOptions(bookSelect, DRAFT_BOOK_ID_2);
-    const chapterSelect = await within(dialog).findByLabelText("Глава");
+    const targetSelect = await within(dialog).findByLabelText("Целевая глава");
     expect(
-      await within(chapterSelect).findByRole("option", { name: "Пролог" }),
+      await within(targetSelect).findByRole("option", { name: "Пролог" }),
     ).toBeInTheDocument();
-    await user.selectOptions(chapterSelect, DRAFT_CHAPTER_ID_3);
+    expect(
+      targetSelect.querySelector('optgroup[label="Повесть"]'),
+    ).not.toBeNull();
+    expect(
+      targetSelect.querySelector('optgroup[label="Роман"]'),
+    ).not.toBeNull();
+    await user.selectOptions(targetSelect, DRAFT_CHAPTER_ID_3);
 
     // Выбор цели ещё не пишется в запись и не отправляет confirm.
     expect(
@@ -585,8 +729,8 @@ describe("шторка «Просмотр черновика»: варианты
     renderDraftsScreen({ server });
     const dialog = await openSheet("Текст без цели.");
     expect(within(dialog).getByText("Цель не выбрана")).toBeInTheDocument();
-    const chapterSelect = await within(dialog).findByLabelText("Глава");
-    expect(chapterSelect).toHaveValue("");
+    const targetSelect = await within(dialog).findByLabelText("Целевая глава");
+    expect(targetSelect).toHaveValue("");
 
     await user.click(
       within(dialog).getByRole("button", { name: "Записать в главу" }),
@@ -609,11 +753,15 @@ describe("шторка «Просмотр черновика»: варианты
     );
     expect(server.details.get(DRAFT_TEXT_ID_1)?.state).toBe("draft");
 
-    await user.selectOptions(await within(dialog).findByLabelText("Книга"), DRAFT_BOOK_ID_2);
-    await user.selectOptions(
-      await within(dialog).findByLabelText("Глава"),
-      DRAFT_CHAPTER_ID_3,
+    const secondTargetSelect = await within(dialog).findByLabelText(
+      "Целевая глава",
     );
+    expect(
+      await within(secondTargetSelect).findByRole("option", {
+        name: "Выбранная",
+      }),
+    ).toBeInTheDocument();
+    await user.selectOptions(secondTargetSelect, DRAFT_CHAPTER_ID_3);
     await user.click(
       within(dialog).getByRole("button", { name: "Записать в главу" }),
     );
@@ -635,6 +783,177 @@ describe("шторка «Просмотр черновика»: варианты
     expect(server.chaptersByBook.get(DRAFT_BOOK_ID_2)?.[0]?.text).toBe(
       "Текст без цели.",
     );
+  });
+
+  it("для черновика с удалённой целью показывает пустой выбор и позволяет выбрать любую книгу и главу", async () => {
+    const user = userEvent.setup();
+    const server = new DraftsFakeServer({
+      books: [
+        testBook(DRAFT_BOOK_ID_1, "Повесть", true),
+        testBook(DRAFT_BOOK_ID_2, "Роман"),
+      ],
+      chaptersByBook: new Map([
+        [
+          DRAFT_BOOK_ID_1,
+          [testChapter(DRAFT_CHAPTER_ID_1, "Начало", 0, "Первая строка.")],
+        ],
+        [DRAFT_BOOK_ID_2, [testChapter(DRAFT_CHAPTER_ID_3, "Выбранная", 0)]],
+      ]),
+    });
+    server.addText({
+      id: DRAFT_TEXT_ID_1,
+      state: "draft",
+      rawText: "Черновик с удалённой целью.",
+      target: {
+        bookId: DRAFT_BOOK_ID_1,
+        bookTitle: "Повесть",
+        chapterId: "ffffffff-ffff-4fff-8fff-fffffffffffe",
+        chapterTitle: "Удалённая глава",
+      },
+    });
+    renderDraftsScreen({ server });
+    const dialog = await openSheet("Черновик с удалённой целью.");
+    expect(within(dialog).getByText("Черновик")).toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("button", { name: "Сохранить в черновик" }),
+    ).toBeNull();
+    const targetSelect = await within(dialog).findByLabelText("Целевая глава");
+    expect(
+      await within(targetSelect).findByRole("option", { name: "Начало" }),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(targetSelect).toHaveValue("");
+    });
+    expect(
+      targetSelect.querySelector('optgroup[label="Роман"]'),
+    ).not.toBeNull();
+    expect(within(dialog).queryByText("Удалённая глава")).toBeNull();
+    await user.selectOptions(targetSelect, DRAFT_CHAPTER_ID_3);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Записать в главу" }),
+    );
+    const confirmPath = `/api/dictation/texts/${DRAFT_TEXT_ID_1}/confirm`;
+    await waitFor(() => {
+      expect(server.callsTo(confirmPath, "POST")).toHaveLength(1);
+    });
+    expect(JSON.parse(lastCall(server, confirmPath, "POST").body ?? "{}")).toEqual({
+      variant: "raw",
+      chapterId: DRAFT_CHAPTER_ID_3,
+    });
+    expect(server.chaptersByBook.get(DRAFT_BOOK_ID_2)?.[0]?.text).toBe(
+      "Черновик с удалённой целью.",
+    );
+  });
+
+  it("показывает загрузку и ошибку глав с повтором, сохраняя текст и выбор", async () => {
+    const user = userEvent.setup();
+    const server = new DraftsFakeServer();
+    server.addText({
+      id: DRAFT_TEXT_ID_1,
+      rawText: "Текст при загрузке глав.",
+    });
+    const booksGate = deferred<void>();
+    const structureGate = deferred<void>();
+    server.booksGate = booksGate;
+    server.structureGates.set(DRAFT_BOOK_ID_1, structureGate);
+    renderDraftsScreen({ server });
+    const dialog = await openSheet("Текст при загрузке глав.");
+
+    expect(
+      await within(dialog).findByText("Загрузка книг…"),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("heading", { name: "Без названия" }),
+    ).toBeInTheDocument();
+    expect(
+      await within(dialog).findByText("Текст при загрузке глав."),
+    ).toBeInTheDocument();
+    booksGate.resolve();
+    expect(
+      await within(dialog).findByText("Загрузка глав…"),
+    ).toBeInTheDocument();
+
+    server.structureErrors.set(
+      DRAFT_BOOK_ID_1,
+      apiError(503, "tma_unavailable", "Главы недоступны."),
+    );
+    structureGate.resolve();
+    expect(
+      await within(dialog).findByText("Главы недоступны."),
+    ).toBeInTheDocument();
+    const chaptersAlert = within(dialog)
+      .getByText("Главы недоступны.")
+      .closest(".state") as HTMLElement;
+    expect(
+      within(dialog).getByText("Текст при загрузке глав."),
+    ).toBeInTheDocument();
+    server.structureErrors.delete(DRAFT_BOOK_ID_1);
+    await user.click(
+      within(chaptersAlert).getByRole("button", { name: "Повторить" }),
+    );
+    const targetSelect = await within(dialog).findByLabelText("Целевая глава");
+    expect(
+      await within(targetSelect).findByRole("option", { name: "Начало" }),
+    ).toBeInTheDocument();
+    await user.selectOptions(targetSelect, DRAFT_CHAPTER_ID_2);
+    expect(targetSelect).toHaveValue(DRAFT_CHAPTER_ID_2);
+    expect(
+      within(dialog).getByText("Текст при загрузке глав."),
+    ).toBeInTheDocument();
+  });
+
+  it("показывает ошибки книг и деталей с повтором, сохраняя заголовок и выбор цели", async () => {
+    const user = userEvent.setup();
+    const server = new DraftsFakeServer();
+    server.addText({
+      id: DRAFT_TEXT_ID_1,
+      rawText: "Текст при ошибке загрузки.",
+    });
+    server.booksError = apiError(
+      503,
+      "tma_unavailable",
+      "Книги недоступны.",
+    );
+    server.detailErrors.set(
+      DRAFT_TEXT_ID_1,
+      apiError(503, "tma_unavailable", "Текст недоступен."),
+    );
+    renderDraftsScreen({ server });
+    const dialog = await openSheet("Текст при ошибке загрузки.");
+
+    expect(
+      await within(dialog).findByText("Книги недоступны."),
+    ).toBeInTheDocument();
+    expect(
+      await within(dialog).findByText("Текст недоступен."),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("heading", { name: "Без названия" }),
+    ).toBeInTheDocument();
+    const booksAlert = within(dialog)
+      .getByText("Книги недоступны.")
+      .closest(".state") as HTMLElement;
+    server.booksError = null;
+    await user.click(
+      within(booksAlert).getByRole("button", { name: "Повторить" }),
+    );
+    const targetSelect = await within(dialog).findByLabelText("Целевая глава");
+    expect(
+      await within(targetSelect).findByRole("option", { name: "Начало" }),
+    ).toBeInTheDocument();
+    await user.selectOptions(targetSelect, DRAFT_CHAPTER_ID_2);
+
+    const detailAlert = within(dialog)
+      .getByText("Текст недоступен.")
+      .closest(".state") as HTMLElement;
+    server.detailErrors.delete(DRAFT_TEXT_ID_1);
+    await user.click(
+      within(detailAlert).getByRole("button", { name: "Повторить" }),
+    );
+    expect(
+      await within(dialog).findByText("Текст при ошибке загрузки."),
+    ).toBeInTheDocument();
+    expect(targetSelect).toHaveValue(DRAFT_CHAPTER_ID_2);
   });
 
   it("409 format_not_ready, 409 chapter_busy, 503 и сеть показывают русскую ошибку, повторяют с тем же ключом и не дублируют запрос", async () => {

@@ -190,3 +190,15 @@ T-008 повторил шаги 1:1 на `/drafts`: снял видимый `Hea
 `EmptyState.icon` — опциональный презентационный проп (`IconName`,
 `aria-hidden`, `.state__icon`). Долги: `useDraftsBackTarget` дублирует
 `HeaderWithBack`, подписи статусов карточек дублируют `DraftSheet`.
+Шторка «Просмотр черновика» 1:1 (T-009, цикл 44) — 17,39M dev / 80 шагов +
+ревью 2,62M / 26 шагов = 20,01M, 11 файлов (3 продукта + 8 тестов) /
++916/−385, 0 `write`/0 `edit` + 17 python-heredoc, 41 шаг разведки = 6,62M
+(38,1%), `APPROVE` без замечаний; `BottomSheet.headerContent` (кастомная
+шапка + скрытый `h2` с доступным именем), единый `select` «Целевая глава» с
+`optgroup` по книгам, инлайн-название `edit`/`check` (Enter/Escape, прежний
+`PATCH`), `SegmentedTabs` в пилюле `lamp-shadow-card`, `drafts__text-card`/
+`.drafts__full-text`, «Удалить» danger и «Записать в главу» primary (факты
+`186`–`187`, ADR-092); класс «шторка 1:1 в файле ~1 000 и тесте ~1 000 строк,
+8 тестовых файлов, 0 новых файлов» — 17–18M dev / 75–85 шагов + 2,3–2,7M
+ревью / 25–30 шагов = цикл 19,5–21M; долги цикла 43 (`useDraftsBackTarget`
+↔ `HeaderWithBack`, подписи статусов `DraftsScreen` ↔ `DraftSheet`) остались.

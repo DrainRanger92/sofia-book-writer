@@ -696,14 +696,13 @@ describe("e2e TMA: удаление главы", () => {
     const sheet = await screen.findByRole("dialog", {
       name: "Просмотр черновика",
     });
-    await user.selectOptions(
-      await within(sheet).findByLabelText("Книга"),
-      bookId,
-    );
-    await user.selectOptions(
-      await within(sheet).findByLabelText("Глава"),
-      remainingChapterId,
-    );
+    const targetSelect = await within(sheet).findByLabelText("Целевая глава");
+    expect(
+      await within(targetSelect).findByRole("option", {
+        name: OTHER_CHAPTER_TITLE,
+      }),
+    ).toBeInTheDocument();
+    await user.selectOptions(targetSelect, remainingChapterId);
     await user.click(
       within(sheet).getByRole("button", { name: "Записать в главу" }),
     );

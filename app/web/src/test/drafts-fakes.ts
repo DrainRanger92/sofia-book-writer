@@ -177,6 +177,12 @@ export class DraftsFakeServer {
   books: TestBook[];
   chaptersByBook = new Map<string, TestChapter[]>();
   calls: RecordedCall[] = [];
+  /** Ошибка списка книг и задержка его ответа для состояний загрузки/ошибок. */
+  booksError: Response | null = null;
+  booksGate: Deferred<void> | null = null;
+  /** Ошибка/задержка структуры конкретной книги (`GET /api/books/:id/chapters`). */
+  structureErrors = new Map<string, Response>();
+  structureGates = new Map<string, Deferred<void>>();
   /** Ошибка всех запросов списка (например, `404` или `503`). */
   listError: Response | null = null;
   /** Ошибка списка для конкретного `q` (ключ — точный query, `""` — без q). */
@@ -334,6 +340,12 @@ export class DraftsFakeServer {
     }
 
     if (path === "/api/books" && method === "GET") {
+      if (this.booksGate) {
+        await this.booksGate.promise;
+      }
+      if (this.booksError) {
+        return this.booksError;
+      }
       return jsonResponse({
         books: this.books.map((book) => ({ ...book })),
         activeBookId: this.books.find((book) => book.isActive)?.id ?? null,
@@ -343,6 +355,14 @@ export class DraftsFakeServer {
     const structureMatch = /^\/api\/books\/([^/]+)\/chapters$/u.exec(path);
     if (structureMatch && method === "GET") {
       const bookId = structureMatch[1] ?? "";
+      const structureGate = this.structureGates.get(bookId);
+      if (structureGate) {
+        await structureGate.promise;
+      }
+      const structureError = this.structureErrors.get(bookId);
+      if (structureError) {
+        return structureError;
+      }
       const book = this.books.find((entry) => entry.id === bookId);
       if (!book) {
         return notFound();

@@ -142,12 +142,14 @@ describe("e2e TMA: «Черновики» — поиск, название, це
       await within(sheet).findByRole("heading", { name: "Без названия" }),
     ).toBeInTheDocument();
     await user.click(
-      within(sheet).getByRole("button", { name: "Изменить название" }),
+      within(sheet).getByRole("button", {
+        name: "Изменить название черновика",
+      }),
     );
     const titleInput = within(sheet).getByLabelText("Название черновика");
     await user.type(titleInput, RENAMED_TITLE);
     await user.click(
-      within(sheet).getByRole("button", { name: "Сохранить" }),
+      within(sheet).getByRole("button", { name: "Сохранить название" }),
     );
     await waitFor(() => {
       expect(
@@ -187,15 +189,13 @@ describe("e2e TMA: «Черновики» — поиск, название, це
     });
 
     // Выбор другой цели для любого черновика и подтверждение записи.
-    const bookSelect = await within(sheet).findByLabelText("Книга");
-    await user.selectOptions(bookSelect, otherBook.id);
-    const chapterSelect = await within(sheet).findByLabelText("Глава");
+    const targetSelect = await within(sheet).findByLabelText("Целевая глава");
     expect(
-      await within(chapterSelect).findByRole("option", {
+      await within(targetSelect).findByRole("option", {
         name: OTHER_CHAPTER_TITLE,
       }),
     ).toBeInTheDocument();
-    await user.selectOptions(chapterSelect, otherChapterId);
+    await user.selectOptions(targetSelect, otherChapterId);
     await user.click(
       within(sheet).getByRole("tab", { name: "Отформатированный" }),
     );

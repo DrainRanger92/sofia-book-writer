@@ -2276,3 +2276,20 @@ UI 010 и не блокируют `APPROVE`.
 цикла 42; цикл 43 — +2 замечания, `APPROVE`). Источник —
 `session-18f6babd…`, факты `184`–`185`, ADR-091, скилы `mockup-parity`,
 `readonly-review`, `edit-batching`.
+
+## Цикл 44 (010 T-009: шторка «Просмотр черновика» 1:1): `APPROVE` без замечаний — счётчик 320/73
+
+Ревью `session-a5ead81d…` (**`APPROVE` без замечаний**; **2,62M / 26 шагов /
+53 инструмента / 6,2 мин / 101k на шаг**, 51 `bash` + 1 `read` + 1 `glob`,
+0 правок, 0 `web_fetch`, 0 проб среды; `git diff 8765bba` + diffstat 11 файлов
+`app/web/src/**` / +916/−385, 0 untracked — полный; `npm run lint` зелёный,
+3 попытки `vitest` — `EACCES` `node_modules/.vite-temp` и `/tmp/.../client`,
+0 прогонов; факт `186`). Новых замечаний и тем нет; два долга цикла 43
+остаются (адресованы следующей правке UI 010, T-010…T-012):
+`useDraftsBackTarget` в `DraftsScreen.tsx` ↔ `HeaderWithBack` в
+`components/Header.tsx` и дубли подписей статусов `DraftsScreen.tsx` ↔
+`DraftSheet.tsx` (`CARD_STATUS_READY`/`STATUS_READY`).
+Счётчик серии: **320 замечаний / 73 APPROVE-цикла** (было 320/72 после
+цикла 43; цикл 44 — 0 замечаний, `APPROVE`). Источник — `session-a5ead81d…`,
+факты `186`–`187`, ADR-092, скилы `mockup-parity`, `readonly-review`,
+`edit-batching`, `context-budget`.
