@@ -302,21 +302,25 @@ describe("маршруты мини-приложения", () => {
     expect(document.querySelector(".state--empty")).not.toBeNull();
   });
 
-  it("открывает экран «Черновики» с возвратом к книгам", async () => {
+  it("открывает экран «Черновики» с заголовком и счётчиком по макету", async () => {
     await open(PATHS.drafts);
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Черновики" }),
-    ).toBeInTheDocument();
+    const heading = await screen.findByRole("heading", {
+      level: 1,
+      name: "Черновики",
+    });
+    expect(heading).toHaveClass("drafts__title", "theme-desk-ink");
+    expect(document.querySelector(".screen > .header")).toBeNull();
+    expect(screen.queryByText("Ваши записи")).toBeNull();
     const emptyTitle = await screen.findByText("Черновиков пока нет");
+    expect(document.querySelector(".drafts__count")).toHaveTextContent(
+      "0 черновиков",
+    );
     expect(emptyTitle.closest(".state")).toHaveClass("state", "state--empty");
     expect(screen.getByRole("link", { name: "К книгам" })).toHaveClass(
       "button",
       "button--secondary",
     );
-    expect(screen.getByRole("link", { name: "Назад к книгам" })).toHaveAttribute(
-      "href",
-      PATHS.books,
-    );
+    expect(screen.queryByRole("link", { name: "Назад к книгам" })).toBeNull();
   });
 
   it("показывает стартовый экран «Откройте из бота» в стиле карточек", () => {

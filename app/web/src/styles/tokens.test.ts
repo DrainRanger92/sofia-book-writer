@@ -1362,18 +1362,54 @@ describe("вёрстка экранов «Книги», «Главы», «Гла
 });
 
 describe("вёрстка экранов «Черновики», «Правка», «Предпросмотр», «Экспорт» и стартового", () => {
-  it("оформляет карточки черновиков со статусами, целью и действиями", () => {
+  it("оформляет заголовок «Черновиков» и карточки по макету: бейдж, название, мета и действия", () => {
+    const heading = ruleBody(COMPONENTS, ".drafts__heading");
+    expect(heading).toMatch(/display:\s*flex/);
+    expect(heading).toMatch(/align-items:\s*baseline/);
+    expect(heading).toMatch(/justify-content:\s*space-between/);
+    expect(heading).toMatch(/min-width:\s*0/);
+    const title = ruleBody(COMPONENTS, ".drafts__title");
+    expect(title).toMatch(/font-family:\s*var\(--font-display\)/);
+    expect(title).toMatch(/font-size:\s*var\(--font-size-headline-lg\)/);
+    expect(title).toMatch(/font-weight:\s*var\(--font-weight-bold\)/);
+    expect(title).toMatch(/letter-spacing:\s*var\(--letter-spacing-headline-lg\)/);
+    expect(title).toMatch(/line-height:\s*var\(--line-height-headline-lg\)/);
+    const count = ruleBody(COMPONENTS, ".drafts__count");
+    expect(count).toMatch(/color:\s*var\(--ink-desk-2\)/);
+    expect(count).toMatch(/font-family:\s*var\(--font-body\)/);
+    expect(count).toMatch(/font-size:\s*var\(--font-size-label-md\)/);
+    expect(count).toMatch(/font-variant-numeric:\s*tabular-nums/);
+
     const card = ruleBody(COMPONENTS, ".drafts__card");
     expect(card).toMatch(/border-radius:\s*var\(--radius-lg\)/);
-    expect(card).toMatch(/background:\s*var\(--surface\)/);
-    expect(card).toMatch(/box-shadow:\s*var\(--shadow-sm\)/);
+    expect(card).toMatch(/border:\s*1px solid var\(--card-shadow-border\)/);
+    expect(card).toMatch(/padding:\s*var\(--space-4\)/);
     expect(card).toMatch(/overflow-wrap:\s*anywhere/);
-    expect(card).toMatch(/transition:/);
+    expect(card).toMatch(/transition:[\s\S]*var\(--motion-state\)/);
+    expect(card).not.toMatch(/var\(--surface\)/);
+    expect(card).not.toMatch(/box-shadow:\s*var\(--shadow/);
+    expect(stripComments(COMPONENTS)).not.toContain(".drafts__card:hover");
 
     const head = ruleBody(COMPONENTS, ".drafts__head");
     expect(head).toMatch(/display:\s*flex/);
-    expect(head).toMatch(/flex-wrap:\s*wrap/);
+    expect(head).toMatch(/flex-direction:\s*column/);
+    expect(head).toMatch(/gap:\s*var\(--space-1\)/);
     expect(head).toMatch(/min-width:\s*0/);
+    expect(head).toMatch(/overflow-wrap:\s*anywhere/);
+
+    const cardTitle = ruleBody(COMPONENTS, ".drafts__card-title");
+    expect(cardTitle).toMatch(/font-family:\s*var\(--font-display\)/);
+    expect(cardTitle).toMatch(/font-size:\s*var\(--font-size-headline-md\)/);
+    expect(cardTitle).toMatch(/font-weight:\s*var\(--font-weight-bold\)/);
+    expect(cardTitle).toMatch(/letter-spacing:\s*var\(--letter-spacing-headline-md\)/);
+    expect(cardTitle).toMatch(/line-height:\s*var\(--line-height-headline-md\)/);
+    expect(cardTitle).toMatch(/min-width:\s*0/);
+    expect(cardTitle).toMatch(/overflow:\s*hidden/);
+    expect(cardTitle).toMatch(/text-overflow:\s*ellipsis/);
+    expect(cardTitle).toMatch(/white-space:\s*nowrap/);
+    expect(ruleBody(COMPONENTS, ".drafts__card-title--untitled")).toMatch(
+      /font-style:\s*italic/,
+    );
 
     const status = ruleBody(COMPONENTS, ".drafts__status");
     expect(status).toMatch(/border-radius:\s*var\(--radius-pill\)/);
@@ -1405,20 +1441,35 @@ describe("вёрстка экранов «Черновики», «Правка»
       /background:\s*var\(--surface-elevated\)/,
     );
 
-    expect(ruleBody(COMPONENTS, ".drafts__target")).toMatch(
-      /overflow-wrap:\s*anywhere/,
-    );
-    expect(ruleBody(COMPONENTS, ".drafts__preview")).toMatch(
-      /overflow-wrap:\s*anywhere/,
-    );
+    const meta = ruleBody(COMPONENTS, ".drafts__meta");
+    expect(meta).toMatch(/color:\s*var\(--ink-desk-2\)/);
+    expect(meta).toMatch(/font-family:\s*var\(--font-body\)/);
+    expect(meta).toMatch(/font-size:\s*var\(--font-size-label-md\)/);
+    expect(meta).toMatch(/font-variant-numeric:\s*tabular-nums/);
+    expect(meta).toMatch(/min-width:\s*0/);
+    expect(meta).toMatch(/overflow-wrap:\s*anywhere/);
+
+    const preview = ruleBody(COMPONENTS, ".drafts__preview");
+    expect(preview).toMatch(/color:\s*var\(--ink-desk-2\)/);
+    expect(preview).toMatch(/font-family:\s*var\(--font-body\)/);
+    expect(preview).toMatch(/font-size:\s*var\(--font-size-body-md\)/);
+    expect(preview).toMatch(/line-height:\s*var\(--line-height-body-md\)/);
+    expect(preview).toMatch(/-webkit-line-clamp:\s*2/);
+    expect(preview).toMatch(/overflow:\s*hidden/);
+    expect(preview).toMatch(/overflow-wrap:\s*anywhere/);
 
     const actions = ruleBody(COMPONENTS, ".drafts__actions");
     expect(actions).toMatch(/display:\s*flex/);
     expect(actions).toMatch(/flex-wrap:\s*wrap/);
+    expect(actions).toMatch(/align-items:\s*center/);
+    expect(actions).toMatch(/gap:\s*var\(--space-2\)/);
     expect(actions).toMatch(/min-width:\s*0/);
-    expect(ruleBody(COMPONENTS, ".drafts__actions > .button")).toMatch(
-      /flex:\s*1 1 auto/,
-    );
+    expect(
+      ruleBody(COMPONENTS, ".drafts__actions > .button--primary"),
+    ).toMatch(/flex:\s*1 1 auto/);
+    expect(
+      ruleBody(COMPONENTS, ".drafts__actions > .button--secondary"),
+    ).toMatch(/flex:\s*0 0 auto/);
 
     const summary = ruleBody(COMPONENTS, ".drafts__summary");
     expect(summary).toMatch(/min-height:\s*var\(--tap-min\)/);
@@ -1603,7 +1654,11 @@ describe("вёрстка экранов «Черновики», «Правка»
     for (const selector of [
       ".drafts__status",
       ".drafts__stage",
-      ".drafts__target",
+      ".drafts__heading",
+      ".drafts__title",
+      ".drafts__count",
+      ".drafts__card-title",
+      ".drafts__meta",
       ".drafts__preview",
       ".drafts__full-text",
       ".drafts__option",
@@ -2034,8 +2089,13 @@ describe("доступность и мобильные контракты 320–
   it("не допускает горизонтального переполнения и обрезанных подписей на 320–430 px", () => {
     const css = stripComments(COMPONENTS);
     // Обрезка с многоточием допустима только у однострочных названий книги в
-    // шапке и меню-переплёте (`truncate` макета); остальные подписи переносятся.
-    const truncateSelectors = [".tma-header__book", ".binding-drawer__title"];
+    // шапке/меню-переплёте и карточки черновика (`truncate` макета);
+    // остальные подписи переносятся.
+    const truncateSelectors = [
+      ".tma-header__book",
+      ".binding-drawer__title",
+      ".drafts__card-title",
+    ];
     for (const selector of truncateSelectors) {
       const body = ruleBody(COMPONENTS, selector);
       expect(body, selector).toMatch(/min-width:\s*0/u);
@@ -2089,8 +2149,14 @@ describe("доступность и мобильные контракты 320–
       ".export",
       ".export__group",
       ".drafts",
+      ".drafts__heading",
+      ".drafts__title",
+      ".drafts__count",
       ".drafts__card",
       ".drafts__head",
+      ".drafts__card-title",
+      ".drafts__meta",
+      ".drafts__preview",
       ".drafts__title-row",
       ".drafts__sheet",
       ".sheet__header",
@@ -2112,7 +2178,6 @@ describe("доступность и мобильные контракты 320–
       ".chapter-view__actions",
       ".dictation__actions",
       ".drafts__actions",
-      ".drafts__head",
       ".drafts__title-row",
       ".drafts__variants",
       ".drafts__rename-actions",
@@ -2145,7 +2210,12 @@ describe("доступность и мобильные контракты 320–
       ".dictation__progress-label",
       ".dictation__result-meta",
       ".drafts__searching",
+      ".drafts__heading",
       ".drafts__title",
+      ".drafts__count",
+      ".drafts__card-title",
+      ".drafts__meta",
+      ".drafts__preview",
       ".drafts__sheet-title",
       ".binding-drawer__label",
       ".lamp-toggle__label",

@@ -243,6 +243,27 @@ describe("базовые компоненты", () => {
     expect(loading.querySelectorAll(".loading__skeleton-line").length).toBe(3);
   });
 
+  it("EmptyState показывает декоративную иконку пустого состояния по макету", () => {
+    render(
+      <EmptyState
+        icon="search_off"
+        title="Ничего не найдено"
+        description="Попробуйте другое слово или очистите поиск."
+      />,
+    );
+    const state = document.querySelector(".state--empty");
+    expect(state).not.toBeNull();
+    const icon = state?.querySelector(".state__icon");
+    expect(icon).not.toBeNull();
+    expect(icon).toHaveAttribute("data-icon", "search_off");
+    expect(icon).toHaveAttribute("aria-hidden", "true");
+    expect(icon).toHaveClass("state__icon", "theme-desk-ink-2");
+    expect(screen.getByText("Ничего не найдено")).toHaveClass("state__title");
+    expect(
+      screen.getByText("Попробуйте другое слово или очистите поиск."),
+    ).toHaveClass("state__text");
+  });
+
   it("ErrorState без повтора не показывает кнопку «Повторить»", () => {
     render(<ErrorState message="Попробуйте позже." />);
     const errorState = screen.getByRole("alert");
@@ -363,6 +384,9 @@ describe("стили базовых компонентов", () => {
     expect(rule(".state--empty")).toMatch(/text-align:\s*center/u);
     expect(rule(".state__title")).toMatch(
       /font-family:\s*var\(--font-display\)/u,
+    );
+    expect(rule(".state__icon")).toMatch(
+      /font-size:\s*var\(--font-size-display-lg-mobile\)/u,
     );
     expect(rule(".state--error")).toMatch(
       /border-color:\s*var\(--danger\)/u,

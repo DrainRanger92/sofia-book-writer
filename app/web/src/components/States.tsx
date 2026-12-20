@@ -1,16 +1,27 @@
 import type { ReactNode } from "react";
 import { Button } from "./Button";
+import { Icon, type IconName } from "./Icon";
 
 export interface EmptyStateProps {
   title: string;
   description?: string;
   action?: ReactNode;
+  /** Декоративная иконка пустого состояния (например, `search_off`). */
+  icon?: IconName | undefined;
 }
 
 /** Пустое состояние: это валидный результат, а не ошибка. */
-export function EmptyState({ title, description, action }: EmptyStateProps): ReactNode {
+export function EmptyState({
+  title,
+  description,
+  action,
+  icon,
+}: EmptyStateProps): ReactNode {
   return (
     <div className="state state--empty lamp-shadow-card">
+      {icon ? (
+        <Icon name={icon} className="state__icon theme-desk-ink-2" />
+      ) : null}
       <p className="state__title">{title}</p>
       {description ? <p className="state__text">{description}</p> : null}
       {action}

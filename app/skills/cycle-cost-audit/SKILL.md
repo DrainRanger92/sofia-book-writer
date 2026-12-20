@@ -1513,3 +1513,45 @@ passed / 14 skipped**, `lint`/`build` зелёные, последняя пра�
 1,4–1,7x (фикса нет, нет объединения/редиректов) (факты `182`–`183`,
 ADR-090, скилы `mockup-parity`, `tma-screen`, `css-contract-gates`,
 `edit-batching`, `context-budget`, `spec-planning`).
+
+## Цикл 43 (010 T-008: «Черновики» 1:1): 23,22M без LEARN
+
+20.12.2026, 15:22–15:47 +0700, база `950de65`, две сессии в
+`~/.dsh/sessions/--home-friend-sofia-book-writer--/`: dev `72d1ed14…` и ревью
+`18f6babd…`; ANALYZE/PLAN и фикса нет (`APPROVE` + 2 с первого раунда). Dev —
+**20,84M / 88 шагов / 149 инструментов / 20,0 мин / 236,8k на шаг** (in
+273,7k / out 77,8k / cache 20,48M; контекст 7k → **347,7k**): 8 файлов
+`app/web/src/**` / +608/−180 (продукт 3: `DraftsScreen.tsx` +134/−47 → 517,
+`components.css` +72/−46 → 3 714, `components/States.tsx` +12/−1 → 75; тесты
+5: `DraftsScreen.test.tsx` +265/−59 → 1 223, `tokens.test.ts` +88/−18 → 2 551,
+`components.test.tsx` +24 → 1 027, `routes.test.tsx` +12/−8 → 465,
+`e2e-drafts.test.tsx` +1/−1 → 442), 0 untracked (`git add -N` не
+требовался); **0 `write`/0 python, 40 `edit`** (39 ок, 1 провал `old_string`),
+13 `read` + 1 `glob` + 95 `bash` (56 `sed`, 25 `grep`, 8 гейтов, 2 `git`,
+4 `cat`/`ls`); **46 шагов разведки до первой правки (шаг 47) = 8,56M
+(41,1% dev)**; 8 команд гейтов, **2 красных состояния**: шаг 76 целевой
+прогон 5 файлов — 3 файла failed / 4 теста (`routes.test` ссылка «Назад к
+книгам», `tokens.test` `.drafts__preview` без `min-width: 0`,
+`DraftsScreen.test` 2), шаг 78 — 7 файлов / 104 passed, шаг 80 `lint` зелёный,
+шаг 81 полный `SOFIA_TEST_BUILD=1 npm test` — 1 failed (`e2e-navigation`) /
+1 563 passed / 14 skipped + `build` зелёный; шаг 85 — `lint` + целевые 3
+файла 44 passed, шаг 86 — финальный полный `npm test` **1 565 passed / 14
+skipped** + `build` зелёный; последний `edit` до финального прогона. Ревью —
+**2,39M / 29 шагов / 49 инструментов / 5,0 мин / 82,4k на шаг** (in 96,1k /
+out 26,4k / cache 2,27M; контекст 5k → 123k): 47 `bash` (22 `sed`, 18 `grep`,
+5 `git`) + 2 `read`, 0 правок, 0 `web_fetch`, 0 проб среды; полный diffstat —
+8 файлов / +608/−180, 0 untracked, первыми `git status`/`git diff 950de65`;
+`npm run lint` зелёный, `npm test` и `vitest
+--configLoader runner` — `EACCES` (0 прогонов); **`APPROVE` + 2 неблокирующих**
+(оба — повтор темы «дублирование кода/подписей»: `useDraftsBackTarget` ↔
+`HeaderWithBack`, подписи статусов `DraftsScreen` ↔ `DraftSheet`), счётчик
+`011` — **320/72**, 3,9k на вставку. Итого **23,22M / 117 шагов / 198
+инструментов / ≈25 мин** без LEARN: dev 89,7%, ревью 10,3%; плюс
+`specs/010/tasks.md` +3/−3 оркестратора; dev 34,3k на вставку. Класс
+«экран-список 1:1 (счётчик/поиск/карточки/пустые состояния) внутри
+существующего экрана ~500 и теста ~1 200 строк с 5 тестовыми файлами» —
+**20–21M dev / 85–95 шагов + 2,3–2,6M ревью / 28–32 шага = цикл 22,5–24M**;
+`M` (5,63M) промахнулся в 3,7x, «Ожидаемого объёма» нет 49 задач подряд,
+вилки T-006 (17–19M) и T-007 (28–30M) не различали промежуточный класс
+(факты `184`–`185`, ADR-091, скилы `mockup-parity`, `css-contract-gates`,
+`edit-batching`, `context-budget`, `spec-planning`, `readonly-review`).

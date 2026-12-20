@@ -1,14 +1,18 @@
 /**
  * Компонентные тесты экрана «Черновики» (specs/007-dictation-drafts §7.3,
- * 007/T-006; specs/009-tma-prototype-redesign §7.4, 009/T-013).
+ * 007/T-006; specs/009-tma-prototype-redesign §7.4, 009/T-013;
+ * specs/010-tma-prototype-parity, 010/T-008).
  *
  * Сеть не используется: `ApiClient` получает `fetchImpl` `DraftsFakeServer`.
- * Проверяются счётчик, `SearchField` с серверным поиском `?q=` (debounce,
+ * Проверяются точный состав покоя по макету (заголовок «Черновики» Lora
+ * `headline-lg` со счётчиком, `SearchField` с иконкой `search` и
+ * плейсхолдером, карточки `lamp-shadow-card` с бейджем статуса, названием
+ * Lora/курсивом, метой «Глава · время», двухстрочным превью и действиями
+ * «Записать» с иконкой `check`/«Открыть»), пустые состояния с `search_off` и
+ * текстом 009, длинные названия/превью, серверный поиск `?q=` (debounce,
  * устаревшие ответы, пустой запрос, отсутствие клиентской фильтрации, ошибка
- * с повтором, пустой результат), карточки с `StatusBadge`, названием/«Без
- * названия», целью/«Цель не выбрана», временем, превью и действиями
- * «Записать»/«Открыть», опрос статусов, счётчик в меню, подтверждение с
- * карточки и все прежние сценарии 007.
+ * с повтором, пустой результат), статусы и бейджи, опрос статусов, счётчик в
+ * меню, подтверждение с карточки и все прежние сценарии 007.
  */
 import {
   fireEvent,
@@ -26,9 +30,20 @@ import {
   dictationTextsQueryKey,
 } from "../api/dictation-texts";
 import { queryKeys } from "../api/query";
-import { DRAFTS_POLL_INTERVAL_MS, DRAFTS_SEARCH_DEBOUNCE_MS } from "./DraftsScreen";
+import {
+  DRAFTS_POLL_INTERVAL_MS,
+  DRAFTS_SEARCH_DEBOUNCE_MS,
+  draftsCountLabel,
+} from "./DraftsScreen";
+import { formatDraftMoment } from "./DraftSheet";
 import { PATHS } from "../paths";
-import { apiError, deferred, fakeTelegram, TEST_INIT_DATA } from "../test/fakes";
+import {
+  apiError,
+  deferred,
+  fakeTelegram,
+  fakeTelegramWithBack,
+  TEST_INIT_DATA,
+} from "../test/fakes";
 import {
   DRAFT_BOOK_ID_1,
   DRAFT_CHAPTER_ID_1,
@@ -165,70 +180,121 @@ describe("экран «Черновики»: список, статусы и п�
 
     renderDraftsScreen({ server });
 
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Черновики" }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Назад к книгам" })).toHaveAttribute(
-      "href",
-      PATHS.books,
+    const heading = await screen.findByRole("heading", {
+      level: 1,
+      name: "Черновики",
+    });
+    expect(heading).toHaveClass("drafts__title", "theme-desk-ink");
+    expect(heading).toHaveAttribute("id", "drafts-title");
+    expect(screen.getByRole("main")).toHaveAttribute(
+      "aria-labelledby",
+      "drafts-title",
     );
+    expect(document.querySelector(".screen > .header")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Назад к книгам" })).toBeNull();
+    expect(screen.queryByText("Ваши записи")).toBeNull();
     expect(await screen.findByText("Первый черновик.")).toBeInTheDocument();
 
     const count = document.querySelector(".drafts__count");
     expect(count?.textContent).toBe("6 черновиков");
+    expect(count).toHaveClass("drafts__count", "theme-desk-ink-2");
     expect(count).toHaveAttribute("data-count", "6");
-    expect(screen.getByLabelText("Поиск по черновикам")).toHaveAttribute(
-      "type",
-      "search",
-    );
-    expect(screen.getByPlaceholderText(/Поиск по названию или тексту/u)).toBe(
+    expect(count?.parentElement).toHaveClass("drafts__heading");
+    expect(
       screen.getByLabelText("Поиск по черновикам"),
-    );
+    ).toHaveAttribute("type", "search");
+    expect(
+      screen.getByPlaceholderText("Поиск по названию или тексту…"),
+    ).toBe(screen.getByLabelText("Поиск по черновикам"));
+    const searchIcon = document.querySelector(".search-field__icon");
+    expect(searchIcon).toHaveAttribute("data-icon", "search");
+    expect(searchIcon).toHaveAttribute("aria-hidden", "true");
 
     const first = cardOf("Первый черновик.");
+    expect(first).toHaveClass("drafts__card", "lamp-shadow-card");
+    expect(first.querySelector(".drafts__head")).not.toBeNull();
     expect(within(first).getByRole("heading", { level: 2 })).toHaveTextContent(
       "Без названия",
     );
-    expect(within(first).getByText("Не подтверждено")).toBeInTheDocument();
-    expect(within(first).getByText("Не подтверждено")).toHaveClass(
+    const firstStatus = within(first).getByText("Не подтверждено");
+    expect(firstStatus).toHaveClass(
+      "badge",
       "status-badge",
+      "badge--active",
+      "theme-active-badge",
+      "self-start",
     );
-    expect(within(first).getByText("Целевая глава: Начало")).toBeInTheDocument();
-    expect(first.querySelector("time")).not.toBeNull();
+    expect(firstStatus.querySelector(".status-badge__dot")).toBeNull();
+    expect(within(first).getByText("Начало")).toBeInTheDocument();
+    const meta = first.querySelector(".drafts__meta");
+    expect(meta).not.toBeNull();
+    expect(meta).toHaveClass("drafts__meta", "theme-desk-ink-2");
+    expect(meta?.textContent).toBe(
+      `Начало · ${formatDraftMoment("2026-02-14T10:00:00.000Z")}`,
+    );
+    expect(first.querySelector(".drafts__target")).toBeNull();
+    expect(first.querySelector(".drafts__time")).toBeNull();
+    expect(first.querySelectorAll("time")).toHaveLength(1);
     expect(first.querySelector("time")?.getAttribute("datetime")).toBe(
       "2026-02-14T10:00:00.000Z",
     );
-    expect(within(first).getByRole("button", { name: "Записать" })).toBeInTheDocument();
-    expect(within(first).getByRole("button", { name: "Открыть" })).toBeInTheDocument();
+    expect(within(first).getByText("Первый черновик.")).toHaveClass(
+      "drafts__preview",
+      "theme-desk-ink-2",
+    );
+
+    const firstWrite = within(first).getByRole("button", { name: "Записать" });
+    expect(firstWrite).toHaveClass("button", "button--primary");
+    const checkIcon = firstWrite.querySelector('[data-icon="check"]');
+    expect(checkIcon).not.toBeNull();
+    expect(checkIcon).toHaveAttribute("aria-hidden", "true");
+    const firstOpen = within(first).getByRole("button", { name: "Открыть" });
+    expect(firstOpen).toHaveClass(
+      "button",
+      "button--secondary",
+      "theme-desk-btn",
+    );
+    expect(
+      within(first)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["Записать", "Открыть"]);
 
     const queued = cardOf("Текст в очереди.");
     expect(within(queued).getByRole("heading", { level: 2 })).toHaveTextContent(
       "Без названия",
     );
-    expect(
-      within(queued).getByText("В очереди на форматирование"),
-    ).toBeInTheDocument();
+    const queuedStatus = within(queued).getByText("В очереди · форматируется");
+    expect(queuedStatus).toHaveClass("theme-active-badge", "status-badge");
+    expect(queuedStatus.querySelector(".status-badge__dot")).toBeNull();
     expect(
       within(cardOf("Текст форматируется.")).getByRole("heading", {
         level: 2,
       }),
     ).toHaveTextContent("Рабочее название");
     expect(
-      within(cardOf("Текст форматируется.")).getByText("Форматируется…"),
+      within(cardOf("Текст форматируется.")).getByText(
+        "В очереди · форматируется",
+      ),
     ).toBeInTheDocument();
-    expect(
-      within(cardOf("Готовый текст.")).getByText("Готово: выберите вариант"),
-    ).toBeInTheDocument();
+    const readyCard = cardOf("Готовый текст.");
+    expect(within(readyCard).getByText("Готово: выберите вариант")).toHaveClass(
+      "theme-diff-after",
+      "theme-status-success",
+      "status-badge",
+    );
     expect(
       within(cardOf("Текст с ошибкой.")).getByText("Ошибка форматирования"),
-    ).toBeInTheDocument();
+    ).toHaveClass("theme-status-danger", "status-badge");
 
     const draftCard = cardOf("Черновик без цели.");
-    expect(within(draftCard).getByText("Черновик")).toBeInTheDocument();
     expect(
       within(draftCard).getByText("Готово: выберите вариант"),
     ).toBeInTheDocument();
     expect(within(draftCard).getByText("Цель не выбрана")).toBeInTheDocument();
+    expect(draftCard.querySelector(".drafts__meta")?.textContent).toContain(
+      `Цель не выбрана · ${formatDraftMoment("2026-02-14T10:00:00.000Z")}`,
+    );
 
     const calls = server.callsTo("/api/dictation/texts", "GET");
     expect(calls.length).toBeGreaterThanOrEqual(1);
@@ -250,48 +316,157 @@ describe("экран «Черновики»: список, статусы и п�
       rawText: "Черновик с ошибкой.",
       target: null,
     });
+    server.addText({
+      id: DRAFT_TEXT_ID_3,
+      title: "Рабочее название",
+      state: "draft",
+      formatStatus: "idle",
+      rawText: "Черновик без форматирования.",
+    });
 
     renderDraftsScreen({ server });
 
     const card = cardOf(await screen.findByText("Первый текст для вёрстки."));
-    expect(card).toHaveClass("drafts__card");
+    expect(card).toHaveClass("drafts__card", "lamp-shadow-card");
     expect(card.querySelector(".drafts__head")).not.toBeNull();
     const title = within(card).getByRole("heading", { level: 2 });
-    expect(title).toHaveClass("drafts__title");
+    expect(title).toHaveClass(
+      "drafts__card-title",
+      "drafts__card-title--untitled",
+      "theme-desk-ink-2",
+    );
     expect(title).toHaveTextContent("Без названия");
     const status = within(card).getByText("Не подтверждено");
     expect(status).toHaveClass(
       "badge",
       "status-badge",
-      "drafts__status",
-      "drafts__status--unconfirmed",
+      "badge--active",
+      "theme-active-badge",
+      "self-start",
     );
-    expect(within(card).getByText("Целевая глава: Начало")).toHaveClass(
-      "drafts__target",
+    expect(status.querySelector(".status-badge__dot")).toBeNull();
+    expect(card.querySelector(".drafts__target")).toBeNull();
+    expect(card.querySelector(".drafts__time")).toBeNull();
+    const meta = card.querySelector(".drafts__meta");
+    expect(meta?.textContent).toBe(
+      `Начало · ${formatDraftMoment("2026-02-14T10:00:00.000Z")}`,
     );
     expect(within(card).getByText("Первый текст для вёрстки.")).toHaveClass(
       "drafts__preview",
+      "theme-desk-ink-2",
     );
-    expect(card.querySelector(".drafts__time")).not.toBeNull();
     const actions = card.querySelector(".drafts__actions");
     expect(actions).not.toBeNull();
-    expect(within(card).getByRole("button", { name: "Записать" })).toHaveClass(
-      "button",
-      "button--primary",
-    );
+    const write = within(card).getByRole("button", { name: "Записать" });
+    expect(write).toHaveClass("button", "button--primary");
+    expect(write.querySelector('[data-icon="check"]')).not.toBeNull();
     expect(within(card).getByRole("button", { name: "Открыть" })).toHaveClass(
       "button",
       "button--secondary",
+      "theme-desk-btn",
     );
 
     const draftCard = cardOf("Черновик с ошибкой.");
-    expect(within(draftCard).getByText("Черновик")).toHaveClass(
-      "drafts__status--draft",
-    );
     expect(
       within(draftCard).getByText("Ошибка форматирования"),
-    ).toHaveClass("drafts__stage", "drafts__stage--failed");
+    ).toHaveClass(
+      "badge",
+      "status-badge",
+      "badge--danger",
+      "theme-status-danger",
+      "self-start",
+    );
     expect(within(draftCard).getByText("Цель не выбрана")).toBeInTheDocument();
+
+    const draftIdleCard = cardOf("Черновик без форматирования.");
+    expect(within(draftIdleCard).getByText("Черновик")).toHaveClass(
+      "badge",
+      "status-badge",
+      "badge--neutral",
+      "self-start",
+    );
+    expect(
+      within(draftIdleCard).getByRole("heading", { level: 2 }),
+    ).toHaveClass("drafts__card-title", "theme-desk-ink");
+    expect(
+      within(draftIdleCard).getByRole("heading", { level: 2 }),
+    ).not.toHaveClass("drafts__card-title--untitled");
+  });
+
+  it("склоняет счётчик черновиков по-русски", () => {
+    expect(draftsCountLabel(0)).toBe("0 черновиков");
+    expect(draftsCountLabel(1)).toBe("1 черновик");
+    expect(draftsCountLabel(2)).toBe("2 черновика");
+    expect(draftsCountLabel(5)).toBe("5 черновиков");
+    expect(draftsCountLabel(11)).toBe("11 черновиков");
+    expect(draftsCountLabel(21)).toBe("21 черновик");
+    expect(draftsCountLabel(22)).toBe("22 черновика");
+    expect(draftsCountLabel(25)).toBe("25 черновиков");
+  });
+
+  it("оформляет строку поиска с иконкой search и очищает ввод", async () => {
+    const server = new DraftsFakeServer();
+    server.addText({
+      id: DRAFT_TEXT_ID_1,
+      rawText: "Текст для строки поиска.",
+    });
+    renderDraftsScreen({ server });
+    expect(await screen.findByText("Текст для строки поиска.")).toBeInTheDocument();
+
+    const input = screen.getByLabelText("Поиск по черновикам");
+    expect(input).toHaveClass("search-field__input", "lamp-shadow-card");
+    expect(input).toHaveAttribute("placeholder", "Поиск по названию или тексту…");
+    const icon = document.querySelector(".search-field__icon");
+    expect(icon).not.toBeNull();
+    expect(icon).toHaveAttribute("data-icon", "search");
+    expect(icon).toHaveAttribute("aria-hidden", "true");
+    expect(screen.queryByRole("button", { name: "Очистить поиск" })).toBeNull();
+
+    fireEvent.change(input, { target: { value: "слово" } });
+    const clear = screen.getByRole("button", { name: "Очистить поиск" });
+    expect(clear).toHaveClass("search-field__clear");
+    fireEvent.click(clear);
+    expect(input).toHaveValue("");
+    expect(screen.queryByRole("button", { name: "Очистить поиск" })).toBeNull();
+  });
+
+  it("сохраняет Telegram BackButton без видимой ссылки возврата", async () => {
+    const server = new DraftsFakeServer();
+    const telegram = fakeTelegramWithBack(TEST_INIT_DATA);
+    const view = renderDraftsScreen({ server, telegram });
+    expect(await screen.findByText("Черновиков пока нет")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Назад к книгам" })).toBeNull();
+    expect(telegram.isBackVisible()).toBe(true);
+
+    telegram.pressBack();
+    await waitFor(() => {
+      expect(view.router.state.location.pathname).toBe(PATHS.books);
+    });
+    expect(await screen.findByText("Экран книг")).toBeInTheDocument();
+  });
+
+  it("показывает длинные название и превью черновика без горизонтального переполнения", async () => {
+    const server = new DraftsFakeServer();
+    const longTitle = `Очень длинное название черновика ${"слово ".repeat(40)}`.trim();
+    const longPreview = `${"Длинный текст превью черновика ".repeat(30)}`.trim();
+    server.addText({
+      id: DRAFT_TEXT_ID_1,
+      title: longTitle,
+      rawText: longPreview,
+    });
+    renderDraftsScreen({ server });
+
+    const card = cardOf(await screen.findByText(longTitle));
+    expect(card).toHaveClass("drafts__card", "lamp-shadow-card");
+    const title = within(card).getByRole("heading", { level: 2 });
+    expect(title).toHaveClass("drafts__card-title", "theme-desk-ink");
+    expect(title).toHaveTextContent(longTitle);
+    const preview = card.querySelector(".drafts__preview");
+    expect(preview).not.toBeNull();
+    expect(preview).toHaveClass("drafts__preview", "theme-desk-ink-2");
+    expect(preview?.textContent).toBe(longPreview.slice(0, 200));
+    expect(card.querySelector(".drafts__target")).toBeNull();
+    expect(card.querySelector(".drafts__time")).toBeNull();
   });
 
   it("серверный поиск с debounce, кодированием q и без клиентской фильтрации", async () => {
@@ -455,15 +630,25 @@ describe("экран «Черновики»: список, статусы и п�
 
     const input = screen.getByLabelText("Поиск по черновикам");
     fireEvent.change(input, { target: { value: "несуществующее" } });
+    const emptyTitle = await screen.findByText("Ничего не найдено", undefined, {
+      timeout: DRAFTS_SEARCH_DEBOUNCE_MS + 2_000,
+    });
+    expect(emptyTitle).toHaveClass("state__title");
     expect(
-      await screen.findByText("Ничего не найдено", undefined, {
-        timeout: DRAFTS_SEARCH_DEBOUNCE_MS + 2_000,
-      }),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/очистите поиск/u)).toBeInTheDocument();
+      screen.getByText("Попробуйте другое слово или очистите поиск."),
+    ).toHaveClass("state__text");
+    const emptyState = emptyTitle.closest(".state--empty");
+    expect(emptyState).not.toBeNull();
+    expect(emptyState).toHaveClass("state", "state--empty", "lamp-shadow-card");
+    const icon = emptyState?.querySelector(".state__icon");
+    expect(icon).not.toBeNull();
+    expect(icon).toHaveAttribute("data-icon", "search_off");
+    expect(icon).toHaveAttribute("aria-hidden", "true");
+    expect(icon).toHaveClass("state__icon", "theme-desk-ink-2");
+    expect(screen.queryByRole("button", { name: "Очистить" })).toBeNull();
     expect(screen.queryByText("Морской текст.")).toBeNull();
 
-    await user.click(screen.getByRole("button", { name: "Очистить" }));
+    await user.click(screen.getByRole("button", { name: "Очистить поиск" }));
     expect(input).toHaveValue("");
     expect(
       await screen.findByText("Морской текст.", undefined, {
@@ -494,7 +679,19 @@ describe("экран «Черновики»: список, статусы и п�
     const server = new DraftsFakeServer();
     renderDraftsScreen({ server });
 
-    expect(await screen.findByText("Черновиков пока нет")).toBeInTheDocument();
+    const title = await screen.findByText("Черновиков пока нет");
+    expect(title).toHaveClass("state__title");
+    expect(
+      screen.getByText("Здесь появятся не подтверждённые тексты и черновики."),
+    ).toHaveClass("state__text");
+    expect(title.closest(".state")).toHaveClass(
+      "state",
+      "state--empty",
+      "lamp-shadow-card",
+    );
+    expect(
+      title.closest(".state")?.querySelector('[data-icon="search_off"]'),
+    ).toBeNull();
     expect(screen.queryByRole("button", { name: "Повторить" })).toBeNull();
     expect(screen.getByRole("link", { name: "К книгам" })).toHaveAttribute(
       "href",
@@ -849,9 +1046,18 @@ describe("экран «Черновики»: опрос статусов и сч
 
     renderDraftsScreen({ server });
     expect(
-      await screen.findByText("В очереди на форматирование"),
+      await screen.findByText("Ожидает форматирования."),
     ).toBeInTheDocument();
-    expect(screen.getByText("Форматируется…")).toBeInTheDocument();
+    expect(
+      within(cardOf("Ожидает форматирования.")).getByText(
+        "В очереди · форматируется",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(cardOf("Форматируется сейчас.")).getByText(
+        "В очереди · форматируется",
+      ),
+    ).toBeInTheDocument();
 
     const firstItem = server.items.find((item) => item.id === DRAFT_TEXT_ID_1);
     const secondItem = server.items.find((item) => item.id === DRAFT_TEXT_ID_2);

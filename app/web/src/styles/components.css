@@ -349,6 +349,12 @@ textarea.field__control {
   border-color: var(--card-shadow-border);
 }
 
+.state__icon {
+  flex-shrink: 0;
+  font-size: var(--font-size-display-lg-mobile);
+  line-height: 1;
+}
+
 .state__title {
   font-family: var(--font-display);
   font-size: var(--font-size-headline-md);
@@ -2337,14 +2343,14 @@ textarea.field__control {
 .drafts {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-4);
   min-width: 0;
 }
 
 .drafts__list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-4);
   /* Жёсткого лимита нет: длинный список прокручивается страницей. */
   max-height: none;
   overflow: visible;
@@ -2359,33 +2365,30 @@ textarea.field__control {
   min-width: 0;
 }
 
+/* Карточка черновика: фон, граница, тень и чернила приходят из
+   lamp-shadow-card; базовый класс задаёт только раскладку и радиус макета. */
 .drafts__card {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
   min-width: 0;
   padding: var(--space-4);
-  border: 1px solid var(--border);
+  border: 1px solid var(--card-shadow-border);
   border-radius: var(--radius-lg);
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
   overflow-wrap: anywhere;
   transition:
-    border-color var(--motion-state) var(--ease-state),
     background-color var(--motion-state) var(--ease-state),
-    box-shadow var(--motion-state) var(--ease-state);
-}
-
-.drafts__card:hover {
-  box-shadow: var(--shadow-md);
+    border-color var(--motion-state) var(--ease-state),
+    color var(--motion-state) var(--ease-state);
 }
 
 .drafts__head {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
+  flex-direction: column;
+  gap: var(--space-1);
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .drafts__status,
@@ -2440,21 +2443,32 @@ textarea.field__control {
   color: var(--text);
 }
 
-.drafts__target {
+.drafts__meta {
   margin: 0;
-  color: var(--muted);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
-  line-height: var(--line-height);
+  min-width: 0;
+  color: var(--ink-desk-2);
+  font-family: var(--font-body);
+  font-size: var(--font-size-label-md);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--letter-spacing-label-md);
+  line-height: var(--line-height-label-md);
   overflow-wrap: anywhere;
 }
 
 .drafts__preview {
+  display: -webkit-box;
   margin: 0;
-  color: var(--text);
-  font-size: var(--font-size-md);
-  line-height: var(--line-height);
+  min-width: 0;
+  color: var(--ink-desk-2);
+  font-family: var(--font-body);
+  font-size: var(--font-size-body-md);
+  line-height: var(--line-height-body-md);
+  overflow: hidden;
   overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 
 .drafts__details,
@@ -2601,43 +2615,54 @@ textarea.field__control {
 .drafts__actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
   min-width: 0;
+  padding-top: var(--space-1);
 }
 
-.drafts__actions > .button {
+.drafts__actions > .button--primary {
   flex: 1 1 auto;
   text-align: center;
 }
 
-/* «Черновики» по прототипу: счётчик, поиск, шторка просмотра и правка названия. */
+.drafts__actions > .button--secondary {
+  flex: 0 0 auto;
+}
+
+/* «Черновики» по прототипу: заголовок со счётчиком, поиск, шторка просмотра и
+   правка названия. */
 .drafts__heading {
   display: flex;
-  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
   gap: var(--space-2);
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.drafts__subtitle {
+.drafts__title {
+  min-width: 0;
   margin: 0;
-  color: var(--muted);
-  font-family: var(--font-body);
-  font-size: var(--font-size-label-md);
-  font-weight: var(--font-weight-medium);
-  line-height: var(--line-height-tight);
+  font-family: var(--font-display);
+  font-size: var(--font-size-headline-lg);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--letter-spacing-headline-lg);
+  line-height: var(--line-height-headline-lg);
   overflow-wrap: anywhere;
 }
 
 .drafts__count {
+  flex: 0 0 auto;
+  min-width: 0;
   margin: 0;
-  color: var(--muted);
+  color: var(--ink-desk-2);
   font-family: var(--font-body);
   font-size: var(--font-size-label-md);
+  font-weight: var(--font-weight-semibold);
   font-variant-numeric: tabular-nums;
-  font-weight: var(--font-weight-medium);
-  line-height: var(--line-height-tight);
+  letter-spacing: var(--letter-spacing-label-md);
+  line-height: var(--line-height-label-md);
   overflow-wrap: anywhere;
 }
 
@@ -2668,23 +2693,24 @@ textarea.field__control {
   min-width: 0;
 }
 
-.drafts__title {
+.drafts__card-title {
+  min-width: 0;
   margin: 0;
-  color: var(--text);
+  color: var(--ink-desk);
   font-family: var(--font-display);
-  font-size: var(--font-size-title-md);
-  font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-tight);
+  font-size: var(--font-size-headline-md);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--letter-spacing-headline-md);
+  line-height: var(--line-height-headline-md);
+  overflow: hidden;
   overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.drafts__time {
-  color: var(--muted);
-  font-size: var(--font-size-sm);
-  font-variant-numeric: tabular-nums;
-  font-weight: var(--font-weight-medium);
-  line-height: var(--line-height-tight);
-  overflow-wrap: anywhere;
+.drafts__card-title--untitled {
+  color: var(--ink-desk-2);
+  font-style: italic;
 }
 
 .drafts__sheet {

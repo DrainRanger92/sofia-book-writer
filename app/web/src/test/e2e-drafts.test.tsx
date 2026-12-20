@@ -126,7 +126,7 @@ describe("e2e TMA: черновики голосовой диктовки", () =
       ).toBeInTheDocument();
       expect(await screen.findByText(VOICE_RAW)).toBeInTheDocument();
       expect(
-        await screen.findByText(/В очереди на форматирование|Форматируется…/u),
+        await screen.findByText("В очереди · форматируется"),
       ).toBeInTheDocument();
 
       const afterFirstVoice = await chapterText(f.aliceClient, chapterId);

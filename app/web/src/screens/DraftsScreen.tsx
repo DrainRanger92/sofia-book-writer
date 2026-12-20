@@ -1,14 +1,19 @@
 /**
  * Экран «Черновики» (specs/007-dictation-drafts/plan.md §7.3, 007/T-006;
- * specs/009-tma-prototype-redesign/plan.md §7.4, 009/T-013).
+ * specs/009-tma-prototype-redesign/plan.md §7.4, 009/T-013;
+ * specs/010-tma-prototype-parity, 010/T-008).
  *
- * Открывается по `/drafts`: счётчик, `SearchField` с серверным поиском
- * `GET /api/dictation/texts?q=…` (debounce ≤300 мс, устаревшие ответы
- * игнорируются ключом запроса и отменяются `AbortSignal`, пустой/пробельный
- * запрос возвращает весь список, клиентской фильтрации нет) и карточки
- * черновиков. Карточка показывает `StatusBadge` состояния/форматирования,
- * название или «Без названия», цель или «Цель не выбрана», время, превью и
- * действия «Записать»/«Открыть».
+ * Открывается по `/drafts` и в покое повторяет макет: заголовок «Черновики»
+ * (Lora `headline-lg`) со счётчиком справа, `SearchField` с иконкой `search`
+ * и серверным поиском `GET /api/dictation/texts?q=…` (debounce ≤300 мс,
+ * устаревшие ответы игнорируются ключом запроса и отменяются `AbortSignal`,
+ * пустой/пробельный запрос возвращает весь список, клиентской фильтрации
+ * нет), карточки `lamp-shadow-card` с бейджем статуса, названием (Lora,
+ * курсив и «Без названия» при пустом), метой «Глава · время», двухстрочным
+ * превью и действиями «Записать» (primary с иконкой `check`)/«Открыть»
+ * (secondary-пилюля). Пустое состояние поиска — `search_off`, «Ничего не
+ * найдено» и подсказка очистить поиск; пустое состояние без черновиков и
+ * загрузка/ошибка/повтор/`404` сохраняют тексты и компоненты 009 на токенах.
  *
  * «Открыть» открывает нижнюю шторку `DraftSheet`; «Записать» на карточке
  * выполняет явное подтверждение с целью карточки и вариантом `formatted`
@@ -32,7 +37,7 @@ import {
   type ReactNode,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import type { DictationTextListItem } from "@contracts";
 import { useDictationTextsApi } from "../api/context";
 import { dictationTextsListQueryKey } from "../api/dictation-texts";
@@ -40,22 +45,25 @@ import {
   Button,
   EmptyState,
   ErrorState,
-  Header,
+  Icon,
   Loading,
   Screen,
   SearchField,
+  StatusBadge,
   Toast,
+  useTmaLayout,
+  type BadgeTone,
 } from "../components";
+import { useTelegram } from "../telegram/context";
 import {
   CONFIRM_FAILED_MESSAGE,
   DRAFTS_POLL_INTERVAL_MS,
   DraftSheet,
-  DraftStatusBadges,
   LOAD_FAILED_MESSAGE,
+  NO_TARGET_LABEL,
   NOT_FOUND_MESSAGE,
   applyDraftUpdate,
   describeDraftActionError,
-  draftTargetLabel,
   draftTitleLabel,
   formatDraftMoment,
   invalidateDraftLists,
@@ -73,6 +81,41 @@ export const DRAFTS_SEARCH_DEBOUNCE_MS = 250;
 
 type DraftCardAction = "confirm";
 
+const CARD_STATUS_QUEUED = "В очереди · форматируется";
+const CARD_STATUS_READY = "Готово: выберите вариант";
+const CARD_STATUS_FAILED = "Ошибка форматирования";
+const CARD_STATUS_UNCONFIRMED = "Не подтверждено";
+const CARD_STATUS_DRAFT = "Черновик";
+
+export interface DraftCardStatus {
+  readonly label: string;
+  readonly tone: BadgeTone;
+}
+
+/**
+ * Бейдж статуса карточки по макету: очередь/форматирование — общая подпись
+ * «В очереди · форматируется», готовый текст — «Готово: выберите вариант»,
+ * остальные состояния сохраняют русские подписи 009.
+ */
+export function draftCardStatus(
+  state: DictationTextListItem["state"],
+  formatStatus: DictationTextListItem["formatStatus"],
+): DraftCardStatus {
+  if (formatStatus === "queued" || formatStatus === "running") {
+    return { label: CARD_STATUS_QUEUED, tone: "active" };
+  }
+  if (formatStatus === "ready") {
+    return { label: CARD_STATUS_READY, tone: "success" };
+  }
+  if (formatStatus === "failed") {
+    return { label: CARD_STATUS_FAILED, tone: "danger" };
+  }
+  if (state === "draft") {
+    return { label: CARD_STATUS_DRAFT, tone: "neutral" };
+  }
+  return { label: CARD_STATUS_UNCONFIRMED, tone: "active" };
+}
+
 /** Склонение счётчика черновиков по-русски. */
 export function draftsCountLabel(count: number): string {
   const abs = Math.abs(count);
@@ -85,6 +128,13 @@ export function draftsCountLabel(count: number): string {
     return `${count} черновика`;
   }
   return `${count} черновиков`;
+}
+
+/** Цель записи в мета-строке карточки: только название главы или фолбэк. */
+function draftMetaTarget(
+  target: DictationTextListItem["target"],
+): string {
+  return target === null ? NO_TARGET_LABEL : target.chapterTitle;
 }
 
 function hasActiveFormatting(
@@ -100,8 +150,42 @@ interface SheetState {
   readonly snapshot: DictationTextListItem;
 }
 
+/**
+ * Возврат экрана через координатор оболочки без видимой кнопки: в покое на
+ * макете «Черновиков» нет ссылки возврата, но Telegram BackButton сохраняет
+ * прежнее поведение 009 и ведёт в «Оглавление». Вне `AppLayout` (компонентные
+ * тесты) используется `TelegramContext` напрямую.
+ */
+function useDraftsBackTarget(backTo: string): void {
+  const telegram = useTelegram();
+  const layout = useTmaLayout();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (layout) {
+      const unregister = layout.registerScreenBack(() => {
+        navigate(backTo);
+      });
+      layout.setScreenBackVisible(true);
+      return () => {
+        unregister();
+        layout.setScreenBackVisible(false);
+      };
+    }
+    telegram.showBackButton(true);
+    const unsubscribe = telegram.onBackButton(() => {
+      navigate(backTo);
+    });
+    return () => {
+      unsubscribe();
+      telegram.showBackButton(false);
+    };
+  }, [layout, telegram, backTo, navigate]);
+}
+
 export function DraftsScreen(): ReactNode {
   const api = useDictationTextsApi();
+  useDraftsBackTarget(PATHS.books);
   const [notice, setNotice] = useState<string | null>(null);
   const [searchInput, setSearchInput] = useState("");
   const [debouncedInput, setDebouncedInput] = useState("");
@@ -172,19 +256,14 @@ export function DraftsScreen(): ReactNode {
 
   return (
     <Screen labelledBy="drafts-title">
-      <Header
-        title="Черновики"
-        titleId="drafts-title"
-        backTo={PATHS.books}
-        backLabel="Назад к книгам"
-      />
-
       <div className="drafts">
         <div className="drafts__heading">
-          <h2 className="drafts__subtitle">Ваши записи</h2>
+          <h1 className="drafts__title theme-desk-ink" id="drafts-title">
+            Черновики
+          </h1>
           {counterCount !== null ? (
             <p
-              className="drafts__count"
+              className="drafts__count theme-desk-ink-2"
               data-count={counterCount}
               aria-live="polite"
             >
@@ -227,18 +306,9 @@ export function DraftsScreen(): ReactNode {
         {showEmpty ? (
           query !== "" ? (
             <EmptyState
+              icon="search_off"
               title="Ничего не найдено"
-              description="Попробуйте изменить запрос или очистите поиск."
-              action={
-                <Button
-                  variant="secondary"
-                  onClick={() => {
-                    setSearchInput("");
-                  }}
-                >
-                  Очистить
-                </Button>
-              }
+              description="Попробуйте другое слово или очистите поиск."
             />
           ) : (
             <EmptyState
@@ -376,30 +446,45 @@ function DraftCard({ item, onOpen, onNotice }: DraftCardProps): ReactNode {
 
   if (missing) {
     return (
-      <article className="drafts__card">
+      <article className="drafts__card lamp-shadow-card">
         <ErrorState title="Не найдено." message={NOT_FOUND_MESSAGE} />
       </article>
     );
   }
 
   const pending = pendingAction !== null;
+  const status = draftCardStatus(item.state, item.formatStatus);
+  const untitled = (item.title?.trim() ?? "") === "";
+  const targetLabel = draftMetaTarget(item.target);
 
   return (
-    <article className="drafts__card" aria-labelledby={titleId}>
+    <article
+      className="drafts__card lamp-shadow-card"
+      aria-labelledby={titleId}
+    >
       <div className="drafts__head">
-        <DraftStatusBadges
-          state={item.state}
-          formatStatus={item.formatStatus}
-        />
-        <time className="drafts__time" dateTime={item.updatedAt}>
-          {formatDraftMoment(item.updatedAt)}
-        </time>
+        <StatusBadge tone={status.tone} dot={false} className="self-start">
+          {status.label}
+        </StatusBadge>
+        <h2
+          className={
+            untitled
+              ? "drafts__card-title drafts__card-title--untitled theme-desk-ink-2"
+              : "drafts__card-title theme-desk-ink"
+          }
+          id={titleId}
+        >
+          {draftTitleLabel(item.title)}
+        </h2>
+        <p className="drafts__meta theme-desk-ink-2">
+          <span>{targetLabel}</span>
+          {" · "}
+          <time dateTime={item.updatedAt}>
+            {formatDraftMoment(item.updatedAt)}
+          </time>
+        </p>
       </div>
-      <h2 className="drafts__title" id={titleId}>
-        {draftTitleLabel(item.title)}
-      </h2>
-      <p className="drafts__target">{draftTargetLabel(item.target)}</p>
-      <p className="drafts__preview">{item.preview}</p>
+      <p className="drafts__preview theme-desk-ink-2">{item.preview}</p>
       <div className="drafts__actions">
         <Button
           loading={pendingAction === "confirm"}
@@ -408,10 +493,12 @@ function DraftCard({ item, onOpen, onNotice }: DraftCardProps): ReactNode {
             void runConfirm();
           }}
         >
-          Записать
+          <Icon name="check" />
+          <span>Записать</span>
         </Button>
         <Button
           variant="secondary"
+          className="theme-desk-btn"
           disabled={pending}
           onClick={() => {
             onOpen(item);

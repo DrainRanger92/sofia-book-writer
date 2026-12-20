@@ -132,9 +132,26 @@ var(--paper-line)` объявлен позже с той же специфичн
 через атрибут; в тест — порядок/специфичность или требование уникального
 класса (факт `182`, ADR-090).
 
+## Цикл 43 (T-008): `min-width: 0` у line-clamp-блока и контракт `EmptyState.icon`
+
+T-008 обновил `tokens.test.ts` (+88/−18) в том же пакете, что CSS (`.drafts__*`,
+`.state__icon`, удаление `.drafts__subtitle`/`.drafts__target`/`.drafts__time`/
+`.drafts__details`/hover-тени/`.drafts__actions > .button`) — контракт поймал
+реальную ошибку вёрстки: `.drafts__preview` после `display: -webkit-box` и
+`-webkit-line-clamp: 2` остался без `min-width: 0`, хотя входит в flex-столбец
+(первый целевой прогон — 3 файла failed / 4 теста, включая этот). Правило:
+новый `flex`/`line-clamp`-блок сразу получать `min-width: 0` и попадать в
+список «не переполняет 320–430 px»; allowlist `truncate`-селекторов
+расширяется осознанно (`.drafts__card-title`), каждый новый селектор на
+`white-space: nowrap` — только с `min-width: 0`/`overflow: hidden`/
+`text-overflow: ellipsis`. `components.test.tsx` проверяет новый проп
+`EmptyState.icon` (`data-icon`, `aria-hidden`, `.state__icon` +
+`theme-desk-ink-2`) и правило `.state__icon` в `components.test` (факты
+`184`–`185`, ADR-091).
+
 ## Связанные
 
 - Скилы: `test-gates` (поведение/контракт вместо текста), `ui-kit` (классы
   стилей), `context-budget`, `cycle-cost-audit`.
 - Факты: `055`, `121`, `130`, `162`, `164`, `165`, `166`, `167`, `177`, `180`,
-  `182`; ADR-062, ADR-066, ADR-080, ADR-087, ADR-089, ADR-090.
+  `182`, `184`; ADR-062, ADR-066, ADR-080, ADR-087, ADR-089, ADR-090, ADR-091.

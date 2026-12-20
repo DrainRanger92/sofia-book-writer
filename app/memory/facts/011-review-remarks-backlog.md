@@ -2253,3 +2253,26 @@ var(--paper-line) }` (0,1,0), акцентная граница активной
 0 замечаний и счётчик не меняли). Источник — `session-9c4428c0…`, факты
 `182`–`183`, ADR-090, скилы `mockup-parity`, `css-contract-gates`,
 `edit-batching`.
+
+## Цикл 43 (010 T-008: «Черновики» 1:1): `APPROVE` + 2 — счётчик 320/72
+
+Ревью `session-18f6babd…` (`APPROVE` + 2 неблокирующих; **2,39M / 29 шагов /
+49 инструментов / 5,0 мин / 82,4k на шаг**, 47 `bash` + 2 `read`, 0 правок,
+0 `web_fetch`, 0 проб среды; `git diff 950de65` + diffstat 8 файлов
+`app/web/src/**` / +608/−180, 0 untracked — полный; `npm run lint` зелёный,
+`npm test` и `vitest --configLoader runner` — `EACCES` `node_modules/.vite-temp`
+и `/tmp`, 0 прогонов; факт `184`): (1) **повтор** темы «дублирование кода» —
+`useDraftsBackTarget` в `DraftsScreen.tsx` дословно повторяет эффект
+`HeaderWithBack` из `components/Header.tsx`; вынести общий хук возврата в
+`components/*`, чтобы логика BackButton не разъехалась (факты `053`, `172`,
+скил `wiring-check`); (2) **повтор** темы «дублирование подписей/констант» —
+подписи статусов карточки (`Готово: выберите вариант`, `Ошибка
+форматирования`, `Не подтверждено`, `Черновик` — `CARD_STATUS_*`/
+`draftCardStatus`) продублированы между `DraftsScreen.tsx` и
+`DraftSheet.tsx`; при T-009 свести к одному источнику (скил
+`wiring-check`). Новых тем нет; оба замечания адресованы T-009/гигиене
+UI 010 и не блокируют `APPROVE`.
+Счётчик серии: **320 замечаний / 72 APPROVE-цикла** (было 318/71 после
+цикла 42; цикл 43 — +2 замечания, `APPROVE`). Источник —
+`session-18f6babd…`, факты `184`–`185`, ADR-091, скилы `mockup-parity`,
+`readonly-review`, `edit-batching`.
