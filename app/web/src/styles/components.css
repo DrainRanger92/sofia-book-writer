@@ -1116,8 +1116,11 @@ textarea.field__control {
   flex: 1 1 auto;
 }
 
-/* Единое «Оглавление»: книги с главами, формы в шторке и перенос длинных
-   названий/групп действий на узких экранах 320–430 px. */
+/* Единое «Оглавление» по макету «Yasnaya Polyana & Lamp» (010/T-007):
+   заголовок со счётчиком, карточки книг на lamp-active/lamp-shadow-card,
+   плоские строки-кнопки глав на theme-paper-btn и пунктирные пилюли.
+   Здесь только раскладка, типографика и переносы без горизонтальной
+   прокрутки на 320–430 px; цвета задают классы макета и токены. */
 .toc {
   display: flex;
   flex-direction: column;
@@ -1126,42 +1129,273 @@ textarea.field__control {
   overflow-wrap: anywhere;
 }
 
-.toc__book-head {
+.toc__header {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: baseline;
   justify-content: space-between;
   gap: var(--space-2);
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.toc__book-main {
+.toc__title {
+  min-width: 0;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-headline-lg);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--letter-spacing-headline-lg);
+  line-height: var(--line-height-headline-lg);
+  overflow-wrap: anywhere;
+}
+
+.toc__count {
+  flex: 0 0 auto;
+  min-width: 0;
+  font-family: var(--font-body);
+  font-size: var(--font-size-label-md);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--letter-spacing-label-md);
+  line-height: var(--line-height-label-md);
+  overflow-wrap: anywhere;
+}
+
+/* Маленький бейдж «Активная» над названием: не растягивается на всю ширину
+   колонки и не набирается капсом (сам theme-active-badge без text-transform). */
+.self-start {
+  align-self: flex-start;
+}
+
+.books__list {
   display: flex;
-  flex: 1 1 160px;
+  flex-direction: column;
+  gap: var(--space-4);
+  /* Жёсткого лимита нет: длинный список растёт и прокручивается страницей. */
+  max-height: none;
+  overflow: visible;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Карточка книги: фон, граница и тени приходят из lamp-active/lamp-shadow-card,
+   поэтому базовый класс задаёт только рамку-раскладку и радиус макета. */
+.book {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--card-shadow-border);
+  border-radius: var(--radius-lg);
+  overflow-wrap: anywhere;
+}
+
+.book__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.book__head {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.book__head:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+  border-radius: var(--radius-sm);
+}
+
+.book__main {
+  display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: var(--space-1);
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.book__meta {
-  margin: 0;
+.book__title {
   min-width: 0;
-  color: var(--muted);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height);
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-headline-md);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--letter-spacing-headline-md);
+  line-height: var(--line-height-headline-md);
   overflow-wrap: anywhere;
 }
 
-.toc__chapters {
+.book__meta {
+  margin: 0;
+  min-width: 0;
+  font-family: var(--font-body);
+  font-size: var(--font-size-label-md);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--letter-spacing-label-md);
+  line-height: var(--line-height-label-md);
+  overflow-wrap: anywhere;
+}
+
+.book__select {
+  flex: 0 0 auto;
+}
+
+.book__chapters {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--border);
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--paper-line);
   overflow-wrap: anywhere;
+}
+
+.book__empty {
+  margin: 0;
+  min-width: 0;
+  font-family: var(--font-body);
+  font-size: var(--font-size-body-md);
+  line-height: var(--line-height-body-md);
+  overflow-wrap: anywhere;
+}
+
+/* Плоские строки глав: обёртка li без карточки, вся строка — кнопка. */
+.chapters__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  /* Жёсткого лимита нет: длинная рукопись прокручивается страницей. */
+  max-height: none;
+  overflow: visible;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chapter {
+  display: flex;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chapter__button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  min-height: var(--tap-min);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--paper-line);
+  border-radius: var(--radius-lg);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.chapter__button:hover:not(:disabled) {
+  border-color: var(--lamp-border);
+}
+
+.chapter__button:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+  box-shadow: var(--focus-ring-shadow);
+}
+
+.chapter__button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+/* Активная строка — theme-paper-btn с акцентной границей макета. */
+.chapter__button--active,
+.chapter__button[aria-current="true"] {
+  border-color: var(--lamp-border);
+}
+
+.chapter__main {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chapter__icon {
+  flex: 0 0 auto;
+  font-size: var(--font-size-title-lg);
+}
+
+.chapter__icon--muted {
+  opacity: 0.6;
+}
+
+.chapter__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chapter__title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chapter__position {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.chapter__title {
+  min-width: 0;
+  font-family: var(--font-body);
+  font-size: var(--font-size-label-lg);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--letter-spacing-label-lg);
+  line-height: var(--line-height-label-lg);
+  overflow-wrap: anywhere;
+}
+
+.chapter__meta {
+  min-width: 0;
+  font-family: var(--font-body);
+  font-size: var(--font-size-label-md);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--letter-spacing-label-md);
+  line-height: var(--line-height-label-md);
+  overflow-wrap: anywhere;
+}
+
+/* Пунктирные пилюли «Добавить главу» и «Новая книга». */
+.toc__pill {
+  align-self: flex-start;
+  width: auto;
+  max-width: 100%;
+  border-style: dashed;
 }
 
 .toc__form {
@@ -1180,196 +1414,6 @@ textarea.field__control {
 }
 
 .toc__form-actions > .button {
-  flex: 1 1 auto;
-  text-align: center;
-}
-
-/* Экран «Книги»: форма создания и список владельца. */
-.books {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  min-width: 0;
-}
-
-.books__form,
-.chapters__form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
-  overflow-wrap: anywhere;
-}
-
-.books__list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  /* Жёсткого лимита нет: длинный список растёт и прокручивается страницей. */
-  max-height: none;
-  overflow: visible;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.book {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  min-width: 0;
-  padding: var(--space-4);
-  border: 1px solid var(--card-shadow-border);
-  border-radius: var(--radius-lg);
-  background: var(--card-shadow-bg);
-  color: var(--ink-desk);
-  overflow-wrap: anywhere;
-  transition:
-    border-color var(--motion-state) var(--ease-state),
-    background-color var(--motion-state) var(--ease-state),
-    color var(--motion-state) var(--ease-state);
-}
-
-.book__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.book__title {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-size: var(--font-size-md);
-  font-weight: var(--font-weight-bold);
-  line-height: var(--line-height-tight);
-  color: var(--text);
-  overflow-wrap: anywhere;
-}
-
-.book__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.book__actions > .button {
-  flex: 1 1 auto;
-  text-align: center;
-}
-
-/* Экран «Главы»: форма добавления, итог и структура книги. */
-.chapters {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  min-width: 0;
-}
-
-.chapters__total {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
-  line-height: var(--line-height);
-  overflow-wrap: anywhere;
-}
-
-.chapters__list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  /* Жёсткого лимита нет: длинная рукопись прокручивается страницей. */
-  max-height: none;
-  overflow: visible;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.chapter {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  min-width: 0;
-  padding: var(--space-4);
-  border: 1px solid var(--paper-line);
-  border-radius: var(--radius-lg);
-  background: var(--paper-2-bg);
-  color: var(--paper-ink);
-  overflow-wrap: anywhere;
-  transition:
-    border-color var(--motion-state) var(--ease-state),
-    background-color var(--motion-state) var(--ease-state),
-    color var(--motion-state) var(--ease-state);
-}
-
-.chapter__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.chapter__position {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  min-width: var(--space-5);
-  height: var(--space-5);
-  padding: 0 var(--space-1);
-  border-radius: var(--radius-pill);
-  background: var(--surface-muted);
-  color: var(--muted);
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-bold);
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-}
-
-.chapter__title {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-size: var(--font-size-md);
-  font-weight: var(--font-weight-bold);
-  line-height: var(--line-height-tight);
-  color: var(--text);
-  overflow-wrap: anywhere;
-}
-
-.chapter__meta {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height);
-  overflow-wrap: anywhere;
-}
-
-.chapter__rename {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.chapter__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.chapter__actions > .button {
   flex: 1 1 auto;
   text-align: center;
 }
@@ -2748,45 +2792,6 @@ textarea.field__control {
   overflow-wrap: anywhere;
 }
 
-/* Удаление книги и главы: кнопка и инлайн-подтверждение «Удалить?». */
-.book__delete,
-.chapter__delete {
-  padding-inline: var(--space-3);
-}
-
-/* Специфичность родителя важнее `.book__actions > .button { flex: 1 1 auto }`:
-   кнопка удаления остаётся компактной, а не растягивается на всю строку. */
-.book__actions > .button.book__delete,
-.chapter__actions > .button.chapter__delete {
-  flex: 0 0 auto;
-}
-
-.book__confirm,
-.chapter__confirm {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  border: 1px solid var(--danger);
-  border-radius: var(--radius);
-  background: var(--danger-soft);
-  box-shadow: var(--shadow-sm);
-}
-
-.book__confirm-text,
-.chapter__confirm-text {
-  margin: 0;
-  color: var(--danger);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-bold);
-  line-height: var(--line-height-tight);
-}
-
-.book__confirm .book__actions,
-.chapter__confirm .chapter__actions {
-  width: 100%;
-}
-
 /* Появление экрана, карточек и списков: короткий fade-up ≤250 ms.
    Анимации только визуальные: не блокируют ввод и не задерживают действия. */
 @keyframes enter-up {
@@ -2876,11 +2881,9 @@ textarea.field__control {
 .drafts__card,
 .state,
 .inline-confirm,
-.books__form,
-.chapters__form,
 .books__list,
 .chapters__list,
-.toc__chapters,
+.book__chapters,
 .drafts__list {
   animation: enter-up var(--transition-base) var(--ease-standard) both;
 }
@@ -3648,11 +3651,9 @@ input[type="search"].lamp-shadow-card::placeholder {
   .drafts__card,
   .state,
   .inline-confirm,
-  .books__form,
-  .chapters__form,
   .books__list,
   .chapters__list,
-  .toc__chapters,
+  .book__chapters,
   .drafts__list,
   .toast,
   .sheet__panel,

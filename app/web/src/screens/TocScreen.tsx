@@ -5,7 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import type {
   ApiBook,
   ApiChapterSummary,
@@ -23,22 +23,25 @@ import { dictationTextsQueryKey } from "../api/dictation-texts";
 import { queryKeys } from "../api/query";
 import type { SessionInfo } from "../api/session";
 import {
+  ActionSheet,
   Badge,
   BottomSheet,
   Button,
   EmptyState,
   ErrorState,
   Field,
-  Header,
+  Icon,
   InlineConfirm,
   Loading,
   Screen,
   Toast,
+  type ActionSheetItem,
 } from "../components";
 import { putActivatedBook } from "../lib/books-cache";
 import { describeError, isNotFound } from "../lib/errors";
 import { newIdempotencyKey } from "../lib/uuid";
-import { wordsLabel } from "../lib/words";
+import { useLongPress } from "../lib/use-long-press";
+import { booksLabel, chaptersLabel, wordsLabel } from "../lib/words";
 import { PATHS } from "../paths";
 
 const LOAD_BOOKS_FAILED_MESSAGE = "Не удалось загрузить книги. Попробуйте ещё раз.";
@@ -50,7 +53,6 @@ const DELETE_BOOK_FAILED_MESSAGE = "Не удалось удалить книг�
 const CREATE_CHAPTER_FAILED_MESSAGE = "Не удалось добавить главу. Попробуйте ещё раз.";
 const RENAME_CHAPTER_FAILED_MESSAGE = "Не удалось переименовать главу. Попробуйте ещё раз.";
 const MOVE_CHAPTER_FAILED_MESSAGE = "Не удалось переставить главу. Попробуйте ещё раз.";
-const ACTIVATE_CHAPTER_FAILED_MESSAGE = "Не удалось выбрать главу. Попробуйте ещё раз.";
 const DELETE_CHAPTER_FAILED_MESSAGE = "Не удалось удалить главу. Попробуйте ещё раз.";
 const OPEN_CHAPTER_FAILED_MESSAGE = "Не удалось открыть главу. Попробуйте ещё раз.";
 const NOT_FOUND_MESSAGE = "Не найдено.";
@@ -101,6 +103,26 @@ type DeleteTarget =
       readonly chapterId: string;
       readonly title: string;
     };
+
+type ActionMenuTarget =
+  | { readonly kind: "book"; readonly bookId: string; readonly title: string }
+  | {
+      readonly kind: "chapter";
+      readonly bookId: string;
+      readonly chapterId: string;
+      readonly title: string;
+    };
+
+/** Мета книги: «N глав · X слов», а для книги без глав — «Пока без глав». */
+function bookMetaLabel(chaptersCount: number, totalWords: number): string {
+  if (chaptersCount === 0) {
+    return "Пока без глав";
+  }
+  return `${chaptersLabel(chaptersCount)} · ${wordsLabel(totalWords)}`;
+}
+
+const EMPTY_CHAPTERS_MESSAGE =
+  "В этой книге пока нет глав — добавьте первую, чтобы начать диктовку.";
 
 function sheetTitle(sheet: SheetState): string {
   switch (sheet.kind) {
@@ -171,17 +193,23 @@ function sheetFallbackError(sheet: SheetState): string {
 }
 
 /**
- * Единое «Оглавление» (specs/009-tma-prototype-redesign/plan.md §7.3, T-012):
- * карточки книг с главами, выбор активной книги/главы, создание книги и главы
- * через формы в нижней шторке, переименование и удаление книг/глав,
- * перемещение глав «выше/ниже» и открытие главы с активацией книги → главы.
+ * Единое «Оглавление» 1:1 с макетом «Yasnaya Polyana & Lamp»
+ * (specs/010-tma-prototype-parity/plan.md §5.3, T-007).
+ *
+ * В покое видны только заголовок со счётчиком книг, карточки книг
+ * (`lamp-active`/`lamp-shadow-card`) и плоские строки глав активной книги
+ * (`theme-paper-btn`) с пунктирными пилюлями «Добавить главу»/«Новая книга».
+ * Скрытые действия книги («Переименовать», «Удалить») и главы
+ * («Переименовать», «Удалить», «Выше», «Ниже») открываются долгим нажатием,
+ * контекстным меню или клавиатурой в `ActionSheet`; формы создания и
+ * переименования живут в `BottomSheet`, удаление — `InlineConfirm` в шторке.
  *
  * Владелец не передаётся из UI: сервер берёт его из проверенной подписи
  * `initData`. Валидация названий — серверная (1…200, одна строка для главы),
  * поэтому форма не дублирует её в UI и показывает русский текст ошибки сервера,
  * сохраняя введённое. Каждая мутация кладёт актуальные данные ответа в кэш
- * (`books`, `structure`, `session`) и блокирует параллельные операции, чтобы
- * ответы не перетирали друг друга.
+ * (`books`, `structure`, `session`, `chapter`, `dictation-texts`) и блокирует
+ * параллельные операции, чтобы ответы не перетирали друг друга.
  */
 export function TocScreen(): ReactNode {
   const booksApi = useBooksApi();
@@ -193,11 +221,11 @@ export function TocScreen(): ReactNode {
   const [sheet, setSheet] = useState<SheetState | null>(null);
   const [sheetValue, setSheetValue] = useState("");
   const [sheetError, setSheetError] = useState<string | undefined>(undefined);
-  const [confirmDelete, setConfirmDelete] = useState<DeleteTarget | null>(null);
+  const [actionMenu, setActionMenu] = useState<ActionMenuTarget | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
+  const [deleteError, setDeleteError] = useState<string | undefined>(undefined);
   const [actionError, setActionError] = useState<string | undefined>(undefined);
-  const [expandedOverrides, setExpandedOverrides] = useState<
-    Readonly<Record<string, boolean>>
-  >({});
+  const actionTriggerRef = useRef<HTMLElement | null>(null);
 
   const sheetSubmitting = useRef(false);
   const deleting = useRef(false);
@@ -605,21 +633,6 @@ export function TocScreen(): ReactNode {
     },
   });
 
-  const activateChapterMutation = useMutation({
-    mutationFn: ({ chapterId }: { bookId: string; chapterId: string }) =>
-      chaptersApi.activate(chapterId),
-    onSuccess: (response, variables) => {
-      setActionError(undefined);
-      applyStructure(variables.bookId, response.structure);
-    },
-    onError: (error) => {
-      setActionError(describeError(error, ACTIVATE_CHAPTER_FAILED_MESSAGE));
-    },
-    onSettled: () => {
-      actionInFlight.current = false;
-    },
-  });
-
   const moveMutation = useMutation({
     mutationFn: ({
       chapterId,
@@ -638,6 +651,7 @@ export function TocScreen(): ReactNode {
     },
     onSettled: () => {
       actionInFlight.current = false;
+      setActionMenu(null);
     },
   });
 
@@ -675,7 +689,8 @@ export function TocScreen(): ReactNode {
         ? booksApi.remove(target.bookId)
         : chaptersApi.remove(target.chapterId),
     onSuccess: (_data, target) => {
-      setConfirmDelete(null);
+      setDeleteTarget(null);
+      setDeleteError(undefined);
       setActionError(undefined);
       if (target.kind === "book") {
         refreshAfterBookDelete(target.bookId);
@@ -685,7 +700,8 @@ export function TocScreen(): ReactNode {
     },
     onError: (error, target) => {
       if (isNotFound(error)) {
-        setConfirmDelete(null);
+        setDeleteTarget(null);
+        setDeleteError(undefined);
         setActionError(NOT_FOUND_MESSAGE);
         if (target.kind === "book") {
           refreshAfterBookDelete(target.bookId);
@@ -694,7 +710,7 @@ export function TocScreen(): ReactNode {
         }
         return;
       }
-      setActionError(
+      setDeleteError(
         describeError(
           error,
           target.kind === "book"
@@ -714,7 +730,6 @@ export function TocScreen(): ReactNode {
     sheetPending ||
     deletePending ||
     activateBookMutation.isPending ||
-    activateChapterMutation.isPending ||
     moveMutation.isPending ||
     openChapterMutation.isPending;
 
@@ -761,10 +776,6 @@ export function TocScreen(): ReactNode {
     sheetMutation.mutate({ sheet, value: sheetValue, idempotencyKey: key });
   }
 
-  function handleToggleBook(bookId: string, expanded: boolean): void {
-    setExpandedOverrides((current) => ({ ...current, [bookId]: !expanded }));
-  }
-
   function handleActivateBook(book: ApiBook): void {
     if (busy || actionInFlight.current || deleting.current) {
       return;
@@ -774,24 +785,9 @@ export function TocScreen(): ReactNode {
     activateBookMutation.mutate(book.id);
   }
 
-  function handleActivateChapter(
-    book: ApiBook,
-    chapter: ApiChapterSummary,
-  ): void {
-    if (busy || actionInFlight.current || deleting.current) {
-      return;
-    }
-    actionInFlight.current = true;
-    setActionError(undefined);
-    activateChapterMutation.mutate({
-      bookId: book.id,
-      chapterId: chapter.id,
-    });
-  }
-
   function handleMove(
-    book: ApiBook,
-    chapter: ApiChapterSummary,
+    bookId: string,
+    chapterId: string,
     direction: MoveDirection,
   ): void {
     if (busy || actionInFlight.current || deleting.current) {
@@ -800,10 +796,37 @@ export function TocScreen(): ReactNode {
     actionInFlight.current = true;
     setActionError(undefined);
     moveMutation.mutate({
-      bookId: book.id,
-      chapterId: chapter.id,
+      bookId,
+      chapterId,
       direction,
     });
+  }
+
+  function openActionMenu(
+    target: ActionMenuTarget,
+    trigger: HTMLElement | null,
+  ): void {
+    if (busy || actionInFlight.current || deleting.current) {
+      return;
+    }
+    actionTriggerRef.current = trigger;
+    setActionError(undefined);
+    setActionMenu(target);
+  }
+
+  function closeActionMenu(): void {
+    if (moveMutation.isPending) {
+      return;
+    }
+    setActionMenu(null);
+  }
+
+  function closeDeleteSheet(): void {
+    if (deleting.current || deleteMutation.isPending) {
+      return;
+    }
+    setDeleteTarget(null);
+    setDeleteError(undefined);
   }
 
   function handleOpenChapter(
@@ -823,14 +846,12 @@ export function TocScreen(): ReactNode {
       return;
     }
     setActionError(undefined);
-    setConfirmDelete(target);
+    setDeleteError(undefined);
+    setDeleteTarget(target);
   }
 
   function handleCancelDelete(): void {
-    if (deletePending) {
-      return;
-    }
-    setConfirmDelete(null);
+    closeDeleteSheet();
   }
 
   function handleDelete(target: DeleteTarget): void {
@@ -840,21 +861,150 @@ export function TocScreen(): ReactNode {
       return;
     }
     deleting.current = true;
+    setDeleteError(undefined);
     setActionError(undefined);
     deleteMutation.mutate(target);
   }
 
+  function openBookActions(
+    book: ApiBook,
+    trigger: HTMLElement | null,
+  ): void {
+    openActionMenu(
+      { kind: "book", bookId: book.id, title: book.title },
+      trigger,
+    );
+  }
+
+  function openChapterActions(
+    book: ApiBook,
+    chapter: ApiChapterSummary,
+    trigger: HTMLElement | null,
+  ): void {
+    openActionMenu(
+      {
+        kind: "chapter",
+        bookId: book.id,
+        chapterId: chapter.id,
+        title: chapter.title,
+      },
+      trigger,
+    );
+  }
+
+  // Пункты шторки действий зависят от актуальных данных книги/главы: границы
+  // «Выше»/«Ниже» считаются по упорядоченной структуре, а не по снимку триггера.
+  let actionSheetTitle = "";
+  let actionItems: ActionSheetItem[] = [];
+  if (actionMenu?.kind === "book") {
+    const target = actionMenu;
+    const book = books.find((entry) => entry.id === target.bookId);
+    actionSheetTitle = book?.title ?? target.title;
+    actionItems = [
+      {
+        id: "rename-book",
+        label: "Переименовать",
+        disabled: book === undefined,
+        onSelect: () => {
+          setActionMenu(null);
+          if (book) {
+            openSheet({ kind: "rename-book", book });
+          }
+        },
+      },
+      {
+        id: "delete-book",
+        label: "Удалить",
+        tone: "danger",
+        onSelect: () => {
+          setActionMenu(null);
+          startDelete({
+            kind: "book",
+            bookId: target.bookId,
+            title: actionSheetTitle,
+          });
+        },
+      },
+    ];
+  } else if (actionMenu?.kind === "chapter") {
+    const target = actionMenu;
+    const book = books.find((entry) => entry.id === target.bookId);
+    const structure = book ? structureById.get(book.id)?.data : undefined;
+    const chapters = structure
+      ? [...structure.chapters].sort(
+          (left, right) => left.position - right.position,
+        )
+      : [];
+    const chapter = chapters.find((entry) => entry.id === target.chapterId);
+    const index = chapter
+      ? chapters.findIndex((entry) => entry.id === chapter.id)
+      : -1;
+    actionSheetTitle = chapter?.title ?? target.title;
+    actionItems = [
+      {
+        id: "rename-chapter",
+        label: "Переименовать",
+        disabled: book === undefined || chapter === undefined,
+        onSelect: () => {
+          setActionMenu(null);
+          if (book && chapter) {
+            openSheet({ kind: "rename-chapter", bookId: book.id, chapter });
+          }
+        },
+      },
+      {
+        id: "delete-chapter",
+        label: "Удалить",
+        tone: "danger",
+        disabled: chapter === undefined,
+        onSelect: () => {
+          setActionMenu(null);
+          startDelete({
+            kind: "chapter",
+            bookId: target.bookId,
+            chapterId: target.chapterId,
+            title: actionSheetTitle,
+          });
+        },
+      },
+      {
+        id: "move-up",
+        label: "Выше",
+        disabled: index <= 0,
+        onSelect: () => {
+          handleMove(target.bookId, target.chapterId, "up");
+        },
+      },
+      {
+        id: "move-down",
+        label: "Ниже",
+        disabled: index < 0 || index >= chapters.length - 1,
+        onSelect: () => {
+          handleMove(target.bookId, target.chapterId, "down");
+        },
+      },
+    ];
+  }
+
+  const deleteSheetTitle =
+    deleteTarget === null
+      ? ""
+      : deleteTarget.kind === "book"
+        ? "Удалить книгу"
+        : "Удалить главу";
+
   return (
     <Screen labelledBy="toc-title">
-      <Header
-        title="Оглавление"
-        titleId="toc-title"
-        action={
-          <Link className="button button--secondary" to={PATHS.drafts}>
-            Черновики
-          </Link>
-        }
-      />
+      <div className="toc__header">
+        <h1 className="toc__title theme-desk-ink" id="toc-title">
+          Оглавление
+        </h1>
+        {booksQuery.isSuccess ? (
+          <span className="toc__count theme-desk-ink-2">
+            {booksLabel(books.length)}
+          </span>
+        ) : null}
+      </div>
 
       {booksQuery.isPending ? <Loading label="Загрузка книг…" /> : null}
 
@@ -901,44 +1051,61 @@ export function TocScreen(): ReactNode {
                 structure?.totalWords ??
                 chapters.reduce((sum, chapter) => sum + chapter.wordCount, 0);
               const activeChapterId = structure?.activeChapterId ?? null;
-              const expanded =
-                expandedOverrides[book.id] ?? book.isActive;
               const structureNotFound =
                 structureQuery?.isError === true &&
                 isNotFound(structureQuery.error);
-              const bookConfirmOpen =
-                confirmDelete?.kind === "book" &&
-                confirmDelete.bookId === book.id;
-              const chapterSectionId = `toc-book-${book.id}-chapters`;
 
               return (
                 <li
                   key={book.id}
-                  className={book.isActive ? "book book--active" : "book"}
+                  className={
+                    book.isActive
+                      ? "book lamp-active"
+                      : "book lamp-shadow-card"
+                  }
                   aria-current={book.isActive ? "true" : undefined}
                 >
-                  <div className="book__head toc__book-head">
-                    <div className="toc__book-main">
-                      {book.isActive ? (
-                        <Badge tone="active" className="book__badge">
-                          Активная
-                        </Badge>
-                      ) : null}
-                      <h2 className="book__title">{book.title}</h2>
-                      {structure !== undefined ? (
-                        <p className="book__meta">
-                          {`Глав: ${chapters.length} · Всего: ${wordsLabel(totalWords)}`}
-                        </p>
-                      ) : structureQuery?.isPending ? (
-                        <Loading label="Загрузка глав…" />
-                      ) : null}
-                    </div>
-                  </div>
+                  <div className="book__row">
+                    <TocBookHead
+                      book={book}
+                      disabled={busy}
+                      onOpenActions={openBookActions}
+                    >
+                      <div className="book__main">
+                        {book.isActive ? (
+                          <Badge tone="active" className="self-start">
+                            Активная
+                          </Badge>
+                        ) : null}
+                        <h2
+                          className={
+                            book.isActive
+                              ? "book__title theme-paper-ink"
+                              : "book__title theme-desk-ink"
+                          }
+                        >
+                          {book.title}
+                        </h2>
+                        {structure !== undefined ? (
+                          <p
+                            className={
+                              book.isActive
+                                ? "book__meta theme-paper-ink-2"
+                                : "book__meta theme-desk-ink-2"
+                            }
+                          >
+                            {bookMetaLabel(chapters.length, totalWords)}
+                          </p>
+                        ) : structureQuery?.isPending ? (
+                          <Loading label="Загрузка глав…" />
+                        ) : null}
+                      </div>
+                    </TocBookHead>
 
-                  <div className="book__actions">
                     {book.isActive ? null : (
                       <Button
                         variant="secondary"
+                        className="book__select theme-desk-btn"
                         loading={
                           activateBookMutation.isPending &&
                           activateBookMutation.variables === book.id
@@ -948,69 +1115,10 @@ export function TocScreen(): ReactNode {
                           handleActivateBook(book);
                         }}
                       >
-                        Выбрать{" "}
-                        <span className="visually-hidden">
-                          {`книгу «${book.title}»`}
-                        </span>
+                        Выбрать
                       </Button>
                     )}
-                    <Button
-                      variant="secondary"
-                      aria-expanded={expanded}
-                      aria-controls={expanded ? chapterSectionId : undefined}
-                      disabled={busy}
-                      onClick={() => {
-                        handleToggleBook(book.id, expanded);
-                      }}
-                    >
-                      Главы{" "}
-                      <span className="visually-hidden">
-                        {`книги «${book.title}»`}
-                      </span>
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      disabled={busy}
-                      onClick={() => {
-                        openSheet({ kind: "rename-book", book });
-                      }}
-                    >
-                      Переименовать{" "}
-                      <span className="visually-hidden">
-                        {`книгу «${book.title}»`}
-                      </span>
-                    </Button>
-                    <Button
-                      variant="danger"
-                      className="book__delete"
-                      disabled={busy}
-                      onClick={() => {
-                        startDelete({
-                          kind: "book",
-                          bookId: book.id,
-                          title: book.title,
-                        });
-                      }}
-                    >
-                      Удалить{" "}
-                      <span className="visually-hidden">
-                        {`книгу «${book.title}»`}
-                      </span>
-                    </Button>
                   </div>
-
-                  {bookConfirmOpen ? (
-                    <InlineConfirm
-                      className="book__confirm"
-                      questionClassName="book__confirm-text"
-                      ariaLabel={`Удаление книги «${book.title}»`}
-                      pending={deletePending}
-                      onConfirm={() => {
-                        handleDelete(confirmDelete);
-                      }}
-                      onCancel={handleCancelDelete}
-                    />
-                  ) : null}
 
                   {structureQuery?.isError ? (
                     structureNotFound ? (
@@ -1031,212 +1139,39 @@ export function TocScreen(): ReactNode {
                     )
                   ) : null}
 
-                  {expanded && structure !== undefined ? (
-                    <section
-                      className="toc__chapters"
-                      id={chapterSectionId}
-                      aria-label={`Главы книги «${book.title}»`}
-                    >
+                  {book.isActive && structure !== undefined ? (
+                    <div className="book__chapters">
                       {chapters.length === 0 ? (
-                        <EmptyState
-                          title="Добавьте первую главу"
-                          description="В книге пока нет глав. Назовите первую — она сразу станет активной."
-                          action={
-                            <Button
-                              variant="secondary"
-                              disabled={busy}
-                              onClick={() => {
-                                openSheet({ kind: "add-chapter", book });
-                              }}
-                            >
-                              Добавить первую главу
-                            </Button>
-                          }
-                        />
+                        <p className="book__empty theme-paper-ink-2">
+                          {EMPTY_CHAPTERS_MESSAGE}
+                        </p>
                       ) : (
                         <ol className="chapters__list">
-                          {chapters.map((chapter, index) => {
-                            const isActive =
-                              chapter.id === activeChapterId;
-                            const isFirst = index === 0;
-                            const isLast = index === chapters.length - 1;
-                            const chapterConfirmOpen =
-                              confirmDelete?.kind === "chapter" &&
-                              confirmDelete.chapterId === chapter.id;
-                            const moving = moveMutation.isPending
-                              ? moveMutation.variables
-                              : undefined;
-                            const isMovingUp =
-                              moving?.chapterId === chapter.id &&
-                              moving.direction === "up";
-                            const isMovingDown =
-                              moving?.chapterId === chapter.id &&
-                              moving.direction === "down";
-
-                            return (
-                              <li
-                                key={chapter.id}
-                                className={
-                                  isActive
-                                    ? "chapter chapter--active"
-                                    : "chapter"
-                                }
-                                aria-label={`Глава ${chapter.position + 1}: ${chapter.title}`}
-                                aria-current={
-                                  isActive ? "true" : undefined
-                                }
-                              >
-                                <div className="chapter__head">
-                                  <span
-                                    className="chapter__position"
-                                    aria-hidden="true"
-                                  >
-                                    {`${chapter.position + 1}.`}
-                                  </span>
-                                  <h3 className="chapter__title">
-                                    {chapter.title}
-                                  </h3>
-                                  {isActive ? (
-                                    <Badge
-                                      tone="active"
-                                      className="chapter__badge"
-                                    >
-                                      Активная
-                                    </Badge>
-                                  ) : null}
-                                </div>
-                                <p className="chapter__meta">
-                                  {`Позиция ${chapter.position + 1} · ${wordsLabel(chapter.wordCount)}`}
-                                </p>
-                                <div className="chapter__actions">
-                                  <Button
-                                    variant="secondary"
-                                    loading={
-                                      openChapterMutation.isPending &&
-                                      openChapterMutation.variables
-                                        ?.chapterId === chapter.id
-                                    }
-                                    disabled={busy}
-                                    onClick={() => {
-                                      handleOpenChapter(book, chapter);
-                                    }}
-                                  >
-                                    Открыть{" "}
-                                    <span className="visually-hidden">
-                                      {`главу «${chapter.title}»`}
-                                    </span>
-                                  </Button>
-                                  {isActive ? null : (
-                                    <Button
-                                      variant="secondary"
-                                      loading={
-                                        activateChapterMutation.isPending &&
-                                        activateChapterMutation.variables
-                                          ?.chapterId === chapter.id
-                                      }
-                                      disabled={busy}
-                                      onClick={() => {
-                                        handleActivateChapter(book, chapter);
-                                      }}
-                                    >
-                                      Сделать активной{" "}
-                                      <span className="visually-hidden">
-                                        {`главу «${chapter.title}»`}
-                                      </span>
-                                    </Button>
-                                  )}
-                                  <Button
-                                    variant="secondary"
-                                    loading={isMovingUp}
-                                    disabled={busy || isFirst}
-                                    onClick={() => {
-                                      handleMove(book, chapter, "up");
-                                    }}
-                                  >
-                                    Выше{" "}
-                                    <span className="visually-hidden">
-                                      {`главу «${chapter.title}»`}
-                                    </span>
-                                  </Button>
-                                  <Button
-                                    variant="secondary"
-                                    loading={isMovingDown}
-                                    disabled={busy || isLast}
-                                    onClick={() => {
-                                      handleMove(book, chapter, "down");
-                                    }}
-                                  >
-                                    Ниже{" "}
-                                    <span className="visually-hidden">
-                                      {`главу «${chapter.title}»`}
-                                    </span>
-                                  </Button>
-                                  <Button
-                                    variant="secondary"
-                                    disabled={busy}
-                                    onClick={() => {
-                                      openSheet({
-                                        kind: "rename-chapter",
-                                        bookId: book.id,
-                                        chapter,
-                                      });
-                                    }}
-                                  >
-                                    Переименовать{" "}
-                                    <span className="visually-hidden">
-                                      {`главу «${chapter.title}»`}
-                                    </span>
-                                  </Button>
-                                  <Button
-                                    variant="danger"
-                                    className="chapter__delete"
-                                    disabled={busy}
-                                    onClick={() => {
-                                      startDelete({
-                                        kind: "chapter",
-                                        bookId: book.id,
-                                        chapterId: chapter.id,
-                                        title: chapter.title,
-                                      });
-                                    }}
-                                  >
-                                    Удалить{" "}
-                                    <span className="visually-hidden">
-                                      {`главу «${chapter.title}»`}
-                                    </span>
-                                  </Button>
-                                </div>
-                                {chapterConfirmOpen ? (
-                                  <InlineConfirm
-                                    className="chapter__confirm"
-                                    questionClassName="chapter__confirm-text"
-                                    ariaLabel={`Удаление главы «${chapter.title}»`}
-                                    pending={deletePending}
-                                    onConfirm={() => {
-                                      handleDelete(confirmDelete);
-                                    }}
-                                    onCancel={handleCancelDelete}
-                                  />
-                                ) : null}
-                              </li>
-                            );
-                          })}
+                          {chapters.map((chapter) => (
+                            <TocChapterRow
+                              key={chapter.id}
+                              book={book}
+                              chapter={chapter}
+                              isActive={chapter.id === activeChapterId}
+                              busy={busy}
+                              onOpen={handleOpenChapter}
+                              onOpenActions={openChapterActions}
+                            />
+                          ))}
                         </ol>
                       )}
                       <Button
                         variant="secondary"
-                        fullWidth
+                        className="toc__pill theme-paper-btn"
                         disabled={busy}
                         onClick={() => {
                           openSheet({ kind: "add-chapter", book });
                         }}
                       >
-                        Добавить главу{" "}
-                        <span className="visually-hidden">
-                          {`в книгу «${book.title}»`}
-                        </span>
+                        <Icon name="add" />
+                        <span>Добавить главу</span>
                       </Button>
-                    </section>
+                    </div>
                   ) : null}
                 </li>
               );
@@ -1248,15 +1183,25 @@ export function TocScreen(): ReactNode {
       {booksQuery.isSuccess ? (
         <Button
           variant="secondary"
-          fullWidth
+          className="toc__pill theme-desk-btn"
           disabled={busy}
           onClick={() => {
             openSheet({ kind: "new-book" });
           }}
         >
-          Новая книга
+          <Icon name="add" />
+          <span>Новая книга</span>
         </Button>
       ) : null}
+
+      <ActionSheet
+        open={actionMenu !== null}
+        title={actionSheetTitle}
+        items={actionItems}
+        onClose={closeActionMenu}
+        pending={moveMutation.isPending}
+        returnFocusRef={actionTriggerRef}
+      />
 
       <BottomSheet
         open={sheet !== null}
@@ -1301,6 +1246,34 @@ export function TocScreen(): ReactNode {
         ) : null}
       </BottomSheet>
 
+      <BottomSheet
+        open={deleteTarget !== null}
+        title={deleteSheetTitle}
+        onClose={closeDeleteSheet}
+      >
+        {deleteTarget !== null ? (
+          <>
+            {deleteError !== undefined ? (
+              <p className="field__error" role="alert">
+                {deleteError}
+              </p>
+            ) : null}
+            <InlineConfirm
+              ariaLabel={
+                deleteTarget.kind === "book"
+                  ? `Удаление книги «${deleteTarget.title}»`
+                  : `Удаление главы «${deleteTarget.title}»`
+              }
+              pending={deletePending}
+              onConfirm={() => {
+                handleDelete(deleteTarget);
+              }}
+              onCancel={handleCancelDelete}
+            />
+          </>
+        ) : null}
+      </BottomSheet>
+
       <Toast
         tone="error"
         message={actionError}
@@ -1309,5 +1282,136 @@ export function TocScreen(): ReactNode {
         }}
       />
     </Screen>
+  );
+
+}
+
+interface TocBookHeadProps {
+  readonly book: ApiBook;
+  readonly disabled: boolean;
+  readonly onOpenActions: (
+    book: ApiBook,
+    trigger: HTMLElement | null,
+  ) => void;
+  readonly children: ReactNode;
+}
+
+/**
+ * Область карточки книги для скрытых действий: долгий тап/правая кнопка
+ * мыши/«Меню»/Shift+F10 и Enter/Space открывают шторку действий книги, а
+ * короткий тап по пилюле «Выбрать» и строкам глав остаётся основным действием.
+ */
+function TocBookHead({
+  book,
+  disabled,
+  onOpenActions,
+  children,
+}: TocBookHeadProps): ReactNode {
+  const { triggerProps } = useLongPress({
+    onOpen: (trigger) => {
+      onOpenActions(book, trigger);
+    },
+    disabled,
+  });
+  return (
+    <div
+      className="book__head long-press-target"
+      tabIndex={disabled ? -1 : 0}
+      {...triggerProps}
+    >
+      {children}
+    </div>
+  );
+}
+
+interface TocChapterRowProps {
+  readonly book: ApiBook;
+  readonly chapter: ApiChapterSummary;
+  readonly isActive: boolean;
+  readonly busy: boolean;
+  readonly onOpen: (book: ApiBook, chapter: ApiChapterSummary) => void;
+  readonly onOpenActions: (
+    book: ApiBook,
+    chapter: ApiChapterSummary,
+    trigger: HTMLElement | null,
+  ) => void;
+}
+
+/**
+ * Плоская строка главы активной книги: вся строка — кнопка открытия главы;
+ * короткий Enter/Space открывает главу, долгое удержание и контекстное меню —
+ * шторку действий.
+ */
+function TocChapterRow({
+  book,
+  chapter,
+  isActive,
+  busy,
+  onOpen,
+  onOpenActions,
+}: TocChapterRowProps): ReactNode {
+  const { triggerProps } = useLongPress({
+    onOpen: (trigger) => {
+      onOpenActions(book, chapter, trigger);
+    },
+    primaryAction: () => {
+      onOpen(book, chapter);
+    },
+    disabled: busy,
+  });
+  const buttonClassName = [
+    "chapter__button",
+    "theme-paper-btn",
+    "long-press-target",
+    isActive ? "chapter__button--active" : "",
+  ]
+    .filter((value) => value !== "")
+    .join(" ");
+  return (
+    <li className="chapter">
+      <button
+        type="button"
+        className={buttonClassName}
+        aria-label={`Глава ${chapter.position + 1}: ${chapter.title}`}
+        aria-current={isActive ? "true" : undefined}
+        disabled={busy}
+        {...triggerProps}
+        onClick={() => {
+          onOpen(book, chapter);
+        }}
+      >
+        <span className="chapter__main">
+          <Icon
+            name="drag_indicator"
+            className={
+              isActive
+                ? "chapter__icon theme-paper-ink-2"
+                : "chapter__icon chapter__icon--muted"
+            }
+          />
+          <span className="chapter__text">
+            <span className="chapter__title-row">
+              <span
+                className="chapter__position theme-paper-ink"
+                aria-hidden="true"
+              >
+                {`${chapter.position + 1}.`}
+              </span>
+              <span className="chapter__title theme-paper-ink">
+                {chapter.title}
+              </span>
+              {isActive ? <Badge tone="active">Активная</Badge> : null}
+            </span>
+            <span className="chapter__meta theme-paper-ink-2">
+              {wordsLabel(chapter.wordCount)}
+            </span>
+          </span>
+        </span>
+        <Icon
+          name="chevron_right"
+          className="chapter__icon theme-paper-ink-2"
+        />
+      </button>
+    </li>
   );
 }

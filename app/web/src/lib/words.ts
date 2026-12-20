@@ -8,19 +8,42 @@
  * проверяется тестом.
  */
 
-/** Русская форма слова «слово» для числа: 1 слово, 2 слова, 5 слов. */
-export function wordsLabel(count: number): string {
-  const safe = Number.isFinite(count) ? Math.max(0, Math.trunc(count)) : 0;
+function normalizeCount(count: number): number {
+  return Number.isFinite(count) ? Math.max(0, Math.trunc(count)) : 0;
+}
+
+function pluralLabel(
+  count: number,
+  one: string,
+  few: string,
+  many: string,
+): string {
+  const safe = normalizeCount(count);
   const mod100 = safe % 100;
   const mod10 = safe % 10;
   if (mod100 >= 11 && mod100 <= 14) {
-    return `${safe} слов`;
+    return `${safe} ${many}`;
   }
   if (mod10 === 1) {
-    return `${safe} слово`;
+    return `${safe} ${one}`;
   }
   if (mod10 >= 2 && mod10 <= 4) {
-    return `${safe} слова`;
+    return `${safe} ${few}`;
   }
-  return `${safe} слов`;
+  return `${safe} ${many}`;
+}
+
+/** Русская форма слова «слово» для числа: 1 слово, 2 слова, 5 слов. */
+export function wordsLabel(count: number): string {
+  return pluralLabel(count, "слово", "слова", "слов");
+}
+
+/** Русская форма слова «книга» для счётчика «Оглавления»: 1 книга, 2 книги, 5 книг. */
+export function booksLabel(count: number): string {
+  return pluralLabel(count, "книга", "книги", "книг");
+}
+
+/** Русская форма слова «глава» для меты книги: 1 глава, 2 главы, 5 глав. */
+export function chaptersLabel(count: number): string {
+  return pluralLabel(count, "глава", "главы", "глав");
 }

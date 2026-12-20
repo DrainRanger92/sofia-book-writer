@@ -156,7 +156,9 @@ describe("e2e TMA: основной путь автора через шесть 
     );
     const bookRow = await screenMain().findByText(BOOK_TITLE);
     const bookCard = bookRow.closest("li") as HTMLElement;
-    expect(bookCard.querySelector(".book__badge")).toHaveTextContent("Активная");
+    expect(
+      bookCard.querySelector(".book__head .theme-active-badge"),
+    ).toHaveTextContent("Активная");
 
     // --- Главы книги в карточке: три главы, активной становится последняя.
     for (const title of CHAPTER_TITLES) {
@@ -181,20 +183,14 @@ describe("e2e TMA: основной путь автора через шесть 
       await screenMain().findByText(title);
     }
     expect(
-      await within(bookCard).findByText("Глав: 3 · Всего: 0 слов"),
+      await within(bookCard).findByText("3 главы · 0 слов"),
     ).toBeInTheDocument();
     const finaleRow = screenMain().getByText("Финал").closest("li") as HTMLElement;
     expect(within(finaleRow).getByText("Активная")).toBeInTheDocument();
 
-    // Переключение активной главы: активной становится «Начало».
+    // Короткий тап по строке «Начало» активирует главу и ведёт на «Главу».
     const firstRow = screenMain().getByText("Начало").closest("li") as HTMLElement;
-    await user.click(
-      within(firstRow).getByRole("button", { name: /^Сделать активной/u }),
-    );
-    await waitFor(() => {
-      expect(within(firstRow).getByText("Активная")).toBeInTheDocument();
-    });
-    expect(within(finaleRow).queryByText("Активная")).toBeNull();
+    await user.click(within(firstRow).getByRole("button"));
 
     const books = await f.aliceClient.get<BooksResponse>("/api/books");
     const bookId = books.books.find((book) => book.title === BOOK_TITLE)?.id ?? "";
@@ -203,9 +199,9 @@ describe("e2e TMA: основной путь автора через шесть 
     );
     const startChapterId =
       structure.chapters.find((chapter) => chapter.title === "Начало")?.id ?? "";
+    expect(structure.activeChapterId).toBe(startChapterId);
 
     // --- Экран «Глава»: полный текст и действия.
-    await user.click(within(firstRow).getByRole("button", { name: /^Открыть/u }));
     expect(
       await screen.findByRole("heading", { level: 1, name: "Глава" }),
     ).toBeInTheDocument();
@@ -429,7 +425,9 @@ describe("e2e TMA: основной путь автора через шесть 
       within(firstBookRow).getByRole("button", { name: /^Выбрать/u }),
     );
     await waitFor(() => {
-      expect(firstBookRow.querySelector(".book__badge")).not.toBeNull();
+      expect(
+        firstBookRow.querySelector(".book__head .theme-active-badge"),
+      ).not.toBeNull();
     });
     const booksAfterSwitch = await f.aliceClient.get<BooksResponse>("/api/books");
     expect(

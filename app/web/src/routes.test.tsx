@@ -343,13 +343,20 @@ describe("маршруты мини-приложения", () => {
     );
   });
 
-  it("показывает ссылку «Черновики» на «Книгах» и «Диктовке», а на «Главе» — «Правка»", async () => {
-    for (const path of [PATHS.books, PATHS.dictation]) {
-      await open(path);
-      const link = await screen.findByRole("link", { name: "Черновики" });
-      expect(link).toHaveAttribute("href", PATHS.drafts);
-      cleanup();
-    }
+  it("показывает ссылку «Черновики» на «Диктовке», а на «Главе» — «Правка» и не дублирует её в «Оглавлении»", async () => {
+    await open(PATHS.books);
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Оглавление" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Черновики" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Черновики" })).toBeNull();
+    cleanup();
+
+    await open(PATHS.dictation);
+    const link = await screen.findByRole("link", { name: "Черновики" });
+    expect(link).toHaveAttribute("href", PATHS.drafts);
+    cleanup();
+
     await open(PATHS.chapter(CHAPTER_ID));
     const editLink = await screen.findByRole("link", { name: "Правка" });
     expect(editLink).toHaveAttribute("href", PATHS.edit(CHAPTER_ID));

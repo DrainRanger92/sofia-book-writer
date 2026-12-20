@@ -1093,7 +1093,7 @@ describe("переиспользуемые компоненты дизайн-с�
       ".waveform__bar",
       ".tabs__tab:active:not(:disabled)",
       ".search-field__clear:active:not(:disabled)",
-      ".toc__chapters",
+      ".book__chapters",
     ]) {
       expect(reduced, selector).toContain(selector);
     }
@@ -1101,35 +1101,81 @@ describe("переиспользуемые компоненты дизайн-с�
 });
 
 describe("вёрстка экранов «Книги», «Главы», «Глава», «Диктовка»", () => {
-  it("готовит карточки книг и глав к классам макета без старых поверхностей и inset-полос", () => {
+  it("готовит карточки книг и плоские строки глав к классам макета без старых поверхностей и inset-полос", () => {
     const bookBody = ruleBody(COMPONENTS, ".book");
     expect(bookBody).toMatch(/border-radius:\s*var\(--radius-lg\)/);
-    expect(bookBody).toMatch(/background:\s*var\(--card-shadow-bg\)/);
-    expect(bookBody).toMatch(/color:\s*var\(--ink-desk\)/);
+    expect(bookBody).toMatch(/padding:\s*var\(--space-4\)/);
+    expect(bookBody).toMatch(/border:\s*1px solid var\(--card-shadow-border\)/);
     expect(bookBody).toMatch(/overflow-wrap:\s*anywhere/);
-    expect(bookBody).not.toMatch(/var\(--surface\)|box-shadow/);
+    // Фон/границу/тени карточки задают классы lamp-active и lamp-shadow-card.
+    expect(bookBody).not.toMatch(/background|var\(--surface\)|box-shadow/);
 
     const chapterBody = ruleBody(COMPONENTS, ".chapter");
-    expect(chapterBody).toMatch(/border-radius:\s*var\(--radius-lg\)/);
-    expect(chapterBody).toMatch(/background:\s*var\(--paper-2-bg\)/);
-    expect(chapterBody).toMatch(/color:\s*var\(--paper-ink\)/);
+    expect(chapterBody).toMatch(/display:\s*flex/);
+    expect(chapterBody).toMatch(/min-width:\s*0/);
     expect(chapterBody).toMatch(/overflow-wrap:\s*anywhere/);
-    expect(chapterBody).not.toMatch(/var\(--surface\)|box-shadow/);
+    // Обёртка строки главы — не карточка: ни рамки, ни фона.
+    expect(chapterBody).not.toMatch(/border|background|box-shadow|padding/);
 
-    for (const title of [".book__title", ".chapter__title"]) {
-      const titleBody = ruleBody(COMPONENTS, title);
-      expect(titleBody).toMatch(/min-width:\s*0/);
-      expect(titleBody).toMatch(/overflow-wrap:\s*anywhere/);
-    }
+    const buttonBody = ruleBody(COMPONENTS, ".chapter__button");
+    expect(buttonBody).toMatch(/display:\s*flex/);
+    expect(buttonBody).toMatch(/width:\s*100%/);
+    expect(buttonBody).toMatch(/min-height:\s*var\(--tap-min\)/);
+    expect(buttonBody).toMatch(/border:\s*1px solid var\(--paper-line\)/);
+    expect(buttonBody).toMatch(/border-radius:\s*var\(--radius-lg\)/);
+    expect(buttonBody).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(buttonBody).not.toMatch(/background|box-shadow/);
+
+    expect(ruleBody(COMPONENTS, ".chapter__button--active")).toMatch(
+      /border-color:\s*var\(--lamp-border\)/,
+    );
+    expect(
+      ruleBody(COMPONENTS, '.chapter__button[aria-current="true"]'),
+    ).toMatch(/border-color:\s*var\(--lamp-border\)/);
+    expect(ruleBody(COMPONENTS, ".chapter__button:focus-visible")).toMatch(
+      /outline:\s*var\(--focus-ring\)/,
+    );
+
+    const bookTitle = ruleBody(COMPONENTS, ".book__title");
+    expect(bookTitle).toMatch(/font-family:\s*var\(--font-display\)/);
+    expect(bookTitle).toMatch(/font-size:\s*var\(--font-size-headline-md\)/);
+    expect(bookTitle).toMatch(/line-height:\s*var\(--line-height-headline-md\)/);
+    expect(bookTitle).toMatch(/letter-spacing:\s*var\(--letter-spacing-headline-md\)/);
+    expect(bookTitle).toMatch(/min-width:\s*0/);
+    expect(bookTitle).toMatch(/overflow-wrap:\s*anywhere/);
+
+    const chapterTitle = ruleBody(COMPONENTS, ".chapter__title");
+    expect(chapterTitle).toMatch(/font-family:\s*var\(--font-body\)/);
+    expect(chapterTitle).toMatch(/font-size:\s*var\(--font-size-label-lg\)/);
+    expect(chapterTitle).toMatch(/min-width:\s*0/);
+    expect(chapterTitle).toMatch(/overflow-wrap:\s*anywhere/);
+
+    const pill = ruleBody(COMPONENTS, ".toc__pill");
+    expect(pill).toMatch(/border-style:\s*dashed/);
+    expect(pill).toMatch(/align-self:\s*flex-start/);
+    expect(pill).toMatch(/width:\s*auto/);
+
+    const selfStart = ruleBody(COMPONENTS, ".self-start");
+    expect(selfStart).toMatch(/align-self:\s*flex-start/);
 
     // Старые конфликты стенда удалены: inset-полоса, активные карточки со
-    // своей поверхностью, сплошные/капсовые/растянутые бейджи.
+    // своей поверхностью, сплошные/капсовые/растянутые бейджи и карточки
+    // действий/подтверждений.
     const css = stripComments(COMPONENTS);
     for (const selector of [
       ".book--active",
       ".chapter--active",
       ".book__badge",
       ".chapter__badge",
+      ".book__actions",
+      ".chapter__actions",
+      ".book__delete",
+      ".chapter__delete",
+      ".book__confirm",
+      ".chapter__confirm",
+      ".toc__chapters",
+      ".toc__book-head",
+      ".toc__book-main",
     ]) {
       expect(css, `старый селектор ${selector}`).not.toContain(selector);
     }
@@ -1138,39 +1184,41 @@ describe("вёрстка экранов «Книги», «Главы», «Гла
     );
   });
 
-  it("переносит действия на 320 px и не растягивает кнопку удаления", () => {
-    for (const group of [
-      ".book__actions",
-      ".chapter__actions",
-      ".chapter-view__actions",
-      ".dictation__actions",
-    ]) {
+  it("переносит длинные названия и группы действий на 320 px и не растягивает пилюли", () => {
+    for (const group of [".chapter-view__actions", ".dictation__actions"]) {
       const body = ruleBody(COMPONENTS, group);
       expect(body, `${group}: flex-перенос`).toMatch(/display:\s*flex/);
       expect(body, `${group}: flex-wrap`).toMatch(/flex-wrap:\s*wrap/);
       expect(body, `${group}: min-width`).toMatch(/min-width:\s*0/);
     }
-
-    const actionButtons = [
-      [".book__actions > .button", ".book__actions > .button.book__delete"],
-      [
-        ".chapter__actions > .button",
-        ".chapter__actions > .button.chapter__delete",
-      ],
-    ] as const;
-    for (const [button, deleteButton] of actionButtons) {
-      expect(ruleBody(COMPONENTS, button)).toMatch(/flex:\s*1 1 auto/);
-      expect(ruleBody(COMPONENTS, deleteButton)).toMatch(/flex:\s*0 0 auto/);
-    }
+    const row = ruleBody(COMPONENTS, ".book__row");
+    expect(row).toMatch(/display:\s*flex/);
+    expect(row).toMatch(/justify-content:\s*space-between/);
+    expect(row).toMatch(/min-width:\s*0/);
+    expect(ruleBody(COMPONENTS, ".book__select")).toMatch(/flex:\s*0 0 auto/);
+    expect(ruleBody(COMPONENTS, ".book__chapters")).toMatch(/display:\s*flex/);
   });
 
   it("оформляет единое «Оглавление» и переносит длинные названия и группы действий", () => {
     for (const selector of [
       ".toc",
-      ".toc__book-head",
-      ".toc__book-main",
+      ".toc__header",
+      ".toc__title",
+      ".toc__count",
+      ".book__row",
+      ".book__head",
+      ".book__main",
+      ".book__title",
       ".book__meta",
-      ".toc__chapters",
+      ".book__chapters",
+      ".book__empty",
+      ".chapter",
+      ".chapter__button",
+      ".chapter__main",
+      ".chapter__text",
+      ".chapter__title-row",
+      ".chapter__title",
+      ".chapter__meta",
       ".toc__form",
     ]) {
       expect(ruleBody(COMPONENTS, selector), selector).toMatch(/min-width:\s*0/);
@@ -1178,11 +1226,16 @@ describe("вёрстка экранов «Книги», «Главы», «Гла
         /overflow-wrap:\s*anywhere/,
       );
     }
-    expect(ruleBody(COMPONENTS, ".toc__book-head")).toMatch(
+    const title = ruleBody(COMPONENTS, ".toc__title");
+    expect(title).toMatch(/font-family:\s*var\(--font-display\)/);
+    expect(title).toMatch(/font-size:\s*var\(--font-size-headline-lg\)/);
+    expect(title).toMatch(/line-height:\s*var\(--line-height-headline-lg\)/);
+    expect(title).toMatch(/letter-spacing:\s*var\(--letter-spacing-headline-lg\)/);
+    expect(title).toMatch(/font-weight:\s*var\(--font-weight-bold\)/);
+    const count = ruleBody(COMPONENTS, ".toc__count");
+    expect(count).toMatch(/font-variant-numeric:\s*tabular-nums/);
+    expect(ruleBody(COMPONENTS, ".chapter__title-row")).toMatch(
       /flex-wrap:\s*wrap/,
-    );
-    expect(ruleBody(COMPONENTS, ".toc__chapters")).toMatch(
-      /display:\s*flex/,
     );
     const formActions = ruleBody(COMPONENTS, ".toc__form-actions");
     expect(formActions).toMatch(/display:\s*flex/);
@@ -1193,19 +1246,16 @@ describe("вёрстка экранов «Книги», «Главы», «Гла
     );
   });
 
-  it("оформляет инлайн-подтверждение удаления в едином стиле", () => {
-    const confirmBody = ruleBody(COMPONENTS, ".book__confirm");
+  it("удаление использует общий InlineConfirm без старых классов карточек", () => {
+    const css = stripComments(COMPONENTS);
+    for (const selector of [".book__confirm", ".chapter__confirm"]) {
+      expect(css, `старый селектор ${selector}`).not.toContain(selector);
+    }
+    const confirmBody = ruleBody(COMPONENTS, ".inline-confirm");
     expect(confirmBody).toMatch(/border:\s*1px solid var\(--danger\)/);
     expect(confirmBody).toMatch(/background:\s*var\(--danger-soft\)/);
-    expect(confirmBody).toMatch(/border-radius:\s*var\(--radius\)/);
-    const shared = cssRules(COMPONENTS).find((rule) =>
-      selectorsOf(rule).includes(".book__confirm"),
-    );
-    expect(selectorsOf(shared as CssRule)).toContain(".chapter__confirm");
-    expect(ruleBody(COMPONENTS, ".book__confirm-text")).toMatch(
-      /color:\s*var\(--danger\)/,
-    );
-    expect(ruleBody(COMPONENTS, ".chapter__confirm-text")).toMatch(
+    expect(confirmBody).toMatch(/border-radius:\s*var\(--radius-lg\)/);
+    expect(ruleBody(COMPONENTS, ".inline-confirm__question")).toMatch(
       /color:\s*var\(--danger\)/,
     );
   });
@@ -2015,13 +2065,21 @@ describe("доступность и мобильные контракты 320–
       ".book__head",
       ".book__title",
       ".chapter",
-      ".chapter__head",
+      ".chapter__button",
+      ".chapter__main",
+      ".chapter__text",
+      ".chapter__title-row",
       ".chapter__title",
       ".chapter-view",
       ".chapter-view__head",
       ".toc",
-      ".toc__book-head",
-      ".toc__book-main",
+      ".toc__header",
+      ".toc__title",
+      ".book__row",
+      ".book__head",
+      ".book__main",
+      ".book__chapters",
+      ".book__empty",
       ".toc__form",
       ".dictation__panel",
       ".dictation__recorder",
@@ -2049,8 +2107,7 @@ describe("доступность и мобильные контракты 320–
     }
 
     for (const selector of [
-      ".book__actions",
-      ".chapter__actions",
+      ".chapter__title-row",
       ".chapter-view__top",
       ".chapter-view__actions",
       ".dictation__actions",
@@ -2061,7 +2118,6 @@ describe("доступность и мобильные контракты 320–
       ".drafts__rename-actions",
       ".drafts__sheet-actions",
       ".inline-confirm__actions",
-      ".toc__book-head",
       ".toc__form-actions",
     ]) {
       expect(ruleBody(COMPONENTS, selector), `${selector}: flex-wrap`).toMatch(
@@ -2073,12 +2129,18 @@ describe("доступность и мобильные контракты 320–
       ".header__title",
       ".header__subtitle",
       ".header__action > .button",
+      ".toc__title",
+      ".toc__count",
       ".book__title",
+      ".book__meta",
       ".chapter__title",
       ".theme-active-badge",
       ".theme-paper-btn",
+      ".chapter__button",
+      ".chapter__main",
+      ".chapter__text",
+      ".chapter__title-row",
       ".chapter__meta",
-      ".chapters__total",
       ".chapter-view__title",
       ".dictation__progress-label",
       ".dictation__result-meta",

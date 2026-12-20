@@ -62,7 +62,7 @@ describe("e2e TMA: шапка, меню и лампа", () => {
         BOOK_TITLE,
       );
     });
-    await screen.findByText(/Глав: 1/u);
+    await screen.findByText(/1 глава ·/u);
 
     expect(document.documentElement.getAttribute("data-lamp")).toBe("evening");
     expect(
@@ -111,7 +111,7 @@ describe("e2e TMA: шапка, меню и лампа", () => {
         BOOK_TITLE,
       );
     });
-    await screen.findByText(/Глав: 1/u);
+    await screen.findByText(/1 глава ·/u);
     expect(document.documentElement.getAttribute("data-lamp")).toBe("daylight");
     expect(
       screen.getByRole("button", { name: "Переключить свет лампы" }),

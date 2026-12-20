@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -9,7 +10,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { bookPath, createBooksApi } from "../api/books";
 import { createChaptersApi } from "../api/chapters";
@@ -29,6 +30,7 @@ import {
   type Deferred,
 } from "../test/fakes";
 import { TEST_SESSION_INFO } from "../test/session";
+import { LONG_PRESS_DELAY_MS } from "../lib/use-long-press";
 
 /**
  * Компонентные тесты единого «Оглавления» (specs/009-tma-prototype-redesign
@@ -577,6 +579,13 @@ async function findBookCard(title: string): Promise<HTMLElement> {
   return await waitFor(() => bookCard(title));
 }
 
+/** Бейдж активной книги в карточке (не путать с бейджем активной главы). */
+function bookBadge(title: string): HTMLElement | null {
+  return bookCard(title).querySelector<HTMLElement>(
+    ".book__head .theme-active-badge",
+  );
+}
+
 function chapterRow(title: string): HTMLElement {
   const node = screen
     .getAllByText(title)
@@ -588,6 +597,10 @@ function chapterRow(title: string): HTMLElement {
   return node;
 }
 
+function chapterRowButton(title: string): HTMLElement {
+  return within(chapterRow(title)).getByRole("button");
+}
+
 function chapterRows(): HTMLElement[] {
   return screen
     .getAllByRole("listitem")
@@ -595,7 +608,10 @@ function chapterRows(): HTMLElement[] {
 }
 
 function chapterLabels(): string[] {
-  return chapterRows().map((row) => row.getAttribute("aria-label") ?? "");
+  return chapterRows().map(
+    (row) =>
+      row.querySelector(".chapter__button")?.getAttribute("aria-label") ?? "",
+  );
 }
 
 function bookRows(): HTMLElement[] {
@@ -612,10 +628,6 @@ function bookButton(title: string, name: string | RegExp): HTMLElement {
   return within(bookCard(title)).getByRole("button", { name });
 }
 
-function chapterButton(title: string, name: string | RegExp): HTMLElement {
-  return within(chapterRow(title)).getByRole("button", { name });
-}
-
 async function openNewBookSheet(
   user: ReturnType<typeof userEvent.setup>,
 ): Promise<HTMLElement> {
@@ -627,10 +639,75 @@ async function openAddChapterSheet(
   user: ReturnType<typeof userEvent.setup>,
   bookTitle: string,
 ): Promise<HTMLElement> {
-  await user.click(
-    bookButton(bookTitle, new RegExp(`^Добавить главу`, "u")),
-  );
+  await user.click(bookButton(bookTitle, "Добавить главу"));
   return await screen.findByRole("dialog", { name: "Добавить главу" });
+}
+
+/** Шторка действий книги по контекстному меню на её заголовке. */
+async function openBookActions(title: string): Promise<HTMLElement> {
+  const heading = within(bookCard(title)).getByRole("heading", {
+    level: 2,
+    name: title,
+  });
+  fireEvent.contextMenu(heading, { button: 2 });
+  return await screen.findByRole("dialog", { name: title });
+}
+
+/** Шторка действий главы по контекстному меню на её строке-кнопке. */
+async function openChapterActions(title: string): Promise<HTMLElement> {
+  fireEvent.contextMenu(chapterRowButton(title), { button: 2 });
+  return await screen.findByRole("dialog", { name: title });
+}
+
+async function openBookRename(title: string): Promise<HTMLElement> {
+  const actions = await openBookActions(title);
+  fireEvent.click(within(actions).getByRole("button", { name: "Переименовать" }));
+  return await screen.findByRole("dialog", { name: "Переименовать книгу" });
+}
+
+async function openChapterRename(title: string): Promise<HTMLElement> {
+  const actions = await openChapterActions(title);
+  fireEvent.click(within(actions).getByRole("button", { name: "Переименовать" }));
+  return await screen.findByRole("dialog", { name: "Переименовать главу" });
+}
+
+async function openBookDelete(title: string): Promise<HTMLElement> {
+  const actions = await openBookActions(title);
+  fireEvent.click(within(actions).getByRole("button", { name: "Удалить" }));
+  return await screen.findByRole("dialog", { name: "Удалить книгу" });
+}
+
+async function openChapterDelete(title: string): Promise<HTMLElement> {
+  const actions = await openChapterActions(title);
+  fireEvent.click(within(actions).getByRole("button", { name: "Удалить" }));
+  return await screen.findByRole("dialog", { name: "Удалить главу" });
+}
+
+function pointerDown(target: Element, x = 20, y = 20): void {
+  fireEvent.pointerDown(target, {
+    button: 0,
+    isPrimary: true,
+    pointerId: 1,
+    clientX: x,
+    clientY: y,
+  });
+}
+
+async function advanceFakeTimers(ms: number): Promise<void> {
+  await act(async () => {
+    vi.advanceTimersByTime(ms);
+  });
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await act(async () => {
+      await Promise.resolve();
+      vi.advanceTimersByTime(0);
+    });
+  }
+}
+
+function finishFakeTimers(): void {
+  vi.runOnlyPendingTimers();
+  vi.useRealTimers();
 }
 
 describe("«Оглавление»: список книг, глав и состояния", () => {
@@ -664,43 +741,89 @@ describe("«Оглавление»: список книг, глав и сост�
     expect(await findBookCard("Вторая книга")).toBeInTheDocument();
     expect(bookRows()).toHaveLength(2);
 
-    const activeCard = bookCard("Повесть");
-    expect(activeCard).toHaveClass("book", "book--active");
-    expect(activeCard).toHaveAttribute("aria-current", "true");
-    const badge = activeCard.querySelector<HTMLElement>(".book__badge");
-    expect(badge).not.toBeNull();
-    expect(badge).toHaveTextContent("Активная");
-    expect(within(activeCard).getByText("Повесть")).toHaveClass("book__title");
-    expect(
-      await within(activeCard).findByText("Глав: 2 · Всего: 150 слов"),
-    ).toHaveClass("book__meta");
+    // Заголовок экрана со счётчиком книг: без отдельной шапки и «Черновиков».
+    const heading = screen.getByRole("heading", {
+      level: 1,
+      name: "Оглавление",
+    });
+    expect(heading).toHaveClass("toc__title", "theme-desk-ink");
+    expect(document.querySelector(".screen > .header")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Черновики" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Черновики" })).toBeNull();
+    const count = screen.getByText("2 книги");
+    expect(count).toHaveClass("toc__count", "theme-desk-ink-2");
 
+    // Активная книга — освещённая карточка lamp-active с бейджем и метой.
+    const activeCard = bookCard("Повесть");
+    expect(activeCard).toHaveClass("book", "lamp-active");
+    expect(activeCard).not.toHaveClass("lamp-shadow-card");
+    expect(activeCard).toHaveAttribute("aria-current", "true");
+    const badge = bookBadge("Повесть");
+    expect(badge).not.toBeNull();
+    expect(badge).toHaveClass("theme-active-badge", "self-start");
+    expect(badge).toHaveTextContent("Активная");
+    expect(within(activeCard).getByText("Повесть")).toHaveClass(
+      "book__title",
+      "theme-paper-ink",
+    );
+    expect(
+      await within(activeCard).findByText("2 главы · 150 слов"),
+    ).toHaveClass("book__meta", "theme-paper-ink-2");
+    expect(within(activeCard).queryByRole("button", { name: "Выбрать" })).toBeNull();
+
+    // Главы активной книги — плоские строки-кнопки с иконками и шевроном.
     const rows = chapterRows();
     expect(rows).toHaveLength(2);
-    expect(within(rows[0] as HTMLElement).getByText("Начало")).toBeInTheDocument();
+    const firstButton = within(rows[0] as HTMLElement).getByRole("button");
+    expect(firstButton).toHaveClass("chapter__button", "theme-paper-btn");
+    expect(firstButton).not.toHaveClass("chapter__button--active");
+    expect(firstButton).not.toHaveAttribute("aria-current");
+    expect(within(rows[0] as HTMLElement).getByText("Начало")).toHaveClass(
+      "chapter__title",
+    );
+    expect(within(rows[0] as HTMLElement).getByText("1.")).toHaveClass(
+      "chapter__position",
+    );
     expect(
-      within(rows[0] as HTMLElement).getByText("Позиция 1 · 120 слов"),
-    ).toBeInTheDocument();
+      within(rows[0] as HTMLElement).getByText("1."),
+    ).toHaveAttribute("aria-hidden", "true");
+    expect(
+      within(rows[0] as HTMLElement).getByText("120 слов"),
+    ).toHaveClass("chapter__meta");
     expect(within(rows[0] as HTMLElement).queryByText("Активная")).toBeNull();
+    expect(
+      rows[0]?.querySelector('[data-icon="drag_indicator"]'),
+    ).not.toBeNull();
+    expect(
+      rows[0]?.querySelector('[data-icon="chevron_right"]'),
+    ).not.toBeNull();
+
+    const secondButton = within(rows[1] as HTMLElement).getByRole("button");
+    expect(secondButton).toHaveClass(
+      "chapter__button",
+      "theme-paper-btn",
+      "chapter__button--active",
+    );
+    expect(secondButton).toHaveAttribute("aria-current", "true");
     expect(
       within(rows[1] as HTMLElement).getByText("Поединок"),
     ).toBeInTheDocument();
     expect(
-      within(rows[1] as HTMLElement).getByText("Позиция 2 · 30 слов"),
+      within(rows[1] as HTMLElement).getByText("30 слов"),
     ).toBeInTheDocument();
-    expect(within(rows[1] as HTMLElement).getByText("Активная")).toBeInTheDocument();
-    expect(rows[1]).toHaveClass("chapter", "chapter--active");
-    expect(rows[1]).toHaveAttribute("aria-current", "true");
+    expect(
+      within(rows[1] as HTMLElement).getByText("Активная"),
+    ).toHaveClass("theme-active-badge");
 
-    // Неактивная книга показывает счётчик глав, но её главы свёрнуты.
+    // Неактивная книга — lamp-shadow-card без бейджа и глав, с пилюлей «Выбрать».
     const inactiveCard = bookCard("Вторая книга");
-    expect(inactiveCard.querySelector(".book__badge")).toBeNull();
+    expect(inactiveCard).toHaveClass("book", "lamp-shadow-card");
+    expect(bookBadge("Вторая книга")).toBeNull();
     expect(
-      await within(inactiveCard).findByText("Глав: 0 · Всего: 0 слов"),
-    ).toBeInTheDocument();
-    expect(
-      within(inactiveCard).getByRole("button", { name: /^Главы/u }),
-    ).toHaveAttribute("aria-expanded", "false");
+      await within(inactiveCard).findByText("Пока без глав"),
+    ).toHaveClass("book__meta", "theme-desk-ink-2");
+    expect(within(inactiveCard).getByRole("button", { name: "Выбрать" })).toBeInTheDocument();
+    expect(within(inactiveCard).queryByRole("button", { name: /^Главы/u })).toBeNull();
 
     // Владелец не передаётся из UI; подпись initData уходит в API.
     const listCall = server.callsTo("GET", "/api/books")[0];
@@ -714,16 +837,71 @@ describe("«Оглавление»: список книг, глав и сост�
     expect(structureCall?.url).not.toMatch(/owner|author|user/u);
   });
 
-  it("показывает ровно те книги, которые вернул API владельца", async () => {
+  it("показывает в покое только состав макета: без запрещённых кнопок, подписей и «⋯»", async () => {
     const server = new FakeTocServer([
-      { id: BOOK_A, title: "Моя книга", isActive: true },
+      {
+        id: BOOK_A,
+        title: "Повесть",
+        isActive: true,
+        chapters: [{ title: "Начало", wordCount: 5 }],
+        activeChapterIndex: 0,
+      },
     ]);
 
     renderApp(server);
+    await findBookCard("Повесть");
+    await screen.findByText("Начало");
 
-    expect(await findBookCard("Моя книга")).toBeInTheDocument();
-    expect(bookRows()).toHaveLength(1);
-    expect(hasBookTitle("Чужая книга")).toBe(false);
+    for (const forbidden of [
+      "Черновики",
+      "Главы",
+      "Открыть",
+      "Выше",
+      "Ниже",
+      "Переименовать",
+      "Удалить",
+      "Сделать активной",
+      "⋯",
+    ]) {
+      expect(
+        screen.queryByRole("button", { name: forbidden }),
+        `запрещённая кнопка «${forbidden}»`,
+      ).toBeNull();
+      expect(screen.queryByRole("link", { name: forbidden })).toBeNull();
+    }
+    expect(screen.queryByText("⋯")).toBeNull();
+    expect(document.querySelector(".toc__chapters")).toBeNull();
+    expect(document.querySelector(".book__actions")).toBeNull();
+    expect(document.querySelector(".chapter__actions")).toBeNull();
+    expect(screen.queryByText(/Позиция \d+ ·/u)).toBeNull();
+    expect(screen.queryByText(/^Глав:/u)).toBeNull();
+  });
+
+  it("склоняет счётчик книг по-русски: 1 книга, 2 книги, 5 книг", async () => {
+    for (const [count, label] of [
+      [1, "1 книга"],
+      [2, "2 книги"],
+      [5, "5 книг"],
+      [11, "11 книг"],
+      [21, "21 книга"],
+    ] as const) {
+      const server = new FakeTocServer(
+        Array.from({ length: count }, (_, index) => ({
+          id: idFor(index + 1),
+          title: `Книга ${index + 1}`,
+          isActive: index === 0,
+        })),
+      );
+      renderApp(server);
+      expect(
+        await screen.findByRole("heading", { level: 1, name: "Оглавление" }),
+      ).toBeInTheDocument();
+      expect(await screen.findByText(label)).toHaveClass(
+        "toc__count",
+        "theme-desk-ink-2",
+      );
+      cleanup();
+    }
   });
 
   it("пустой список книг показывает «У вас пока нет книг» и открывает форму с фокусом в поле", async () => {
@@ -733,6 +911,7 @@ describe("«Оглавление»: список книг, глав и сост�
     renderApp(server);
 
     expect(await screen.findByText("У вас пока нет книг")).toBeInTheDocument();
+    expect(screen.getByText("0 книг")).toHaveClass("toc__count");
     expect(bookRows()).toHaveLength(0);
     expect(server.callsTo("GET", "/api/books")).toHaveLength(1);
 
@@ -765,7 +944,7 @@ describe("«Оглавление»: список книг, глав и сост�
     expect(await findBookCard("Книга 1")).toBeInTheDocument();
   });
 
-  it("активная книга раскрыта, остальные раскрываются кнопкой «Главы»", async () => {
+  it("активная книга раскрыта, неактивная скрывает главы и показывает пилюлю «Выбрать»", async () => {
     const user = userEvent.setup();
     const server = new FakeTocServer([
       {
@@ -789,18 +968,56 @@ describe("«Оглавление»: список книг, глав и сост�
     expect(screen.queryByText("Глава второй")).toBeNull();
     const inactiveCard = bookCard("Вторая книга");
     expect(
-      await within(inactiveCard).findByText("Глав: 1 · Всего: 7 слов"),
+      await within(inactiveCard).findByText("1 глава · 7 слов"),
     ).toBeInTheDocument();
-    const toggle = within(inactiveCard).getByRole("button", {
-      name: /^Главы/u,
+    expect(within(inactiveCard).queryByText("Глава второй")).toBeNull();
+    expect(
+      within(inactiveCard).queryByRole("button", { name: /^Главы/u }),
+    ).toBeNull();
+    const select = within(inactiveCard).getByRole("button", {
+      name: "Выбрать",
     });
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(select).toBeInTheDocument();
 
-    await user.click(toggle);
+    await user.click(select);
+
     expect(await screen.findByText("Глава второй")).toBeInTheDocument();
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    await user.click(toggle);
-    expect(screen.queryByText("Глава второй")).toBeNull();
+    await waitFor(() => {
+      expect(bookCard("Вторая книга")).toHaveClass("lamp-active");
+    });
+    expect(bookCard("Первая книга")).toHaveClass("lamp-shadow-card");
+    expect(bookBadge("Вторая книга")).not.toBeNull();
+    expect(bookBadge("Первая книга")).toBeNull();
+    expect(within(bookCard("Первая книга")).queryByText("Глава первой")).toBeNull();
+  });
+
+  it("показывает пустую книгу точным текстом, пунктирные пилюли «Добавить главу» и «Новая книга»", async () => {
+    const server = new FakeTocServer([
+      { id: BOOK_A, title: "Пустая повесть", isActive: true },
+    ]);
+
+    renderApp(server);
+    expect(await findBookCard("Пустая повесть")).toBeInTheDocument();
+    const card = bookCard("Пустая повесть");
+    expect(
+      await within(card).findByText(
+        "В этой книге пока нет глав — добавьте первую, чтобы начать диктовку.",
+      ),
+    ).toHaveClass("book__empty", "theme-paper-ink-2");
+    expect(within(card).getByText("Пока без глав")).toBeInTheDocument();
+
+    const addChapter = within(card).getByRole("button", {
+      name: "Добавить главу",
+    });
+    expect(addChapter).toHaveClass("toc__pill", "theme-paper-btn");
+    expect(addChapter.querySelector('[data-icon="add"]')).not.toBeNull();
+    expect(addChapter).not.toHaveClass("button--full");
+
+    const newBook = screen.getByRole("button", { name: "Новая книга" });
+    expect(newBook).toHaveClass("toc__pill", "theme-desk-btn");
+    expect(newBook.querySelector('[data-icon="add"]')).not.toBeNull();
+    expect(newBook).not.toHaveClass("button--full");
+    expect(document.querySelectorAll(".screen .button--full")).toHaveLength(0);
   });
 
   it("ошибка сети показывает повтор, который загружает список", async () => {
@@ -962,10 +1179,10 @@ describe("«Оглавление»: создание книги", () => {
       expect(bookCard("Новая книга")).toBeInTheDocument();
     });
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(bookCard("Новая книга").querySelector(".book__badge")).not.toBeNull();
-    expect(bookCard("Старая книга").querySelector(".book__badge")).toBeNull();
+    expect(bookBadge("Новая книга")).not.toBeNull();
+    expect(bookBadge("Старая книга")).toBeNull();
     expect(
-      within(bookCard("Новая книга")).getByText("Глав: 0 · Всего: 0 слов"),
+      within(bookCard("Новая книга")).getByText("Пока без глав"),
     ).toBeInTheDocument();
     // Новая книга активна в сессии: заголовок шапки и серверный выбор обновлены.
     await waitFor(() => {
@@ -1167,9 +1384,9 @@ describe("«Оглавление»: выбор, переименование и 
     await user.click(bookButton("Вторая книга", /^Выбрать/u));
 
     await waitFor(() => {
-      expect(bookCard("Вторая книга").querySelector(".book__badge")).not.toBeNull();
+      expect(bookBadge("Вторая книга")).not.toBeNull();
     });
-    expect(bookCard("Первая книга").querySelector(".book__badge")).toBeNull();
+    expect(bookBadge("Первая книга")).toBeNull();
     expect(
       within(bookCard("Первая книга")).getByRole("button", { name: /^Выбрать/u }),
     ).toBeInTheDocument();
@@ -1185,8 +1402,8 @@ describe("«Оглавление»: выбор, переименование и 
     cleanup();
     renderApp(server);
     await findBookCard("Вторая книга");
-    expect(bookCard("Вторая книга").querySelector(".book__badge")).not.toBeNull();
-    expect(bookCard("Первая книга").querySelector(".book__badge")).toBeNull();
+    expect(bookBadge("Вторая книга")).not.toBeNull();
+    expect(bookBadge("Первая книга")).toBeNull();
   });
 
   it("активация книги обновляет снимки books, structure и session в кэше", async () => {
@@ -1351,8 +1568,8 @@ describe("«Оглавление»: выбор, переименование и 
     expect(
       await screen.findByText("Не удалось переключить книгу."),
     ).toBeInTheDocument();
-    expect(bookCard("Первая книга").querySelector(".book__badge")).not.toBeNull();
-    expect(bookCard("Вторая книга").querySelector(".book__badge")).toBeNull();
+    expect(bookBadge("Первая книга")).not.toBeNull();
+    expect(bookBadge("Вторая книга")).toBeNull();
     expect(server.snapshot().activeBookId).toBe(BOOK_A);
   });
 
@@ -1387,12 +1604,7 @@ describe("«Оглавление»: выбор, переименование и 
 
     renderTocWithCache(server, queryClient);
     await findBookCard("Старая книга");
-    await user.click(
-      bookButton("Старая книга", "Переименовать книгу «Старая книга»"),
-    );
-    const dialog = await screen.findByRole("dialog", {
-      name: "Переименовать книгу",
-    });
+    const dialog = await openBookRename("Старая книга");
     const input = within(dialog).getByLabelText("Новое название книги");
     expect(input).toHaveValue("Старая книга");
 
@@ -1426,7 +1638,7 @@ describe("«Оглавление»: выбор, переименование и 
       expect(screen.queryByRole("dialog")).toBeNull();
     });
     expect(await findBookCard("Новая книга")).toBeInTheDocument();
-    expect(bookCard("Новая книга").querySelector(".book__badge")).not.toBeNull();
+    expect(bookBadge("Новая книга")).not.toBeNull();
     expect(hasBookTitle("Старая книга")).toBe(false);
 
     const [patch] = server.callsTo("PATCH", `/api/books/${BOOK_A}`);
@@ -1486,12 +1698,7 @@ describe("«Оглавление»: выбор, переименование и 
 
     renderApp(server);
     await findBookCard("Старая книга");
-    await user.click(
-      bookButton("Старая книга", "Переименовать книгу «Старая книга»"),
-    );
-    const dialog = await screen.findByRole("dialog", {
-      name: "Переименовать книгу",
-    });
+    const dialog = await openBookRename("Старая книга");
     const input = within(dialog).getByLabelText("Новое название книги");
     const save = within(dialog).getByRole("button", { name: "Сохранить" });
 
@@ -1541,7 +1748,7 @@ describe("«Оглавление»: выбор, переименование и 
     expect(await findBookCard("Новая книга")).toBeInTheDocument();
   });
 
-  it("показывает «Удалить?» в карточке книги, закрывает по «Отмене» и держит одно подтверждение", async () => {
+  it("показывает «Удалить?» в шторке книги, закрывает по «Отмене» и держит одно подтверждение", async () => {
     const user = userEvent.setup();
     const server = new FakeTocServer([
       { id: BOOK_A, title: "Первая книга", isActive: true },
@@ -1551,31 +1758,48 @@ describe("«Оглавление»: выбор, переименование и 
     renderApp(server);
     await findBookCard("Первая книга");
 
-    const deleteFirst = within(bookCard("Первая книга")).getByRole("button", {
-      name: "Удалить книгу «Первая книга»",
-    });
-    expect(deleteFirst).toHaveClass("button--danger");
-    await user.click(deleteFirst);
-    const firstCard = bookCard("Первая книга");
-    expect(within(firstCard).getByText("Удалить?")).toBeInTheDocument();
-    expect(within(firstCard).getByRole("button", { name: "Да" })).toBeInTheDocument();
+    const actions = await openBookActions("Первая книга");
+    expect(actions).toHaveClass("sheet__panel", "theme-menu");
+    expect(actions.parentElement).toHaveClass("sheet", "action-sheet");
     expect(
-      within(firstCard).getByRole("button", { name: "Отмена" }),
+      within(actions).getByRole("button", { name: "Переименовать" }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(within(firstCard).queryByRole("textbox")).toBeNull();
+    expect(
+      within(actions).queryByRole("button", { name: "Да" }),
+    ).toBeNull();
+    await user.click(within(actions).getByRole("button", { name: "Удалить" }));
+    const deleteDialog = await screen.findByRole("dialog", {
+      name: "Удалить книгу",
+    });
+    const firstGroup = within(deleteDialog).getByRole("group", {
+      name: "Удаление книги «Первая книга»",
+    });
+    expect(within(firstGroup).getByText("Удалить?")).toBeInTheDocument();
+    expect(
+      within(firstGroup).getByRole("button", { name: "Да" }),
+    ).toHaveClass("button", "button--danger");
+    expect(
+      within(firstGroup).getByRole("button", { name: "Отмена" }),
+    ).toHaveClass("button", "button--secondary");
+    expect(within(deleteDialog).queryByRole("textbox")).toBeNull();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
 
     await user.click(
-      within(bookCard("Вторая книга")).getByRole("button", {
-        name: "Удалить книгу «Вторая книга»",
-      }),
+      within(firstGroup).getByRole("button", { name: "Отмена" }),
     );
-    expect(screen.getAllByText("Удалить?")).toHaveLength(1);
-    expect(within(bookCard("Первая книга")).queryByText("Удалить?")).toBeNull();
-    expect(within(bookCard("Вторая книга")).getByText("Удалить?")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("Удалить?")).toBeNull();
 
+    const secondDialog = await openBookDelete("Вторая книга");
+    expect(
+      within(secondDialog).getByRole("group", {
+        name: "Удаление книги «Вторая книга»",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText("Удалить?")).toHaveLength(1);
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
     await user.click(
-      within(bookCard("Вторая книга")).getByRole("button", { name: "Отмена" }),
+      within(secondDialog).getByRole("button", { name: "Отмена" }),
     );
     expect(screen.queryByText("Удалить?")).toBeNull();
     expect(server.callsTo("DELETE", /\/api\/books\//u)).toHaveLength(0);
@@ -1611,23 +1835,20 @@ describe("«Оглавление»: выбор, переименование и 
     expect(await findBookCard("Первая книга")).toBeInTheDocument();
     const initialListCalls = server.callsTo("GET", "/api/books").length;
 
+    const deleteDialog = await openBookDelete("Первая книга");
     await user.click(
-      within(bookCard("Первая книга")).getByRole("button", {
-        name: "Удалить книгу «Первая книга»",
-      }),
-    );
-    await user.click(
-      within(bookCard("Первая книга")).getByRole("button", { name: "Да" }),
+      within(deleteDialog).getByRole("button", { name: "Да" }),
     );
 
     await waitFor(() => {
       expect(hasBookTitle("Первая книга")).toBe(false);
     });
     expect(await findBookCard("Вторая книга")).toBeInTheDocument();
-    expect(bookCard("Вторая книга").querySelector(".book__badge")).toBeNull();
+    expect(bookBadge("Вторая книга")).toBeNull();
     expect(
-      within(bookCard("Вторая книга")).getByRole("button", { name: /^Выбрать/u }),
+      within(bookCard("Вторая книга")).getByRole("button", { name: "Выбрать" }),
     ).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByText("Удалить?")).toBeNull();
 
     const [call] = server.callsTo("DELETE", /\/api\/books\//u);
@@ -1695,13 +1916,9 @@ describe("«Оглавление»: выбор, переименование и 
       queryClient.getQueryData(queryKeys.structure(BOOK_A)),
     ).toBeUndefined();
 
+    const deleteDialog = await openBookDelete("Первая книга");
     await user.click(
-      within(bookCard("Первая книга")).getByRole("button", {
-        name: "Удалить книгу «Первая книга»",
-      }),
-    );
-    await user.click(
-      within(bookCard("Первая книга")).getByRole("button", { name: "Да" }),
+      within(deleteDialog).getByRole("button", { name: "Да" }),
     );
 
     await waitFor(() => {
@@ -1723,20 +1940,16 @@ describe("«Оглавление»: выбор, переименование и 
 
     renderApp(server);
     await findBookCard("Единственная книга");
+    const deleteDialog = await openBookDelete("Единственная книга");
     await user.click(
-      within(bookCard("Единственная книга")).getByRole("button", {
-        name: "Удалить книгу «Единственная книга»",
-      }),
-    );
-    await user.click(
-      within(bookCard("Единственная книга")).getByRole("button", {
-        name: "Да",
-      }),
+      within(deleteDialog).getByRole("button", { name: "Да" }),
     );
 
     expect(await screen.findByText("У вас пока нет книг")).toBeInTheDocument();
     expect(hasBookTitle("Единственная книга")).toBe(false);
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByText("Удалить?")).toBeNull();
+    expect(screen.getByText("0 книг")).toBeInTheDocument();
   });
 
   it("блокирует кнопки на время запроса и не отправляет повторное удаление книги", async () => {
@@ -1752,31 +1965,21 @@ describe("«Оглавление»: выбор, переименование и 
 
     renderApp(server);
     await findBookCard("Первая книга");
-    const card = bookCard("Первая книга");
-    fireEvent.click(
-      within(card).getByRole("button", {
-        name: "Удалить книгу «Первая книга»",
-      }),
-    );
-    const yes = within(card).getByRole("button", { name: "Да" });
+    const deleteDialog = await openBookDelete("Первая книга");
+    const yes = within(deleteDialog).getByRole("button", { name: "Да" });
     fireEvent.click(yes);
     fireEvent.click(yes);
 
     await waitFor(() => {
-      expect(within(card).getByRole("button", { name: "Да" })).toBeDisabled();
+      expect(within(deleteDialog).getByRole("button", { name: "Да" })).toBeDisabled();
     });
-    expect(within(card).getByRole("button", { name: "Да" })).toHaveAttribute(
-      "aria-busy",
-      "true",
-    );
     expect(
-      within(card).getByRole("button", { name: "Отмена" }),
-    ).toBeDisabled();
+      within(deleteDialog).getByRole("button", { name: "Да" }),
+    ).toHaveAttribute("aria-busy", "true");
     expect(
-      within(card).getByRole("button", {
-        name: "Удалить книгу «Первая книга»",
-      }),
+      within(deleteDialog).getByRole("button", { name: "Отмена" }),
     ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Новая книга" })).toBeDisabled();
     expect(server.callsTo("DELETE", /\/api\/books\//u)).toHaveLength(1);
 
     gate.resolve();
@@ -1799,13 +2002,9 @@ describe("«Оглавление»: выбор, переименование и 
     server.books = server.books.filter((entry) => entry.id !== BOOK_A);
     const initialListCalls = server.callsTo("GET", "/api/books").length;
 
+    const deleteDialog = await openBookDelete("Первая книга");
     await user.click(
-      within(bookCard("Первая книга")).getByRole("button", {
-        name: "Удалить книгу «Первая книга»",
-      }),
-    );
-    await user.click(
-      within(bookCard("Первая книга")).getByRole("button", { name: "Да" }),
+      within(deleteDialog).getByRole("button", { name: "Да" }),
     );
 
     expect(
@@ -1815,6 +2014,7 @@ describe("«Оглавление»: выбор, переименование и 
       expect(hasBookTitle("Первая книга")).toBe(false);
     });
     expect(await findBookCard("Вторая книга")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByText("Удалить?")).toBeNull();
     expect(screen.queryByRole("button", { name: "Повторить" })).toBeNull();
     expect(server.callsTo("DELETE", /\/api\/books\//u)).toHaveLength(1);
@@ -1842,25 +2042,21 @@ describe("«Оглавление»: выбор, переименование и 
 
     renderApp(server);
     await findBookCard("Первая книга");
+    const deleteDialog = await openBookDelete("Первая книга");
     await user.click(
-      within(bookCard("Первая книга")).getByRole("button", {
-        name: "Удалить книгу «Первая книга»",
-      }),
-    );
-    await user.click(
-      within(bookCard("Первая книга")).getByRole("button", { name: "Да" }),
+      within(deleteDialog).getByRole("button", { name: "Да" }),
     );
 
     expect(
-      await screen.findByText("Сервис временно недоступен."),
-    ).toBeInTheDocument();
+      await within(deleteDialog).findByRole("alert"),
+    ).toHaveTextContent("Сервис временно недоступен.");
     expect(await findBookCard("Первая книга")).toBeInTheDocument();
-    expect(screen.getByText("Удалить?")).toBeInTheDocument();
+    expect(within(deleteDialog).getByText("Удалить?")).toBeInTheDocument();
     expect(server.callsTo("DELETE", /\/api\/books\//u)).toHaveLength(1);
 
     fail = false;
     await user.click(
-      within(bookCard("Первая книга")).getByRole("button", { name: "Да" }),
+      within(deleteDialog).getByRole("button", { name: "Да" }),
     );
     expect(await screen.findByText("У вас пока нет книг")).toBeInTheDocument();
     expect(server.callsTo("DELETE", /\/api\/books\//u)).toHaveLength(2);
@@ -1885,24 +2081,20 @@ describe("«Оглавление»: выбор, переименование и 
 
     renderApp(server);
     await findBookCard("Первая книга");
+    const deleteDialog = await openBookDelete("Первая книга");
     await user.click(
-      within(bookCard("Первая книга")).getByRole("button", {
-        name: "Удалить книгу «Первая книга»",
-      }),
-    );
-    await user.click(
-      within(bookCard("Первая книга")).getByRole("button", { name: "Да" }),
+      within(deleteDialog).getByRole("button", { name: "Да" }),
     );
 
     expect(
-      await screen.findByText("Нет соединения с сервером. Проверьте сеть."),
-    ).toBeInTheDocument();
+      await within(deleteDialog).findByRole("alert"),
+    ).toHaveTextContent("Нет соединения с сервером. Проверьте сеть.");
     expect(await findBookCard("Первая книга")).toBeInTheDocument();
-    expect(screen.getByText("Удалить?")).toBeInTheDocument();
+    expect(within(deleteDialog).getByText("Удалить?")).toBeInTheDocument();
 
     fail = false;
     await user.click(
-      within(bookCard("Первая книга")).getByRole("button", { name: "Да" }),
+      within(deleteDialog).getByRole("button", { name: "Да" }),
     );
     expect(await screen.findByText("У вас пока нет книг")).toBeInTheDocument();
     expect(server.callsTo("DELETE", /\/api\/books\//u)).toHaveLength(2);
@@ -1910,7 +2102,7 @@ describe("«Оглавление»: выбор, переименование и 
 });
 
 describe("«Оглавление»: главы книги", () => {
-  it("пустая книга показывает «Добавьте первую главу» и фокусирует форму добавления", async () => {
+  it("пустая книга показывает точный текст без глав и фокусирует форму добавления", async () => {
     const user = userEvent.setup();
     const server = new FakeTocServer([
       { id: BOOK_A, title: "Пустая повесть", isActive: true },
@@ -1918,11 +2110,11 @@ describe("«Оглавление»: главы книги", () => {
 
     renderApp(server);
 
-    expect(await screen.findByText("Добавьте первую главу")).toBeInTheDocument();
+    expect(await screen.findByText("В этой книге пока нет глав — добавьте первую, чтобы начать диктовку.")).toBeInTheDocument();
     expect(chapterRows()).toHaveLength(0);
 
     await user.click(
-      screen.getByRole("button", { name: "Добавить первую главу" }),
+      screen.getByRole("button", { name: "Добавить главу" }),
     );
     const dialog = await screen.findByRole("dialog", { name: "Добавить главу" });
     expect(within(dialog).getByLabelText("Название главы")).toHaveFocus();
@@ -1978,9 +2170,9 @@ describe("«Оглавление»: главы книги", () => {
     expect(await screen.findByText("Развязка")).toBeInTheDocument();
     const createdRow = chapterRow("Развязка");
     expect(within(createdRow).getByText("Активная")).toBeInTheDocument();
-    expect(within(createdRow).getByText("Позиция 2 · 0 слов")).toBeInTheDocument();
+    expect(within(createdRow).getByText("0 слов")).toBeInTheDocument();
     expect(
-      within(bookCard("Повесть")).getByText("Глав: 2 · Всего: 10 слов"),
+      within(bookCard("Повесть")).getByText("2 главы · 10 слов"),
     ).toBeInTheDocument();
     expect(chapterRow("Начало")).toBeInTheDocument();
 
@@ -2034,7 +2226,7 @@ describe("«Оглавление»: главы книги", () => {
     };
 
     renderApp(server);
-    await screen.findByText("Добавьте первую главу");
+    await screen.findByText("В этой книге пока нет глав — добавьте первую, чтобы начать диктовку.");
     const dialog = await openAddChapterSheet(user, "Повесть");
     await user.type(
       within(dialog).getByLabelText("Название главы"),
@@ -2102,7 +2294,7 @@ describe("«Оглавление»: главы книги", () => {
     };
 
     renderApp(server);
-    await screen.findByText("Добавьте первую главу");
+    await screen.findByText("В этой книге пока нет глав — добавьте первую, чтобы начать диктовку.");
     const dialog = await openAddChapterSheet(user, "Повесть");
     const input = within(dialog).getByLabelText("Название главы");
     const submit = within(dialog).getByRole("button", {
@@ -2198,12 +2390,7 @@ describe("«Оглавление»: главы книги", () => {
       `/api/books/${BOOK_A}/chapters`,
     ).length;
 
-    await user.click(
-      chapterButton("Начало", "Переименовать главу «Начало»"),
-    );
-    const dialog = await screen.findByRole("dialog", {
-      name: "Переименовать главу",
-    });
+    const dialog = await openChapterRename("Начало");
     const input = within(dialog).getByLabelText("Новое название главы");
     expect(input).toHaveValue("Начало");
 
@@ -2244,11 +2431,11 @@ describe("«Оглавление»: главы книги", () => {
       "Глава 2: Финал",
     ]);
     expect(
-      within(chapterRow("Глава первая")).getByText("Позиция 1 · 120 слов"),
+      within(chapterRow("Глава первая")).getByText("120 слов"),
     ).toBeInTheDocument();
     expect(within(chapterRow("Финал")).getByText("Активная")).toBeInTheDocument();
     expect(
-      within(bookCard("Повесть")).getByText("Глав: 2 · Всего: 150 слов"),
+      within(bookCard("Повесть")).getByText("2 главы · 150 слов"),
     ).toBeInTheDocument();
 
     const [patch] = server.callsTo("PATCH", `/api/chapters/${firstId}`);
@@ -2299,12 +2486,7 @@ describe("«Оглавление»: главы книги", () => {
 
     renderApp(server);
     await screen.findByText("Начало");
-    await user.click(
-      chapterButton("Начало", "Переименовать главу «Начало»"),
-    );
-    const dialog = await screen.findByRole("dialog", {
-      name: "Переименовать главу",
-    });
+    const dialog = await openChapterRename("Начало");
     const input = within(dialog).getByLabelText("Новое название главы");
     const save = within(dialog).getByRole("button", { name: "Сохранить" });
 
@@ -2360,6 +2542,212 @@ describe("«Оглавление»: главы книги", () => {
     expect(await screen.findByText("Новое имя")).toBeInTheDocument();
   });
 
+  it("открывает шторку действий книги contextmenu, Shift+F10, Enter/Space и долгим нажатием", async () => {
+    const user = userEvent.setup();
+    const server = new FakeTocServer([
+      { id: BOOK_A, title: "Повесть", isActive: true },
+    ]);
+
+    renderApp(server);
+    const card = await findBookCard("Повесть");
+    const heading = within(card).getByRole("heading", {
+      level: 2,
+      name: "Повесть",
+    });
+    const trigger = heading.closest(".book__head") as HTMLElement;
+    expect(trigger).toHaveClass("book__head", "long-press-target");
+    expect(trigger).toHaveAttribute("tabindex", "0");
+
+    // Правая кнопка мыши/contextmenu открывает шторку действий книги.
+    expect(fireEvent.contextMenu(heading, { button: 2 })).toBe(false);
+    let dialog = screen.getByRole("dialog", { name: "Повесть" });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(dialog).toHaveClass("sheet__panel", "theme-menu");
+    expect(dialog.parentElement).toHaveClass("sheet", "action-sheet");
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(
+      within(dialog).getByRole("button", { name: "Переименовать" }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: "Удалить" }),
+    ).toHaveClass("action-sheet__item--danger");
+    for (const forbidden of [
+      "Сделать активной",
+      "Открыть",
+      "Выше",
+      "Ниже",
+      "Главы",
+    ]) {
+      expect(
+        within(dialog).queryByRole("button", { name: forbidden }),
+      ).toBeNull();
+    }
+    // Два пункта и кнопка «Закрыть» — ничего лишнего.
+    expect(within(dialog).getAllByRole("button")).toHaveLength(3);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(trigger).toHaveFocus();
+
+    // Shift+F10 открывает ту же шторку; фокус возвращается на триггер.
+    trigger.focus();
+    fireEvent.keyDown(heading, { key: "F10", shiftKey: true });
+    dialog = screen.getByRole("dialog", { name: "Повесть" });
+    await user.click(within(dialog).getByRole("button", { name: "Закрыть" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(trigger).toHaveFocus();
+
+    fireEvent.keyDown(heading, { key: "ContextMenu" });
+    expect(screen.getByRole("dialog", { name: "Повесть" })).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    // Enter/Space на книге без основного действия открывают шторку действий.
+    fireEvent.keyDown(heading, { key: "Enter" });
+    expect(screen.getByRole("dialog", { name: "Повесть" })).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.keyUp(heading, { key: "Enter" });
+
+    fireEvent.keyDown(heading, { key: " " });
+    expect(screen.getByRole("dialog", { name: "Повесть" })).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.keyUp(heading, { key: " " });
+
+    // Долгое нажатие ≈500 мс открывает шторку, короткий тап — нет.
+    vi.useFakeTimers();
+    pointerDown(heading);
+    await advanceFakeTimers(100);
+    fireEvent.pointerUp(heading);
+    await advanceFakeTimers(LONG_PRESS_DELAY_MS);
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    pointerDown(heading);
+    await advanceFakeTimers(LONG_PRESS_DELAY_MS - 1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await advanceFakeTimers(1);
+    expect(screen.getByRole("dialog", { name: "Повесть" })).toBeInTheDocument();
+    fireEvent.pointerUp(heading);
+    expect(screen.getByRole("dialog", { name: "Повесть" })).toBeInTheDocument();
+    finishFakeTimers();
+  });
+
+  it("открывает шторку действий главы contextmenu, Shift+F10, Enter/Space и долгим нажатием", async () => {
+    const user = userEvent.setup();
+    const server = new FakeTocServer([
+      {
+        id: BOOK_A,
+        title: "Повесть",
+        isActive: true,
+        chapters: [{ title: "Начало", wordCount: 10 }],
+        activeChapterIndex: 0,
+      },
+    ]);
+
+    renderTocWithCache(server, createAppQueryClient());
+    await screen.findByText("Начало");
+    const trigger = chapterRowButton("Начало");
+    expect(trigger).toHaveClass(
+      "chapter__button",
+      "theme-paper-btn",
+      "long-press-target",
+    );
+
+    expect(fireEvent.contextMenu(trigger, { button: 2 })).toBe(false);
+    let dialog = screen.getByRole("dialog", { name: "Начало" });
+    expect(dialog).toHaveClass("sheet__panel", "theme-menu");
+    expect(dialog.parentElement).toHaveClass("sheet", "action-sheet");
+    for (const label of ["Переименовать", "Удалить", "Выше", "Ниже"]) {
+      expect(
+        within(dialog).getByRole("button", { name: label }),
+      ).toBeInTheDocument();
+    }
+    for (const forbidden of ["Сделать активной", "Открыть", "Главы"]) {
+      expect(
+        within(dialog).queryByRole("button", { name: forbidden }),
+      ).toBeNull();
+    }
+    expect(within(dialog).getAllByRole("button")).toHaveLength(5);
+    expect(within(dialog).getByRole("button", { name: "Выше" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Ниже" })).toBeDisabled();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(trigger).toHaveFocus();
+
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: "F10", shiftKey: true });
+    dialog = screen.getByRole("dialog", { name: "Начало" });
+    await user.click(within(dialog).getByRole("button", { name: "Закрыть" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(trigger).toHaveFocus();
+
+    fireEvent.keyDown(trigger, { key: "ContextMenu" });
+    expect(screen.getByRole("dialog", { name: "Начало" })).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    // Долгий Enter/Space (≥500 мс) открывает шторку, не открывая главу.
+    vi.useFakeTimers();
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    await advanceFakeTimers(LONG_PRESS_DELAY_MS);
+    expect(screen.getByRole("dialog", { name: "Начало" })).toBeInTheDocument();
+    fireEvent.keyUp(trigger, { key: "Enter" });
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    fireEvent.keyDown(trigger, { key: " " });
+    await advanceFakeTimers(LONG_PRESS_DELAY_MS);
+    expect(screen.getByRole("dialog", { name: "Начало" })).toBeInTheDocument();
+    fireEvent.keyUp(trigger, { key: " " });
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // Долгое нажатие указателем ≈500 мс; короткий тап шторку не открывает.
+    pointerDown(trigger);
+    await advanceFakeTimers(100);
+    fireEvent.pointerUp(trigger);
+    await advanceFakeTimers(LONG_PRESS_DELAY_MS);
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    pointerDown(trigger);
+    await advanceFakeTimers(LONG_PRESS_DELAY_MS - 1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await advanceFakeTimers(1);
+    expect(screen.getByRole("dialog", { name: "Начало" })).toBeInTheDocument();
+    fireEvent.pointerUp(trigger);
+    expect(screen.getByRole("dialog", { name: "Начало" })).toBeInTheDocument();
+    finishFakeTimers();
+  });
+
+  it("короткие Enter/Space по строке главы открывают главу без шторки действий", async () => {
+    for (const key of ["Enter", " "]) {
+      const server = new FakeTocServer([
+        {
+          id: BOOK_A,
+          title: "Повесть",
+          isActive: true,
+          chapters: [{ title: "Начало", wordCount: 10 }],
+          activeChapterIndex: 0,
+        },
+      ]);
+      const chapterId = server.chaptersOf(BOOK_A)[0]?.id ?? "";
+      const queryClient = createAppQueryClient();
+      const { router } = renderTocWithCache(server, queryClient);
+      await screen.findByText("Начало");
+      const trigger = chapterRowButton("Начало");
+      trigger.focus();
+      fireEvent.keyDown(trigger, { key });
+      fireEvent.keyUp(trigger, { key });
+
+      await waitFor(() => {
+        expect(router.state.location.pathname).toBe("/");
+      });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(
+        server.callsTo("POST", `/api/chapters/${chapterId}/activate`),
+      ).toHaveLength(1);
+      cleanup();
+    }
+  });
+
   it("«выше»/«ниже» меняют порядок, оставляют позиции 0…N-1 и блокируют границы", async () => {
     const user = userEvent.setup();
     const server = new FakeTocServer([
@@ -2384,10 +2772,24 @@ describe("«Оглавление»: главы книги", () => {
       "Глава 2: Основная часть",
       "Глава 3: Эпилог",
     ]);
-    expect(chapterButton("Пролог", /^Выше/u)).toBeDisabled();
-    expect(chapterButton("Эпилог", /^Ниже/u)).toBeDisabled();
 
-    await user.click(chapterButton("Основная часть", /^Выше/u));
+    let actions = await openChapterActions("Пролог");
+    expect(within(actions).getByRole("button", { name: "Выше" })).toBeDisabled();
+    expect(within(actions).getByRole("button", { name: "Ниже" })).toBeEnabled();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    actions = await openChapterActions("Эпилог");
+    expect(within(actions).getByRole("button", { name: "Ниже" })).toBeDisabled();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    actions = await openChapterActions("Основная часть");
+    await user.click(within(actions).getByRole("button", { name: "Выше" }));
 
     await waitFor(() => {
       expect(chapterLabels()).toEqual([
@@ -2402,10 +2804,14 @@ describe("«Оглавление»: главы книги", () => {
     expect(server.chaptersOf(BOOK_A).map((chapter) => chapter.position)).toEqual([
       0, 1, 2,
     ]);
-    expect(chapterButton("Основная часть", /^Выше/u)).toBeDisabled();
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
     expect(within(chapterRow("Эпилог")).getByText("Активная")).toBeInTheDocument();
 
-    await user.click(chapterButton("Основная часть", /^Ниже/u));
+    actions = await openChapterActions("Основная часть");
+    expect(within(actions).getByRole("button", { name: "Выше" })).toBeDisabled();
+    await user.click(within(actions).getByRole("button", { name: "Ниже" }));
 
     await waitFor(() => {
       expect(chapterLabels()).toEqual([
@@ -2443,11 +2849,15 @@ describe("«Оглавление»: главы книги", () => {
 
     renderApp(server);
     await screen.findByText("Финал");
-    await user.click(chapterButton("Финал", /^Выше/u));
+    const actions = await openChapterActions("Финал");
+    await user.click(within(actions).getByRole("button", { name: "Выше" }));
 
     expect(
       await screen.findByText("Не удалось переставить главу."),
     ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
     expect(chapterLabels()).toEqual(["Глава 1: Начало", "Глава 2: Финал"]);
     expect(within(chapterRow("Начало")).getByText("Активная")).toBeInTheDocument();
     expect(server.chaptersOf(BOOK_A).map((chapter) => chapter.position)).toEqual([
@@ -2455,7 +2865,7 @@ describe("«Оглавление»: главы книги", () => {
     ]);
   });
 
-  it("выбор активной главы обновляет структуру и сохраняется на сервере", async () => {
+  it("выбор активной главы открытием строки обновляет структуру и сохраняется на сервере", async () => {
     const user = userEvent.setup();
     const server = new FakeTocServer([
       {
@@ -2469,31 +2879,48 @@ describe("«Оглавление»: главы книги", () => {
         activeChapterIndex: 0,
       },
     ]);
+    const firstId = server.chaptersOf(BOOK_A)[0]?.id ?? "";
     const secondId = server.chaptersOf(BOOK_A)[1]?.id ?? "";
-
-    renderApp(server);
+    const queryClient = createAppQueryClient();
+    queryClient.setQueryData(queryKeys.session, {
+      ...TEST_SESSION_INFO,
+      activeBook: { id: BOOK_A, title: "Повесть" },
+      activeChapter: { id: firstId, title: "Начало", position: 0 },
+    });
+    const { router } = renderTocWithCache(server, queryClient);
     await screen.findByText("Начало");
     expect(within(chapterRow("Начало")).getByText("Активная")).toBeInTheDocument();
 
-    await user.click(chapterButton("Финал", /^Сделать активной/u));
+    await user.click(chapterRowButton("Финал"));
 
     await waitFor(() => {
-      expect(within(chapterRow("Финал")).getByText("Активная")).toBeInTheDocument();
+      expect(router.state.location.pathname).toBe("/");
     });
-    expect(within(chapterRow("Начало")).queryByText("Активная")).toBeNull();
-    expect(
-      within(chapterRow("Начало")).getByRole("button", {
-        name: /^Сделать активной/u,
-      }),
-    ).toBeInTheDocument();
     expect(server.activeChapterByBook.get(BOOK_A)).toBe(secondId);
-    expect(server.callsTo("POST", `/api/chapters/${secondId}/activate`)).toHaveLength(1);
+    expect(
+      server.callsTo("POST", `/api/chapters/${secondId}/activate`),
+    ).toHaveLength(1);
+    await waitFor(() => {
+      expect(
+        queryClient.getQueryData<{ activeChapterId: string | null }>(
+          queryKeys.structure(BOOK_A),
+        )?.activeChapterId,
+      ).toBe(secondId);
+      expect(
+        queryClient.getQueryData<SessionInfo>(queryKeys.session)?.activeChapter
+          ?.id,
+      ).toBe(secondId);
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
 
     cleanup();
     renderApp(server);
     await screen.findByText("Финал");
     expect(within(chapterRow("Финал")).getByText("Активная")).toBeInTheDocument();
     expect(within(chapterRow("Начало")).queryByText("Активная")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /^Сделать активной/u }),
+    ).toBeNull();
   });
 
   it("открытие главы активной книги активирует только главу и ведёт на /", async () => {
@@ -2513,17 +2940,21 @@ describe("«Оглавление»: главы книги", () => {
     const { router } = renderTocWithCache(server, queryClient);
     await screen.findByText("Начало");
 
-    await user.click(chapterButton("Начало", /^Открыть/u));
+    await user.click(chapterRowButton("Начало"));
 
-    expect(await screen.findByRole("heading", { level: 1, name: "Глава" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Глава" }),
+    ).toBeInTheDocument();
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/");
     });
     expect(server.callsTo("POST", `/api/books/${BOOK_A}/activate`)).toHaveLength(0);
-    expect(server.callsTo("POST", `/api/chapters/${chapterId}/activate`)).toHaveLength(1);
+    expect(
+      server.callsTo("POST", `/api/chapters/${chapterId}/activate`),
+    ).toHaveLength(1);
   });
 
-  it("открытие главы неактивной книги сначала активирует книгу, затем главу и ведёт на /", async () => {
+  it("выбор неактивной книги пилюлей «Выбрать» и открытие её главы активируют книгу, затем главу и ведут на /", async () => {
     const user = userEvent.setup();
     const server = new FakeTocServer([
       { id: BOOK_A, title: "Первая книга", isActive: true },
@@ -2535,22 +2966,29 @@ describe("«Оглавление»: главы книги", () => {
       },
     ]);
     const chapterId = server.chaptersOf(BOOK_B)[0]?.id ?? "";
+    const { router } = renderTocWithCache(server, createAppQueryClient());
 
-    renderApp(server);
     expect(await findBookCard("Первая книга")).toBeInTheDocument();
     await waitFor(() => {
-      expect(within(bookCard("Вторая книга")).getByText("Глав: 1 · Всего: 7 слов")).toBeInTheDocument();
+      expect(
+        within(bookCard("Вторая книга")).getByText("1 глава · 7 слов"),
+      ).toBeInTheDocument();
     });
-    await user.click(bookButton("Вторая книга", /^Главы/u));
-    await screen.findByText("Глава второй");
+    expect(screen.queryByText("Глава второй")).toBeNull();
 
-    await user.click(chapterButton("Глава второй", /^Открыть/u));
+    await user.click(bookButton("Вторая книга", "Выбрать"));
+    expect(await screen.findByText("Глава второй")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(bookCard("Вторая книга")).toHaveClass("lamp-active");
+    });
+
+    await user.click(chapterRowButton("Глава второй"));
 
     expect(
       await screen.findByRole("heading", { level: 1, name: "Глава" }),
     ).toBeInTheDocument();
     await waitFor(() => {
-      expect(window.location.pathname).toBe("/");
+      expect(router.state.location.pathname).toBe("/");
     });
     const bookIndex = server.calls.findIndex(
       (call) =>
@@ -2592,16 +3030,18 @@ describe("«Оглавление»: главы книги", () => {
 
     renderApp(server);
     await screen.findByText("Начало");
-    await user.click(chapterButton("Начало", /^Открыть/u));
+    await user.click(chapterRowButton("Начало"));
 
     expect(
       await screen.findByText("Сервис временно недоступен."),
     ).toBeInTheDocument();
     expect(window.location.pathname).toBe("/toc");
-    expect(server.callsTo("POST", `/api/chapters/${chapterId}/activate`)).toHaveLength(1);
+    expect(
+      server.callsTo("POST", `/api/chapters/${chapterId}/activate`),
+    ).toHaveLength(1);
   });
 
-  it("ошибка активации книги при открытии главы не вызывает активацию главы", async () => {
+  it("ошибка активации книги при выборе пилюлей «Выбрать» не открывает главы и не активирует главу", async () => {
     const user = userEvent.setup();
     const server = new FakeTocServer([
       { id: BOOK_A, title: "Первая книга", isActive: true },
@@ -2625,20 +3065,23 @@ describe("«Оглавление»: главы книги", () => {
 
     renderApp(server);
     await waitFor(() => {
-      expect(within(bookCard("Вторая книга")).getByText("Глав: 1 · Всего: 7 слов")).toBeInTheDocument();
+      expect(
+        within(bookCard("Вторая книга")).getByText("1 глава · 7 слов"),
+      ).toBeInTheDocument();
     });
-    await user.click(bookButton("Вторая книга", /^Главы/u));
-    await screen.findByText("Глава второй");
-    await user.click(chapterButton("Глава второй", /^Открыть/u));
+    await user.click(bookButton("Вторая книга", "Выбрать"));
 
     expect(
       await screen.findByText("Сервис временно недоступен."),
     ).toBeInTheDocument();
     expect(window.location.pathname).toBe("/toc");
-    expect(server.callsTo("POST", `/api/chapters/${chapterId}/activate`)).toHaveLength(0);
+    expect(screen.queryByText("Глава второй")).toBeNull();
+    expect(
+      server.callsTo("POST", `/api/chapters/${chapterId}/activate`),
+    ).toHaveLength(0);
   });
 
-  it("показывает «Удалить?» в строке главы, закрывает по «Отмене» и держит одно подтверждение", async () => {
+  it("показывает «Удалить?» в шторке главы, закрывает по «Отмене» и держит одно подтверждение", async () => {
     const user = userEvent.setup();
     const server = new FakeTocServer([
       {
@@ -2655,26 +3098,40 @@ describe("«Оглавление»: главы книги", () => {
 
     renderApp(server);
     await screen.findByText("Начало");
-    const deleteFirst = chapterButton("Начало", "Удалить главу «Начало»");
-    expect(deleteFirst).toHaveClass("button--danger");
-
-    await user.click(deleteFirst);
-    const firstRow = chapterRow("Начало");
-    expect(within(firstRow).getByText("Удалить?")).toBeInTheDocument();
-    expect(within(firstRow).getByRole("button", { name: "Да" })).toBeInTheDocument();
+    const actions = await openChapterActions("Начало");
     expect(
-      within(firstRow).getByRole("button", { name: "Отмена" }),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(within(firstRow).queryByRole("textbox")).toBeNull();
-
-    await user.click(chapterButton("Финал", "Удалить главу «Финал»"));
-    expect(screen.getAllByText("Удалить?")).toHaveLength(1);
-    expect(within(chapterRow("Начало")).queryByText("Удалить?")).toBeNull();
-    expect(within(chapterRow("Финал")).getByText("Удалить?")).toBeInTheDocument();
-
+      within(actions).getByRole("button", { name: "Удалить" }),
+    ).toHaveClass("action-sheet__item--danger");
+    await user.click(within(actions).getByRole("button", { name: "Удалить" }));
+    const deleteDialog = await screen.findByRole("dialog", {
+      name: "Удалить главу",
+    });
+    const firstGroup = within(deleteDialog).getByRole("group", {
+      name: "Удаление главы «Начало»",
+    });
+    expect(within(firstGroup).getByText("Удалить?")).toBeInTheDocument();
+    expect(
+      within(firstGroup).getByRole("button", { name: "Да" }),
+    ).toHaveClass("button--danger");
+    expect(
+      within(firstGroup).getByRole("button", { name: "Отмена" }),
+    ).toHaveClass("button--secondary");
     await user.click(
-      within(chapterRow("Финал")).getByRole("button", { name: "Отмена" }),
+      within(firstGroup).getByRole("button", { name: "Отмена" }),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("Удалить?")).toBeNull();
+
+    const secondDialog = await openChapterDelete("Финал");
+    expect(
+      within(secondDialog).getByRole("group", {
+        name: "Удаление главы «Финал»",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText("Удалить?")).toHaveLength(1);
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    await user.click(
+      within(secondDialog).getByRole("button", { name: "Отмена" }),
     );
     expect(screen.queryByText("Удалить?")).toBeNull();
     expect(server.callsTo("DELETE", /\/api\/chapters\//u)).toHaveLength(0);
@@ -2709,9 +3166,9 @@ describe("«Оглавление»: главы книги", () => {
       `/api/books/${BOOK_A}/chapters`,
     ).length;
 
-    await user.click(chapterButton("Начало", "Удалить главу «Начало»"));
+    const deleteDialog = await openChapterDelete("Начало");
     await user.click(
-      within(chapterRow("Начало")).getByRole("button", { name: "Да" }),
+      within(deleteDialog).getByRole("button", { name: "Да" }),
     );
 
     await waitFor(() => {
@@ -2719,12 +3176,13 @@ describe("«Оглавление»: главы книги", () => {
     });
     expect(chapterLabels()).toEqual(["Глава 1: Финал"]);
     expect(
-      within(chapterRow("Финал")).getByText("Позиция 1 · 30 слов"),
+      within(chapterRow("Финал")).getByText("30 слов"),
     ).toBeInTheDocument();
     expect(within(chapterRow("Финал")).getByText("Активная")).toBeInTheDocument();
     expect(
-      within(bookCard("Повесть")).getByText("Глав: 1 · Всего: 30 слов"),
+      within(bookCard("Повесть")).getByText("1 глава · 30 слов"),
     ).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByText("Удалить?")).toBeNull();
 
     const [call] = server.callsTo("DELETE", /\/api\/chapters\//u);
@@ -2735,9 +3193,7 @@ describe("«Оглавление»: главы книги", () => {
     expect(
       server.callsTo("GET", `/api/books/${BOOK_A}/chapters`).length,
     ).toBeGreaterThan(initialStructureCalls);
-    expect(
-      queryClient.getQueryData(queryKeys.chapter(firstId)),
-    ).toBeUndefined();
+    expect(queryClient.getQueryData(queryKeys.chapter(firstId))).toBeUndefined();
     expect(
       queryClient.getQueryState(dictationTextsQueryKey)?.isInvalidated,
     ).toBe(true);
@@ -2763,9 +3219,9 @@ describe("«Оглавление»: главы книги", () => {
 
     renderApp(server);
     await screen.findByText("Начало");
-    await user.click(chapterButton("Начало", "Удалить главу «Начало»"));
+    const deleteDialog = await openChapterDelete("Начало");
     await user.click(
-      within(chapterRow("Начало")).getByRole("button", { name: "Да" }),
+      within(deleteDialog).getByRole("button", { name: "Да" }),
     );
 
     await waitFor(() => {
@@ -2773,24 +3229,27 @@ describe("«Оглавление»: главы книги", () => {
     });
     expect(chapterLabels()).toEqual(["Глава 1: Финал"]);
     expect(
-      within(chapterRow("Финал")).getByText("Позиция 1 · 20 слов"),
+      within(chapterRow("Финал")).getByText("20 слов"),
     ).toBeInTheDocument();
     expect(within(chapterRow("Финал")).queryByText("Активная")).toBeNull();
     expect(
-      within(chapterRow("Финал")).getByRole("button", {
-        name: /^Сделать активной/u,
-      }),
-    ).toBeInTheDocument();
+      screen.queryByRole("button", { name: /^Сделать активной/u }),
+    ).toBeNull();
     expect(
-      within(bookCard("Повесть")).getByText("Глав: 1 · Всего: 20 слов"),
+      within(bookCard("Повесть")).getByText("1 глава · 20 слов"),
     ).toBeInTheDocument();
 
-    await user.click(chapterButton("Финал", "Удалить главу «Финал»"));
+    const secondDialog = await openChapterDelete("Финал");
     await user.click(
-      within(chapterRow("Финал")).getByRole("button", { name: "Да" }),
+      within(secondDialog).getByRole("button", { name: "Да" }),
     );
-    expect(await screen.findByText("Добавьте первую главу")).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        "В этой книге пока нет глав — добавьте первую, чтобы начать диктовку.",
+      ),
+    ).toBeInTheDocument();
     expect(chapterRows()).toHaveLength(0);
+    expect(within(bookCard("Повесть")).getByText("Пока без глав")).toBeInTheDocument();
   });
 
   it("блокирует кнопки на время запроса и не отправляет повторное удаление главы", async () => {
@@ -2819,33 +3278,26 @@ describe("«Оглавление»: главы книги", () => {
 
     renderApp(server);
     await screen.findByText("Начало");
-    const row = chapterRow("Начало");
-    fireEvent.click(
-      within(row).getByRole("button", {
-        name: "Удалить главу «Начало»",
-      }),
-    );
-    const yes = within(row).getByRole("button", { name: "Да" });
+    const deleteDialog = await openChapterDelete("Начало");
+    const yes = within(deleteDialog).getByRole("button", { name: "Да" });
     fireEvent.click(yes);
     fireEvent.click(yes);
 
     await waitFor(() => {
-      expect(within(row).getByRole("button", { name: "Да" })).toBeDisabled();
+      expect(
+        within(deleteDialog).getByRole("button", { name: "Да" }),
+      ).toBeDisabled();
     });
-    expect(within(row).getByRole("button", { name: "Да" })).toHaveAttribute(
-      "aria-busy",
-      "true",
-    );
     expect(
-      within(row).getByRole("button", { name: "Отмена" }),
+      within(deleteDialog).getByRole("button", { name: "Да" }),
+    ).toHaveAttribute("aria-busy", "true");
+    expect(
+      within(deleteDialog).getByRole("button", { name: "Отмена" }),
     ).toBeDisabled();
+    expect(chapterRowButton("Финал")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Новая книга" })).toBeDisabled();
     expect(
-      within(row).getByRole("button", { name: "Удалить главу «Начало»" }),
-    ).toBeDisabled();
-    expect(
-      within(chapterRow("Финал")).getByRole("button", {
-        name: "Удалить главу «Финал»",
-      }),
+      bookButton("Повесть", "Добавить главу"),
     ).toBeDisabled();
     expect(server.callsTo("DELETE", /\/api\/chapters\//u)).toHaveLength(1);
 
@@ -2887,9 +3339,9 @@ describe("«Оглавление»: главы книги", () => {
     server.chaptersByBook.set(BOOK_A, remaining);
     server.activeChapterByBook.set(BOOK_A, null);
 
-    await user.click(chapterButton("Начало", "Удалить главу «Начало»"));
+    const deleteDialog = await openChapterDelete("Начало");
     await user.click(
-      within(chapterRow("Начало")).getByRole("button", { name: "Да" }),
+      within(deleteDialog).getByRole("button", { name: "Да" }),
     );
 
     expect(await screen.findByText(NOT_FOUND_MESSAGE)).toBeInTheDocument();
@@ -2897,6 +3349,7 @@ describe("«Оглавление»: главы книги", () => {
       expect(screen.queryByText("Начало")).toBeNull();
     });
     expect(chapterLabels()).toEqual(["Глава 1: Финал"]);
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByText("Удалить?")).toBeNull();
     expect(screen.queryByRole("button", { name: "Повторить" })).toBeNull();
     expect(server.callsTo("DELETE", /\/api\/chapters\//u)).toHaveLength(1);
@@ -2936,31 +3389,35 @@ describe("«Оглавление»: главы книги", () => {
 
     renderApp(server);
     await screen.findByText("Начало");
-    await user.click(chapterButton("Начало", "Удалить главу «Начало»"));
+    const deleteDialog = await openChapterDelete("Начало");
     await user.click(
-      within(chapterRow("Начало")).getByRole("button", { name: "Да" }),
+      within(deleteDialog).getByRole("button", { name: "Да" }),
     );
     expect(
-      await screen.findByText("Сервис временно недоступен."),
-    ).toBeInTheDocument();
+      await within(deleteDialog).findByRole("alert"),
+    ).toHaveTextContent("Сервис временно недоступен.");
     expect(screen.getByText("Начало")).toBeInTheDocument();
-    expect(screen.getByText("Удалить?")).toBeInTheDocument();
+    expect(within(deleteDialog).getByText("Удалить?")).toBeInTheDocument();
 
     mode = "network";
     await user.click(
-      within(chapterRow("Начало")).getByRole("button", { name: "Да" }),
+      within(deleteDialog).getByRole("button", { name: "Да" }),
     );
     expect(
-      await screen.findByText("Нет соединения с сервером. Проверьте сеть."),
-    ).toBeInTheDocument();
+      await within(deleteDialog).findByRole("alert"),
+    ).toHaveTextContent("Нет соединения с сервером. Проверьте сеть.");
     expect(screen.getByText("Начало")).toBeInTheDocument();
-    expect(screen.getByText("Удалить?")).toBeInTheDocument();
+    expect(within(deleteDialog).getByText("Удалить?")).toBeInTheDocument();
 
     mode = "ok";
     await user.click(
-      within(chapterRow("Начало")).getByRole("button", { name: "Да" }),
+      within(deleteDialog).getByRole("button", { name: "Да" }),
     );
-    expect(await screen.findByText("Добавьте первую главу")).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        "В этой книге пока нет глав — добавьте первую, чтобы начать диктовку.",
+      ),
+    ).toBeInTheDocument();
     expect(server.callsTo("DELETE", /\/api\/chapters\//u)).toHaveLength(3);
   });
 
@@ -2987,42 +3444,49 @@ describe("«Оглавление»: главы книги", () => {
     expect(await screen.findByText(longChapterTitle)).toBeInTheDocument();
 
     const activeBook = bookCard(longBookTitle);
-    expect(activeBook).toHaveClass("book", "book--active");
+    expect(activeBook).toHaveClass("book", "lamp-active");
     expect(activeBook).toHaveAttribute("aria-current", "true");
-    expect(activeBook.querySelector(".book__badge")).toHaveTextContent("Активная");
+    const badge = bookBadge(longBookTitle);
+    expect(badge).toHaveTextContent("Активная");
+    expect(badge).toHaveClass("theme-active-badge", "self-start");
     expect(within(activeBook).getByText(longBookTitle)).toHaveClass(
       "book__title",
+      "theme-paper-ink",
     );
     expect(activeBook.querySelector(".book__head")).not.toBeNull();
-    expect(activeBook.querySelector(".book__actions")).not.toBeNull();
-    const bookDelete = within(activeBook).getByRole("button", {
-      name: `Удалить книгу «${longBookTitle}»`,
-    });
-    expect(bookDelete).toHaveClass("button", "button--danger", "book__delete");
+    expect(activeBook.querySelector(".book__row")).not.toBeNull();
+    expect(activeBook.querySelector(".book__actions")).toBeNull();
+    expect(
+      within(activeBook).getByText("2 главы · 20 слов"),
+    ).toHaveClass("book__meta", "theme-paper-ink-2");
 
-    await user.click(bookDelete);
-    const bookConfirm = within(activeBook).getByRole("group", {
+    const deleteBookDialog = await openBookDelete(longBookTitle);
+    const bookGroup = within(deleteBookDialog).getByRole("group", {
       name: `Удаление книги «${longBookTitle}»`,
     });
-    expect(bookConfirm).toHaveClass("book__confirm");
-    expect(within(bookConfirm).getByText("Удалить?")).toHaveClass(
-      "book__confirm-text",
-    );
+    expect(within(bookGroup).getByText("Удалить?")).toBeInTheDocument();
     expect(
-      within(bookConfirm).getByRole("button", { name: "Да" }),
+      within(bookGroup).getByRole("button", { name: "Да" }),
     ).toHaveClass("button", "button--danger");
     expect(
-      within(bookConfirm).getByRole("button", { name: "Отмена" }),
+      within(bookGroup).getByRole("button", { name: "Отмена" }),
     ).toHaveClass("button", "button--secondary");
     await user.click(
-      within(bookConfirm).getByRole("button", { name: "Отмена" }),
+      within(bookGroup).getByRole("button", { name: "Отмена" }),
     );
+    expect(screen.queryByRole("dialog")).toBeNull();
 
     const activeChapter = chapterRow(longChapterTitle);
-    expect(activeChapter).toHaveClass("chapter", "chapter--active");
-    expect(activeChapter).toHaveAttribute("aria-current", "true");
+    expect(activeChapter).toHaveClass("chapter");
+    const activeButton = within(activeChapter).getByRole("button");
+    expect(activeButton).toHaveClass(
+      "chapter__button",
+      "theme-paper-btn",
+      "chapter__button--active",
+    );
+    expect(activeButton).toHaveAttribute("aria-current", "true");
     expect(within(activeChapter).getByText("Активная")).toHaveClass(
-      "chapter__badge",
+      "theme-active-badge",
     );
     expect(within(activeChapter).getByText(longChapterTitle)).toHaveClass(
       "chapter__title",
@@ -3030,30 +3494,29 @@ describe("«Оглавление»: главы книги", () => {
     const position = activeChapter.querySelector(".chapter__position");
     expect(position).not.toBeNull();
     expect(position).toHaveAttribute("aria-hidden", "true");
-    expect(activeChapter.querySelector(".chapter__actions")).not.toBeNull();
-    expect(
-      within(activeChapter).getByRole("button", { name: /^Открыть/u }),
-    ).toHaveClass("button", "button--secondary");
-
-    const chapterDelete = within(activeChapter).getByRole("button", {
-      name: `Удалить главу «${longChapterTitle}»`,
-    });
-    expect(chapterDelete).toHaveClass(
-      "button",
-      "button--danger",
-      "chapter__delete",
+    expect(within(activeChapter).getByText("12 слов")).toHaveClass(
+      "chapter__meta",
     );
-    await user.click(chapterDelete);
-    const chapterConfirm = within(activeChapter).getByRole("group", {
+    expect(
+      activeChapter.querySelector('[data-icon="drag_indicator"]'),
+    ).not.toBeNull();
+    expect(
+      activeChapter.querySelector('[data-icon="chevron_right"]'),
+    ).not.toBeNull();
+    expect(activeChapter.querySelector(".chapter__actions")).toBeNull();
+    expect(screen.queryByText(/Позиция \\d+ ·/u)).toBeNull();
+
+    const deleteChapterDialog = await openChapterDelete(longChapterTitle);
+    const chapterGroup = within(deleteChapterDialog).getByRole("group", {
       name: `Удаление главы «${longChapterTitle}»`,
     });
-    expect(chapterConfirm).toHaveClass("chapter__confirm");
-    expect(within(chapterConfirm).getByText("Удалить?")).toHaveClass(
-      "chapter__confirm-text",
-    );
+    expect(within(chapterGroup).getByText("Удалить?")).toBeInTheDocument();
     expect(
-      within(chapterConfirm).getByRole("button", { name: "Да" }),
+      within(chapterGroup).getByRole("button", { name: "Да" }),
     ).toHaveClass("button", "button--danger");
+    await user.click(
+      within(chapterGroup).getByRole("button", { name: "Отмена" }),
+    );
   });
 });
 
