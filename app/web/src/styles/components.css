@@ -1631,16 +1631,51 @@ textarea.field__control {
   }
 }
 
-/* Экран «Диктовка»: таймер, прогресс, отложенный текст и результат. */
-.dictation__chapter {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height);
+/* Экран «Диктовка» (010/T-010): заголовок с активной главой справа, пилюли
+   SegmentedTabs, освещённые карточки голоса и текста; состояния записи,
+   прогресса, отложенного текста и результата — на токенах. */
+.dictation {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xl);
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.dictation__tabs,
+.dictation__heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dictation__title {
+  min-width: 0;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-headline-lg);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--letter-spacing-headline-lg);
+  line-height: var(--line-height-headline-lg);
+  overflow-wrap: anywhere;
+}
+
+.dictation__chapter {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  color: var(--ink-desk-2);
+  font-family: var(--font-body);
+  font-size: var(--font-size-label-md);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--letter-spacing-label-md);
+  line-height: var(--line-height-label-md);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
 .edit__tabs {
   display: flex;
   gap: var(--space-1);
@@ -1652,7 +1687,6 @@ textarea.field__control {
   box-shadow: var(--shadow-sm);
 }
 
-.dictation__tab,
 .edit__tab {
   flex: 1 1 0;
   min-width: 0;
@@ -1677,13 +1711,11 @@ textarea.field__control {
     transform var(--motion-state) var(--ease-state);
 }
 
-.dictation__tab:hover:not(:disabled):not([aria-selected="true"]),
 .edit__tab:hover:not(:disabled):not([aria-selected="true"]):not(.edit__tab--active) {
   background: var(--surface);
   color: var(--text);
 }
 
-.dictation__tab[aria-selected="true"],
 .edit__tab[aria-selected="true"],
 .edit__tab--active {
   border-color: var(--accent);
@@ -1694,19 +1726,16 @@ textarea.field__control {
     var(--shadow-sm);
 }
 
-.dictation__tab:focus-visible,
 .edit__tab:focus-visible {
   outline: var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
   box-shadow: var(--focus-ring-shadow);
 }
 
-.dictation__tab:active:not(:disabled),
 .edit__tab:active:not(:disabled) {
   transform: scale(var(--motion-press-scale));
 }
 
-.dictation__tab:disabled,
 .edit__tab:disabled {
   cursor: not-allowed;
   opacity: 0.6;
@@ -1715,14 +1744,19 @@ textarea.field__control {
 .dictation__panel {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-4);
   min-width: 0;
-  padding: var(--space-4);
-  border: 1px solid var(--border);
+  padding: var(--space-xl);
+  border: 1px solid var(--paper-border);
   border-radius: var(--radius-lg);
-  background: var(--surface);
-  box-shadow: var(--shadow-md);
   overflow-wrap: anywhere;
+}
+
+.dictation__panel--voice {
+  align-items: center;
+  gap: var(--space-xl);
+  padding: var(--space-5);
+  text-align: center;
 }
 
 /* `display: flex` выше перебивает пользовательское `[hidden]`, поэтому
@@ -1736,7 +1770,7 @@ textarea.field__control {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-xl);
   min-width: 0;
 }
 
@@ -1748,26 +1782,24 @@ textarea.field__control {
 .dictation__status {
   margin: 0;
   color: var(--muted);
-  font-size: var(--font-size-sm);
+  font-family: var(--font-body);
+  font-size: var(--font-size-label-md);
   font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height);
+  letter-spacing: var(--letter-spacing-label-md);
+  line-height: var(--line-height-label-md);
   text-align: center;
   overflow-wrap: anywhere;
 }
 
 .dictation__timer {
   margin: 0;
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface-muted);
-  color: var(--text);
+  color: var(--paper-ink);
   font-family: var(--font-display);
-  font-size: var(--font-size-xl);
+  font-size: var(--font-size-display-lg);
   font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-bold);
-  line-height: var(--line-height-tight);
-  letter-spacing: var(--letter-spacing-label-md);
+  letter-spacing: var(--letter-spacing-display-lg);
+  line-height: var(--line-height-display-lg);
   text-align: center;
 }
 
@@ -1798,15 +1830,18 @@ textarea.field__control {
 .dictation__form {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-4);
   min-width: 0;
 }
 
 .dictation__hint {
   margin: 0;
   color: var(--muted);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height);
+  font-family: var(--font-body);
+  font-size: var(--font-size-label-md);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--letter-spacing-label-md);
+  line-height: var(--line-height-label-md);
   overflow-wrap: anywhere;
 }
 
@@ -1863,9 +1898,11 @@ textarea.field__control {
 .dictation__result-title {
   margin: 0;
   color: var(--text);
-  font-size: var(--font-size-lg);
+  font-family: var(--font-display);
+  font-size: var(--font-size-headline-md);
   font-weight: var(--font-weight-bold);
-  line-height: var(--line-height-tight);
+  letter-spacing: var(--letter-spacing-headline-md);
+  line-height: var(--line-height-headline-md);
   overflow-wrap: anywhere;
 }
 
@@ -1904,9 +1941,11 @@ textarea.field__control {
 .dictation__pending-title {
   margin: 0;
   color: var(--text);
-  font-size: var(--font-size-md);
+  font-family: var(--font-display);
+  font-size: var(--font-size-headline-md);
   font-weight: var(--font-weight-bold);
-  line-height: var(--line-height-tight);
+  letter-spacing: var(--letter-spacing-headline-md);
+  line-height: var(--line-height-headline-md);
   overflow-wrap: anywhere;
 }
 
@@ -3779,7 +3818,6 @@ input[type="search"].lamp-shadow-card::placeholder {
 @media (prefers-reduced-motion: reduce) {
   .button:active:not(:disabled),
   .header__back:active,
-  .dictation__tab:active:not(:disabled),
   .edit__tab:active:not(:disabled),
   .drafts__summary:active,
   .export__option:active:not(:has(input:disabled)),

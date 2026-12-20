@@ -160,15 +160,15 @@ describe("e2e TMA: диктовка голосом и текстом", () => {
 
     openTma({ fixture: f, initialEntries: [PATHS.dictation] });
     await screen.findByRole("heading", { name: "Диктовка" });
-    await screen.findByText(/Глава: Глава вторая/u);
+    await screen.findByText("Глава вторая", { selector: ".dictation__chapter" });
 
     // Текстовая диктовка руками автора через экран TMA.
     const uiRaw = "Текст из TMA";
     const uiText = "Текст из TMA.";
     f.script.formats.set(uiRaw, uiText);
-    await user.click(screen.getByRole("tab", { name: "Текст" }));
+    await user.click(await screen.findByRole("tab", { name: "Текст" }));
     await user.type(screen.getByLabelText("Текст диктовки"), uiRaw);
-    await user.click(screen.getByRole("button", { name: "Отправить текст" }));
+    await user.click(screen.getByRole("button", { name: "Сохранить в черновики" }));
     await waitFor(() => {
       expect(screen.getByText(uiText)).toBeInTheDocument();
     });
@@ -238,7 +238,7 @@ describe("e2e TMA: диктовка голосом и текстом", () => {
 
     openTma({ fixture: f, initialEntries: [PATHS.dictation] });
     await screen.findByRole("heading", { level: 1, name: "Диктовка" });
-    await screen.findByText(/Глава: Глава квоты/u);
+    await screen.findByText("Глава квоты", { selector: ".dictation__chapter" });
     await user.click(await screen.findByRole("button", { name: "Начать запись" }));
     await user.click(
       await screen.findByRole("button", { name: "Остановить и сохранить" }),

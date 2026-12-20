@@ -144,10 +144,10 @@ describe("e2e TMA: бот и мини-приложение", () => {
       fixture: f,
       initialEntries: [PATHS.dictation],
     });
-    await screen.findByText(`Глава: ${CHAPTER_TITLE} · 0 слов`);
+    await screen.findByText(CHAPTER_TITLE, { selector: ".dictation__chapter" });
     await user.click(await screen.findByRole("tab", { name: "Текст" }));
     await user.type(screen.getByLabelText("Текст диктовки"), TMA_RAW);
-    await user.click(screen.getByRole("button", { name: "Отправить текст" }));
+    await user.click(screen.getByRole("button", { name: "Сохранить в черновики" }));
     expect(
       await screen.findByText(`Текст в главе «${CHAPTER_TITLE}»`),
     ).toBeInTheDocument();

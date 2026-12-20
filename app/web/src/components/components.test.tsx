@@ -192,6 +192,22 @@ describe("базовые компоненты", () => {
     expect(input.closest(".field")).not.toHaveClass("field--invalid");
   });
 
+  it("Field с hideLabel оставляет доступную подпись скрытой визуально", () => {
+    render(
+      <Field
+        label="Текст диктовки"
+        hideLabel
+        value=""
+        onChange={() => undefined}
+        multiline
+      />,
+    );
+    const textarea = screen.getByLabelText("Текст диктовки");
+    expect(screen.getByText("Текст диктовки")).toHaveClass("visually-hidden");
+    expect(textarea.tagName).toBe("TEXTAREA");
+    expect(textarea).toHaveClass("field__control", "theme-paper-input");
+  });
+
   it("Card выводит заголовок и содержимое", () => {
     render(
       <Card title="Активная книга">
@@ -416,17 +432,21 @@ describe("стили базовых компонентов", () => {
     );
 
     expect(COMPONENTS_CSS).toMatch(
-      /\.dictation__tabs,\s*\.edit__tabs\s*\{[^}]*border-radius:\s*var\(--radius\)/su,
+      /\.edit__tabs\s*\{[^}]*border-radius:\s*var\(--radius\)/su,
     );
     expect(COMPONENTS_CSS).toMatch(
-      /\.dictation__tab,\s*\.edit__tab\s*\{[^}]*min-height:\s*var\(--tap-min\)/su,
+      /\.edit__tab\s*\{[^}]*min-height:\s*var\(--tap-min\)/su,
     );
     expect(COMPONENTS_CSS).toMatch(
-      /\.dictation__tab\[aria-selected="true"\][^{]*\{[^}]*background:\s*var\(--surface-elevated\)/su,
+      /\.edit__tab\[aria-selected="true"\][^{]*\{[^}]*background:\s*var\(--surface-elevated\)/su,
     );
     expect(COMPONENTS_CSS).toMatch(
-      /\.dictation__tab:focus-visible[^{]*\{[^}]*outline:\s*var\(--focus-ring\)/su,
+      /\.edit__tab:focus-visible[^{]*\{[^}]*outline:\s*var\(--focus-ring\)/su,
     );
+    // «Диктовка» использует общие вкладки-пилюли (`SegmentedTabs`) и
+    // освещённые карточки макета, поэтому старых `.dictation__tabs`/`.tab` нет.
+    expect(COMPONENTS_CSS).not.toContain(".dictation__tabs");
+    expect(COMPONENTS_CSS).not.toMatch(/\.dictation__tab(?![a-zA-Z0-9_-])/u);
   });
 
   it("сохраняет mobile-first, safe-area и reduced-motion", () => {

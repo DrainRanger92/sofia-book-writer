@@ -5,6 +5,8 @@ export interface FieldProps {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
+  /** Доступная подпись поля; при `hideLabel` скрывается визуально. */
+  hideLabel?: boolean | undefined;
   hint?: string;
   error?: string | undefined;
   multiline?: boolean;
@@ -29,6 +31,7 @@ export function Field({
   value,
   onChange,
   placeholder,
+  hideLabel = false,
   hint,
   error,
   multiline = false,
@@ -64,7 +67,10 @@ export function Field({
 
   return (
     <div className={error ? "field field--invalid" : "field"}>
-      <label className="field__label" htmlFor={id}>
+      <label
+        className={hideLabel ? "visually-hidden" : "field__label"}
+        htmlFor={id}
+      >
         {label}
       </label>
       {multiline ? (

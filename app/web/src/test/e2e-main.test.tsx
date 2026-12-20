@@ -216,7 +216,7 @@ describe("e2e TMA: основной путь автора через шесть 
     expect(
       await screen.findByRole("heading", { level: 1, name: "Диктовка" }),
     ).toBeInTheDocument();
-    expect(await screen.findByText(/Глава: Начало/u)).toBeInTheDocument();
+    expect(await screen.findByText("Начало", { selector: ".dictation__chapter" })).toBeInTheDocument();
     expect(screen.getByText("До 10 минут · сначала попадёт в черновик")).toBeInTheDocument();
 
     await user.click(await screen.findByRole("button", { name: "Начать запись" }));
@@ -257,11 +257,11 @@ describe("e2e TMA: основной путь автора через шесть 
     expect(
       await screen.findByRole("heading", { level: 1, name: "Диктовка" }),
     ).toBeInTheDocument();
-    expect(await screen.findByText(/Глава: Начало/u)).toBeInTheDocument();
+    expect(await screen.findByText("Начало", { selector: ".dictation__chapter" })).toBeInTheDocument();
     f.script.formats.set(TEXT_RAW, TEXT_FORMATTED);
     await user.click(await screen.findByRole("tab", { name: "Текст" }));
     await user.type(screen.getByLabelText("Текст диктовки"), TEXT_RAW);
-    await user.click(screen.getByRole("button", { name: "Отправить текст" }));
+    await user.click(screen.getByRole("button", { name: "Сохранить в черновики" }));
     await waitFor(() => {
       expect(screen.getAllByText(TEXT_FORMATTED).length).toBeGreaterThan(0);
     });

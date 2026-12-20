@@ -242,7 +242,7 @@ describe("e2e TMA: черновики — удалённая глава, busy и
       await screen.findByRole("heading", { level: 1, name: "Диктовка" }),
     ).toBeInTheDocument();
     expect(
-      await screen.findByText(new RegExp(`Глава: ${BUSY_TITLE}`, "u")),
+      await screen.findByText(BUSY_TITLE, { selector: ".dictation__chapter" }),
     ).toBeInTheDocument();
 
     f.script.transcripts.push(BUSY_RAW);

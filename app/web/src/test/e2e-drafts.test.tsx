@@ -109,7 +109,7 @@ describe("e2e TMA: черновики голосовой диктовки", () =
         await screen.findByRole("heading", { level: 1, name: "Диктовка" }),
       ).toBeInTheDocument();
       expect(
-        await screen.findByText(new RegExp(`Глава: ${CHAPTER_TITLE}`, "u")),
+        await screen.findByText(CHAPTER_TITLE, { selector: ".dictation__chapter" }),
       ).toBeInTheDocument();
 
       // Стоп записи сразу сохраняет черновик и ставит форматирование: глава и

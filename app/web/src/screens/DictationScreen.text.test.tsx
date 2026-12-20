@@ -105,12 +105,12 @@ describe("текстовая диктовка", () => {
     await typeText("Новый абзац.");
 
     server.textGate = deferred<void>();
-    await user.click(screen.getByRole("button", { name: "Отправить текст" }));
+    await user.click(screen.getByRole("button", { name: "Сохранить в черновики" }));
 
     await waitFor(() => {
       expect(server.callsTo("/api/dictation/text")).toHaveLength(1);
     });
-    expect(screen.getByRole("button", { name: "Отправить текст" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Сохранить в черновики" })).toBeDisabled();
     expect(
       screen.getByRole("textbox", { name: "Текст диктовки" }),
     ).toBeDisabled();
@@ -127,7 +127,9 @@ describe("текстовая диктовка", () => {
 
     expect(await screen.findByText("Новый абзац.")).toBeInTheDocument();
     expect(screen.getByText("Объём главы: 4 слова")).toBeInTheDocument();
-    expect(screen.getByText("Глава: Начало · 4 слова")).toBeInTheDocument();
+    expect(
+      screen.getByText("Начало", { selector: ".dictation__chapter" }),
+    ).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Текст диктовки" })).toHaveValue("");
     expect(screen.getByRole("tab", { name: "Голос" })).toBeEnabled();
     expect(screen.getByRole("tab", { name: "Текст" })).toBeEnabled();
@@ -149,17 +151,45 @@ describe("текстовая диктовка", () => {
     expect(panel("Текст")).toBeVisible();
     expect(panel("Текст")).not.toHaveAttribute("hidden");
     const textTab = screen.getByRole("tab", { name: "Текст" });
-    expect(textTab).toHaveClass("tabs__tab");
+    expect(textTab).toHaveClass("tabs__tab", "theme-active-badge");
     expect(textTab.closest(".tabs--segmented")).not.toBeNull();
+    expect(textTab.closest(".tabs__list")).toHaveClass("lamp-shadow-card");
     expect(textTab).toHaveAttribute("aria-selected", "true");
-    expect(panel("Голос")).toHaveClass("tabs__panel", "dictation__panel");
-    expect(panel("Текст")).toHaveClass("tabs__panel", "dictation__panel");
+    expect(screen.getByRole("tab", { name: "Голос" })).not.toHaveClass(
+      "theme-active-badge",
+    );
+    expect(panel("Голос")).toHaveClass(
+      "tabs__panel",
+      "dictation__panel",
+      "dictation__panel--voice",
+      "lamp-active",
+    );
+    expect(panel("Текст")).toHaveClass(
+      "tabs__panel",
+      "dictation__panel",
+      "dictation__panel--text",
+      "lamp-active",
+    );
     expect(
       screen.queryByRole("button", { name: "Начать запись" }),
     ).toBeNull();
+    const textbox = screen.getByRole("textbox", { name: "Текст диктовки" });
+    expect(textbox).toHaveClass("field__control", "theme-paper-input");
+    expect(textbox).toHaveAttribute(
+      "placeholder",
+      "Наговорите или введите текст — он попадёт в черновики",
+    );
     expect(
-      screen.getByRole("textbox", { name: "Текст диктовки" }),
-    ).toHaveClass("field__control");
+      screen.getByText("Текст диктовки", { selector: "label" }),
+    ).toHaveClass("visually-hidden");
+    expect(
+      screen.getByRole("button", { name: "Сохранить в черновики" }),
+    ).toHaveClass("button", "button--primary", "dictation__submit", "record-lit");
+    expect(
+      screen.queryByText(
+        "Текст нормализуется моделью и дописывается в конец главы.",
+      ),
+    ).toBeNull();
 
     await typeText("Черновик для переключения.");
 
@@ -190,7 +220,7 @@ describe("текстовая диктовка", () => {
     const user = userEvent.setup();
     await openText();
 
-    await user.click(screen.getByRole("button", { name: "Отправить текст" }));
+    await user.click(screen.getByRole("button", { name: "Сохранить в черновики" }));
     expect(screen.getByText("Введите текст.")).toBeInTheDocument();
     expect(server.callsTo("/api/dictation/text")).toHaveLength(0);
 
@@ -214,7 +244,7 @@ describe("текстовая диктовка", () => {
       "Не удалось получить ответ модели.",
     );
 
-    await user.click(screen.getByRole("button", { name: "Отправить текст" }));
+    await user.click(screen.getByRole("button", { name: "Сохранить в черновики" }));
 
     expect(
       await screen.findByText("Не удалось получить ответ модели."),
@@ -245,19 +275,21 @@ describe("текстовая диктовка", () => {
     await openText();
     await typeText("Сырой текст.");
 
-    await user.click(screen.getByRole("button", { name: "Отправить текст" }));
+    await user.click(screen.getByRole("button", { name: "Сохранить в черновики" }));
 
     expect(await screen.findByText(DICTATION_QUOTA_NOTICE)).toBeInTheDocument();
     expect(screen.getByText("Сырой текст.")).toBeInTheDocument();
     expect(screen.getByText("Объём главы: 4 слова")).toBeInTheDocument();
-    expect(screen.getByText("Глава: Начало · 4 слова")).toBeInTheDocument();
+    expect(
+      screen.getByText("Начало", { selector: ".dictation__chapter" }),
+    ).toBeInTheDocument();
     expect(screen.queryByText("Не удалось отправить диктовку")).toBeNull();
     expect(screen.getByRole("textbox", { name: "Текст диктовки" })).toHaveValue(
       "",
     );
 
     await typeText("Ещё текст.");
-    await user.click(screen.getByRole("button", { name: "Отправить текст" }));
+    await user.click(screen.getByRole("button", { name: "Сохранить в черновики" }));
     await waitFor(() => {
       expect(server.callsTo("/api/dictation/text")).toHaveLength(2);
     });
@@ -274,11 +306,11 @@ describe("текстовая диктовка", () => {
     const user = userEvent.setup();
     await openText();
     await typeText("Первый абзац.");
-    await user.click(screen.getByRole("button", { name: "Отправить текст" }));
+    await user.click(screen.getByRole("button", { name: "Сохранить в черновики" }));
     await screen.findByText("Первый абзац.");
 
     await typeText("Второй абзац.");
-    await user.click(screen.getByRole("button", { name: "Отправить текст" }));
+    await user.click(screen.getByRole("button", { name: "Сохранить в черновики" }));
 
     await waitFor(() => {
       expect(server.callsTo("/api/dictation/text")).toHaveLength(2);
@@ -295,7 +327,7 @@ describe("текстовая диктовка", () => {
     const user = userEvent.setup();
     await openText();
 
-    await user.click(screen.getByRole("button", { name: "Отправить текст" }));
+    await user.click(screen.getByRole("button", { name: "Сохранить в черновики" }));
 
     expect(screen.getByText("Введите текст.")).toBeInTheDocument();
     expect(server.callsTo("/api/dictation/text")).toHaveLength(0);
@@ -312,7 +344,7 @@ describe("текстовая диктовка", () => {
       "Запрос уже выполняется. Попробуйте ещё раз.",
     );
 
-    await user.click(screen.getByRole("button", { name: "Отправить текст" }));
+    await user.click(screen.getByRole("button", { name: "Сохранить в черновики" }));
 
     expect(
       await screen.findByText("Дождитесь окончания обработки."),
@@ -336,7 +368,7 @@ describe("текстовая диктовка", () => {
       notice: null,
     });
 
-    await user.click(screen.getByRole("button", { name: "Отправить текст" }));
+    await user.click(screen.getByRole("button", { name: "Сохранить в черновики" }));
 
     expect(
       await screen.findByText(/Текст сохранён и будет добавлен/u),

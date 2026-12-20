@@ -1,16 +1,25 @@
 /**
  * Экран «Диктовка» (specs/003-tma/plan.md §5.1, US-3, T-014;
  * specs/007-dictation-drafts/plan.md §7.2, 007/T-005;
- * specs/009-tma-prototype-redesign/plan.md §7.5, 009/T-014).
+ * specs/009-tma-prototype-redesign/plan.md §7.5, 009/T-014;
+ * specs/010-tma-prototype-parity/plan.md §5.5, 010/T-010).
  *
  * Открывается по `/dictation` и берёт активную главу и книгу из сессии
- * (`GET /api/session`): название главы показывается в шапке экрана или
- * «Глава не выбрана». Голос доступен и без активной главы — сервер сохраняет
+ * (`GET /api/session`): в покое сверху заголовок «Диктовка» (Lora
+ * `headline-lg`) и справа название активной главы (или «Глава не выбрана»),
+ * без дублирующей шапки, подзаголовка и кнопки «Черновики»; возврат — через
+ * Telegram BackButton. Голос доступен и без активной главы — сервер сохраняет
  * распознанный текст с целью `null`, а черновик можно подтвердить позже.
  *
- * Две вкладки `SegmentedTabs` «Голос»/«Текст»; неактивная панель остаётся в
- * DOM с `hidden` и скрывается правилом `.dictation__panel[hidden]`, поэтому
- * введённый текст, запись и ошибки не теряются при переключении.
+ * Две вкладки `SegmentedTabs` «Голос»/«Текст» в пилюле `lamp-shadow-card` с
+ * активным `theme-active-badge`; неактивная панель остаётся в DOM с `hidden`
+ * и скрывается правилом `.dictation__panel[hidden]`, поэтому введённый текст,
+ * запись и ошибки не теряются при переключении. Панели — освещённые карточки
+ * `lamp-active`: голос с волной `Waveform`, таймером (`display-lg`, Lora,
+ * `tabular-nums`), основной кнопкой с иконкой `mic` и подсказкой «До 10 минут
+ * · сначала попадёт в черновик»; текст — с полем ввода (плейсхолдер
+ * «Наговорите или введите текст — он попадёт в черновики») и кнопкой
+ * «Сохранить в черновики».
  *
  * Голос: «Начать запись» → таймер (`--font-display`, `tabular-nums`), волна
  * `Waveform`, предупреждение за 30 секунд и автостоп на 10 минутах. По
@@ -73,17 +82,19 @@ import {
   Button,
   ErrorState,
   Field,
-  Header,
+  Icon,
   Loading,
   Screen,
   SegmentedTabs,
   TabsPanel,
   Toast,
   Waveform,
+  useTmaLayout,
 } from "../components";
 import { describeError, isNotFound } from "../lib/errors";
 import { newIdempotencyKey } from "../lib/uuid";
 import { wordsLabel } from "../lib/words";
+import { useTelegram } from "../telegram/context";
 import {
   createVoiceRecorder,
   formatRecordingTime,
@@ -120,6 +131,8 @@ const UNAVAILABLE_HINT =
   "Проверьте разрешение на микрофон или воспользуйтесь вкладкой «Текст».";
 const CHAPTER_NOT_SELECTED = "Глава не выбрана";
 const RECORD_HINT = "До 10 минут · сначала попадёт в черновик";
+const TEXT_PLACEHOLDER =
+  "Наговорите или введите текст — он попадёт в черновики";
 const NOT_FOUND_MESSAGE = "Глава не найдена среди ваших глав.";
 
 const STATUS_IDLE = "Готово к записи";
@@ -154,6 +167,39 @@ interface UnavailableState {
   retryable: boolean;
 }
 
+/**
+ * Возврат экрана через координатор оболочки без видимой ссылки: в покое на
+ * макете «Диктовки» нет кнопки возврата и дублирующей шапки, но Telegram
+ * BackButton сохраняет прежнее поведение 009 и ведёт на «Главу». Вне
+ * `AppLayout` (компонентные тесты) используется `TelegramContext` напрямую.
+ */
+function useDictationBackTarget(backTo: string): void {
+  const telegram = useTelegram();
+  const layout = useTmaLayout();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (layout) {
+      const unregister = layout.registerScreenBack(() => {
+        navigate(backTo);
+      });
+      layout.setScreenBackVisible(true);
+      return () => {
+        unregister();
+        layout.setScreenBackVisible(false);
+      };
+    }
+    telegram.showBackButton(true);
+    const unsubscribe = telegram.onBackButton(() => {
+      navigate(backTo);
+    });
+    return () => {
+      unsubscribe();
+      telegram.showBackButton(false);
+    };
+  }, [layout, telegram, backTo, navigate]);
+}
+
 export interface DictationScreenProps {
   /** Порт записи; по умолчанию — настоящий `MediaRecorder`. */
   recorder?: VoiceRecorder | undefined;
@@ -183,6 +229,7 @@ function DictationView({ recorder, uploader }: DictationViewProps): ReactNode {
   const sessionApi = useSessionApi();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  useDictationBackTarget(PATHS.home);
 
   const [mode, setMode] = useState<DictationMode>("voice");
   const [starting, setStarting] = useState(false);
@@ -766,7 +813,6 @@ function DictationView({ recorder, uploader }: DictationViewProps): ReactNode {
     });
   }, [applyPendingMutation, selectedPendingTarget, queryClient, bookId]);
 
-  const chapterData: ChapterTextResponse | undefined = chapterQuery.data;
   const sessionPending = sessionQuery.isPending;
   const sessionFailed = sessionQuery.isError;
   const sessionNotFound = sessionFailed && isNotFound(sessionQuery.error);
@@ -788,12 +834,6 @@ function DictationView({ recorder, uploader }: DictationViewProps): ReactNode {
     applyPendingMutation.isPending;
 
   const chapterTitle = activeChapter?.title ?? CHAPTER_NOT_SELECTED;
-  const chapterLine =
-    activeChapter === null
-      ? CHAPTER_NOT_SELECTED
-      : chapterData !== undefined
-        ? `Глава: ${chapterTitle} · ${wordsLabel(chapterData.chapter.wordCount)}`
-        : `Глава: ${chapterTitle}`;
 
   const voiceStatus = voiceStatusText({
     starting,
@@ -801,23 +841,22 @@ function DictationView({ recorder, uploader }: DictationViewProps): ReactNode {
     sendingKind,
     errorKind,
   });
-
-  const backTo = PATHS.home;
+  // В покое макет не показывает подписи состояния: на карточке только волна,
+  // таймер, кнопка записи и подсказка. Тексты состояний 009 остаются видны,
+  // пока идёт запуск/запись/отправка или показана ошибка.
+  const showVoiceStatus = voiceStatus !== STATUS_IDLE;
 
   return (
     <Screen labelledBy="dictation-title">
-      <Header
-        title="Диктовка"
-        titleId="dictation-title"
-        subtitle={activeBook?.title}
-        backTo={backTo}
-        backLabel="Назад к главе"
-        action={
-          <Link className="button button--secondary" to={PATHS.drafts}>
-            Черновики
-          </Link>
-        }
-      />
+      <div className="dictation">
+        <div className="dictation__heading">
+          <h1 className="dictation__title theme-desk-ink" id="dictation-title">
+            Диктовка
+          </h1>
+          <span className="dictation__chapter theme-desk-ink-2">
+            {chapterTitle}
+          </span>
+        </div>
 
       {sessionPending ? <Loading label="Загрузка главы…" /> : null}
 
@@ -840,8 +879,6 @@ function DictationView({ recorder, uploader }: DictationViewProps): ReactNode {
 
       {sessionQuery.isSuccess && !chapterPending ? (
         <>
-          <p className="dictation__chapter">{chapterLine}</p>
-
           {chapterNotFound ? (
             <ErrorState title="Не найдено." message={NOT_FOUND_MESSAGE} />
           ) : null}
@@ -933,7 +970,10 @@ function DictationView({ recorder, uploader }: DictationViewProps): ReactNode {
             }}
             ariaLabel="Способ диктовки"
           >
-            <TabsPanel tabId="voice" className="dictation__panel">
+            <TabsPanel
+              tabId="voice"
+              className="dictation__panel dictation__panel--voice lamp-active"
+            >
               {unavailable ? (
                 <div className="dictation__fallback" role="status">
                   <p className="dictation__fallback-title">{UNAVAILABLE_TITLE}</p>
@@ -960,15 +1000,21 @@ function DictationView({ recorder, uploader }: DictationViewProps): ReactNode {
                     className="dictation__waveform"
                   />
                   <p
-                    className="dictation__status"
-                    role="status"
-                    aria-live="polite"
+                    className="dictation__timer theme-paper-ink"
+                    role="timer"
+                    aria-live="off"
                   >
-                    {voiceStatus}
-                  </p>
-                  <p className="dictation__timer" role="timer" aria-live="off">
                     {formatRecordingTime(elapsedSec)}
                   </p>
+                  {showVoiceStatus ? (
+                    <p
+                      className="dictation__status theme-paper-ink-2"
+                      role="status"
+                      aria-live="polite"
+                    >
+                      {voiceStatus}
+                    </p>
+                  ) : null}
                   {isRecording &&
                   elapsedSec >= WARNING_RECORDING_SEC &&
                   elapsedSec < MAX_RECORDING_SEC ? (
@@ -985,11 +1031,13 @@ function DictationView({ recorder, uploader }: DictationViewProps): ReactNode {
                     {isRecording ? (
                       <>
                         <Button
+                          className="dictation__record record-lit"
                           onClick={() => {
                             void stopRecording();
                           }}
                         >
-                          Остановить и сохранить
+                          <Icon name="mic" className="dictation__record-icon" />
+                          <span>Остановить и сохранить</span>
                         </Button>
                         <Button variant="secondary" onClick={cancelRecording}>
                           Отменить
@@ -1000,20 +1048,25 @@ function DictationView({ recorder, uploader }: DictationViewProps): ReactNode {
                         fullWidth
                         loading={starting}
                         disabled={busy}
+                        className="dictation__record record-lit"
                         onClick={() => {
                           void startRecording();
                         }}
                       >
-                        Начать запись
+                        <Icon name="mic" className="dictation__record-icon" />
+                        <span>Начать запись</span>
                       </Button>
                     )}
                   </div>
-                  <p className="dictation__hint">{RECORD_HINT}</p>
+                  <p className="dictation__hint theme-paper-ink-2">{RECORD_HINT}</p>
                 </div>
               )}
             </TabsPanel>
 
-            <TabsPanel tabId="text" className="dictation__panel">
+            <TabsPanel
+              tabId="text"
+              className="dictation__panel dictation__panel--text lamp-active"
+            >
               <form
                 className="dictation__form"
                 onSubmit={(event) => {
@@ -1023,10 +1076,11 @@ function DictationView({ recorder, uploader }: DictationViewProps): ReactNode {
               >
                 <Field
                   label="Текст диктовки"
+                  hideLabel
                   value={text}
                   multiline
                   rows={6}
-                  placeholder="Наговорите или введите текст — он попадёт в конец главы"
+                  placeholder={TEXT_PLACEHOLDER}
                   error={textError ?? undefined}
                   disabled={busy}
                   onChange={(value) => {
@@ -1041,13 +1095,11 @@ function DictationView({ recorder, uploader }: DictationViewProps): ReactNode {
                   fullWidth
                   loading={sendingKind === "text"}
                   disabled={busy}
+                  className="dictation__submit record-lit"
                 >
-                  Отправить текст
+                  Сохранить в черновики
                 </Button>
               </form>
-              <p className="dictation__hint">
-                Текст нормализуется моделью и дописывается в конец главы.
-              </p>
             </TabsPanel>
           </SegmentedTabs>
 
@@ -1156,6 +1208,7 @@ function DictationView({ recorder, uploader }: DictationViewProps): ReactNode {
           ) : null}
         </>
       ) : null}
+      </div>
     </Screen>
   );
 }

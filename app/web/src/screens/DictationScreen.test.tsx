@@ -26,10 +26,13 @@ import {
   type RecorderHarness,
 } from "../test/dictation-fakes";
 import {
+  TEST_INIT_DATA,
   apiError,
   deferred,
   fakeTelegram,
+  fakeTelegramWithBack,
 } from "../test/fakes";
+import { PATHS } from "../paths";
 
 /**
  * Компонентные тесты экрана «Диктовка» (T-014, 007/T-005, 009/T-014): голос.
@@ -184,7 +187,9 @@ describe("экран «Диктовка»: открытие, загрузка и
     server.sessionResponse = null;
     await user.click(screen.getByRole("button", { name: "Повторить" }));
     await ready();
-    expect(screen.getByText("Глава: Начало · 2 слова")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Начало", { selector: ".dictation__chapter" }),
+    ).toBeInTheDocument();
   });
 
   it("показывает SegmentedTabs, только активную панель и сохраняет введённый текст", async () => {
@@ -194,17 +199,30 @@ describe("экран «Диктовка»: открытие, загрузка и
 
     const tablist = screen.getByRole("tablist", { name: "Способ диктовки" });
     expect(tablist.closest(".tabs--segmented")).not.toBeNull();
+    expect(tablist).toHaveClass("tabs__list", "lamp-shadow-card");
     const voiceTab = screen.getByRole("tab", { name: "Голос" });
     const textTab = screen.getByRole("tab", { name: "Текст" });
-    expect(voiceTab).toHaveClass("tabs__tab");
+    expect(voiceTab).toHaveClass("tabs__tab", "theme-active-badge");
     expect(voiceTab).toHaveAttribute("aria-selected", "true");
+    expect(textTab).toHaveClass("tabs__tab");
+    expect(textTab).not.toHaveClass("theme-active-badge");
     expect(textTab).toHaveAttribute("aria-selected", "false");
 
     const voicePanel = panel("Голос");
     const textPanel = panel("Текст");
     expect(voicePanel).toHaveAttribute("role", "tabpanel");
-    expect(voicePanel).toHaveClass("tabs__panel", "dictation__panel");
-    expect(textPanel).toHaveClass("tabs__panel", "dictation__panel");
+    expect(voicePanel).toHaveClass(
+      "tabs__panel",
+      "dictation__panel",
+      "dictation__panel--voice",
+      "lamp-active",
+    );
+    expect(textPanel).toHaveClass(
+      "tabs__panel",
+      "dictation__panel",
+      "dictation__panel--text",
+      "lamp-active",
+    );
     expect(voicePanel).toBeVisible();
     expect(textPanel).toHaveAttribute("hidden");
     expect(textPanel).not.toBeVisible();
@@ -231,45 +249,79 @@ describe("экран «Диктовка»: открытие, загрузка и
     );
   });
 
-  it("оформляет вкладки и панели диктовки в новой визуальной системе", async () => {
+  it("оформляет вкладки и панели диктовки по макету 1:1", async () => {
     const user = userEvent.setup();
     setup();
     await ready();
 
-    expect(screen.getByText("Глава: Начало · 2 слова")).toHaveClass(
-      "dictation__chapter",
+    const heading = screen.getByRole("heading", { level: 1, name: "Диктовка" });
+    expect(heading).toHaveClass("dictation__title", "theme-desk-ink");
+    expect(heading).toHaveAttribute("id", "dictation-title");
+    expect(screen.getByRole("main")).toHaveAttribute(
+      "aria-labelledby",
+      "dictation-title",
     );
-    expect(screen.getByText("Повесть")).toBeInTheDocument();
+    expect(heading.parentElement).toHaveClass("dictation__heading");
+    const chapter = document.querySelector(".dictation__chapter");
+    expect(chapter).toHaveClass("dictation__chapter", "theme-desk-ink-2");
+    expect(chapter).toHaveTextContent("Начало");
+
+    // В покое нет дублирующей шапки, подзаголовка, кнопки «Черновики» и
+    // лишней подписи состояния: только заголовок, вкладки и карточка голоса.
+    expect(document.querySelector(".screen > .header")).toBeNull();
+    expect(screen.queryByText("Повесть")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Черновики" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Черновики" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Назад к главе" })).toBeNull();
+    expect(screen.queryByText("Готово к записи")).toBeNull();
+    expect(document.querySelector(".dictation__status")).toBeNull();
+
     const timer = screen.getByRole("timer");
-    expect(timer).toHaveClass("dictation__timer");
+    expect(timer).toHaveClass("dictation__timer", "theme-paper-ink");
     expect(timer).toHaveTextContent("00:00");
-    expect(screen.getByText("Готово к записи")).toHaveClass("dictation__status");
     expect(
       screen.getByText("До 10 минут · сначала попадёт в черновик"),
-    ).toHaveClass("dictation__hint");
+    ).toHaveClass("dictation__hint", "theme-paper-ink-2");
     const waveform = document.querySelector(".dictation__waveform");
     expect(waveform).toHaveClass("waveform", "waveform--static");
     expect(waveform).toHaveAttribute("aria-hidden", "true");
-    expect(screen.getByRole("button", { name: "Начать запись" })).toHaveClass(
+    const voicePanel = panel("Голос");
+    expect(voicePanel.querySelector(".dictation__waveform")).not.toBeNull();
+    expect(voicePanel.querySelector(".dictation__timer")).not.toBeNull();
+    const startButton = screen.getByRole("button", { name: "Начать запись" });
+    expect(startButton).toHaveClass(
       "button",
       "button--primary",
+      "dictation__record",
+      "record-lit",
     );
-    expect(screen.getByRole("link", { name: "Черновики" })).toHaveAttribute(
-      "href",
-      "/drafts",
-    );
-    expect(screen.getByRole("link", { name: "Назад к главе" })).toHaveAttribute(
-      "href",
-      "/",
-    );
+    const micIcon = startButton.querySelector('[data-icon="mic"]');
+    expect(micIcon).not.toBeNull();
+    expect(micIcon).toHaveAttribute("aria-hidden", "true");
 
     await user.click(screen.getByRole("tab", { name: "Текст" }));
+    const textbox = screen.getByRole("textbox", { name: "Текст диктовки" });
+    expect(textbox).toHaveClass("field__control", "theme-paper-input");
+    expect(textbox).toHaveAttribute(
+      "placeholder",
+      "Наговорите или введите текст — он попадёт в черновики",
+    );
     expect(
-      screen.getByRole("textbox", { name: "Текст диктовки" }),
-    ).toHaveClass("field__control");
+      screen.getByText("Текст диктовки", { selector: "label" }),
+    ).toHaveClass("visually-hidden");
+    const submitButton = screen.getByRole("button", {
+      name: "Сохранить в черновики",
+    });
+    expect(submitButton).toHaveClass(
+      "button",
+      "button--primary",
+      "dictation__submit",
+      "record-lit",
+    );
     expect(
-      screen.getByRole("button", { name: "Отправить текст" }),
-    ).toHaveClass("button", "button--primary");
+      screen.queryByText("Текст нормализуется моделью и дописывается в конец главы."),
+    ).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Текст диктовки" })).toBeNull();
   });
 
   it("берёт название активной главы из сессии", async () => {
@@ -285,7 +337,27 @@ describe("экран «Диктовка»: открытие, загрузка и
 
     await ready();
     expect(
-      await screen.findByText("Глава: Глава из сессии · 0 слов"),
+      await screen.findByText("Глава из сессии", {
+        selector: ".dictation__chapter",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("сохраняет Telegram BackButton без видимой ссылки возврата", async () => {
+    const telegram = fakeTelegramWithBack(TEST_INIT_DATA);
+    const { router } = setup({ telegram });
+    await ready();
+
+    expect(screen.queryByRole("link", { name: /Назад/u })).toBeNull();
+    expect(document.querySelector(".screen > .header")).toBeNull();
+    expect(telegram.isBackVisible()).toBe(true);
+
+    telegram.pressBack();
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(PATHS.home);
+    });
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Глава" }),
     ).toBeInTheDocument();
   });
 
@@ -327,10 +399,23 @@ describe("экран «Диктовка»: запись, таймер и лим�
     const [recorder] = harness.instances();
     expect(recorder?.options.mimeType).toBe("audio/webm;codecs=opus");
     expect(recorder?.options.audioBitsPerSecond).toBe(32_000);
-    expect(screen.getByText("Идёт запись…")).toBeInTheDocument();
+    expect(screen.getByText("Идёт запись…")).toHaveClass(
+      "dictation__status",
+      "theme-paper-ink-2",
+    );
     expect(document.querySelector(".dictation__waveform")).not.toHaveClass(
       "waveform--static",
     );
+    const stopButton = screen.getByRole("button", {
+      name: "Остановить и сохранить",
+    });
+    expect(stopButton).toHaveClass(
+      "button",
+      "button--primary",
+      "dictation__record",
+      "record-lit",
+    );
+    expect(stopButton.querySelector('[data-icon="mic"]')).not.toBeNull();
 
     await advance(5_000);
     expect(screen.getByRole("timer")).toHaveTextContent("00:05");
@@ -904,7 +989,9 @@ describe("экран «Диктовка»: микрофон, недоступн�
     const { uploader, router } = setup({ server });
     await ready();
 
-    expect(screen.getByText("Глава не выбрана")).toBeInTheDocument();
+    expect(
+      screen.getByText("Глава не выбрана", { selector: ".dictation__chapter" }),
+    ).toBeInTheDocument();
     expect(
       server.calls.filter((call) => call.url.startsWith("/api/chapters/")),
     ).toHaveLength(0);

@@ -1293,26 +1293,37 @@ describe("вёрстка экранов «Книги», «Главы», «Гла
     );
   });
 
-  it("оформляет вкладки и панели диктовки с явным активным состоянием", () => {
-    const tabsBody = ruleBody(COMPONENTS, ".dictation__tabs");
-    expect(tabsBody).toMatch(/background:\s*var\(--surface-muted\)/);
+  it("оформляет заголовок с главой, вкладки-пилюли и освещённые карточки диктовки по макету", () => {
+    const headingBody = ruleBody(COMPONENTS, ".dictation__heading");
+    expect(headingBody).toMatch(/display:\s*flex/);
+    expect(headingBody).toMatch(/align-items:\s*baseline/);
+    expect(headingBody).toMatch(/justify-content:\s*space-between/);
+    expect(headingBody).toMatch(/min-width:\s*0/);
 
-    const tabBody = ruleBody(COMPONENTS, ".dictation__tab");
-    expect(tabBody).toMatch(/min-height:\s*var\(--tap-min\)/);
-    expect(tabBody).toMatch(/min-width:\s*0/);
+    const titleBody = ruleBody(COMPONENTS, ".dictation__title");
+    expect(titleBody).toMatch(/font-family:\s*var\(--font-display\)/);
+    expect(titleBody).toMatch(/font-size:\s*var\(--font-size-headline-lg\)/);
+    expect(titleBody).toMatch(/letter-spacing:\s*var\(--letter-spacing-headline-lg\)/);
+    expect(titleBody).toMatch(/line-height:\s*var\(--line-height-headline-lg\)/);
+    expect(titleBody).toMatch(/min-width:\s*0/);
 
-    const activeBody = ruleBody(
-      COMPONENTS,
-      '.dictation__tab[aria-selected="true"]',
-    );
-    expect(activeBody).toMatch(/border-color:\s*var\(--accent\)/);
-    expect(activeBody).toMatch(/background:\s*var\(--surface-elevated\)/);
-    expect(activeBody).toMatch(/color:\s*var\(--text\)/);
-    expect(activeBody).toMatch(/inset 0 -2px 0 var\(--accent\)/);
+    const chapterBody = ruleBody(COMPONENTS, ".dictation__chapter");
+    expect(chapterBody).toMatch(/color:\s*var\(--ink-desk-2\)/);
+    expect(chapterBody).toMatch(/font-family:\s*var\(--font-body\)/);
+    expect(chapterBody).toMatch(/font-size:\s*var\(--font-size-label-md\)/);
+    expect(chapterBody).toMatch(/text-align:\s*right/);
 
+    // Карточка панели: рамка и радиус макета; фон, тень и ореол даёт
+    // `lamp-active`, поэтому собственных фона/тени у панели нет.
     const panelBody = ruleBody(COMPONENTS, ".dictation__panel");
     expect(panelBody).toMatch(/display:\s*flex/);
+    expect(panelBody).toMatch(/border:\s*1px solid var\(--paper-border\)/);
     expect(panelBody).toMatch(/border-radius:\s*var\(--radius-lg\)/);
+    expect(panelBody).not.toMatch(/background|box-shadow/);
+    const voicePanel = ruleBody(COMPONENTS, ".dictation__panel--voice");
+    expect(voicePanel).toMatch(/align-items:\s*center/);
+    expect(voicePanel).toMatch(/text-align:\s*center/);
+    expect(voicePanel).toMatch(/gap:\s*var\(--space-xl\)/);
     expect(ruleBody(COMPONENTS, ".dictation__panel[hidden]")).toMatch(
       /display:\s*none/,
     );
@@ -1327,10 +1338,13 @@ describe("вёрстка экранов «Книги», «Главы», «Гла
       /overflow-wrap:\s*anywhere/,
     );
 
-    // Таймер записи: литературный шрифт и табличные цифры (009/T-014).
+    // Таймер записи: Lora `display-lg` и табличные цифры без рамки-плашки.
     const timerBody = ruleBody(COMPONENTS, ".dictation__timer");
     expect(timerBody).toMatch(/font-family:\s*var\(--font-display\)/);
+    expect(timerBody).toMatch(/font-size:\s*var\(--font-size-display-lg\)/);
+    expect(timerBody).toMatch(/line-height:\s*var\(--line-height-display-lg\)/);
     expect(timerBody).toMatch(/font-variant-numeric:\s*tabular-nums/);
+    expect(timerBody).not.toMatch(/border|background/);
     expect(ruleBody(COMPONENTS, ".dictation__actions > .button")).toMatch(
       /flex:\s*1 1 auto/,
     );
@@ -1754,7 +1768,7 @@ describe("переходы, микро-анимации и reduced-motion", () =
       /transform:\s*translateY\([^)]*\)\s*scale\(var\(--motion-press-scale\)\)/u,
     );
     expect(
-      ruleBody(COMPONENTS, ".dictation__tab:active:not(:disabled)"),
+      ruleBody(COMPONENTS, ".tabs__tab:active:not(:disabled)"),
     ).toMatch(/transform:\s*scale\(var\(--motion-press-scale\)\)/u);
     expect(ruleBody(COMPONENTS, ".edit__tab:active:not(:disabled)")).toMatch(
       /transform:\s*scale\(var\(--motion-press-scale\)\)/u,
@@ -1763,9 +1777,6 @@ describe("переходы, микро-анимации и reduced-motion", () =
       /transform:\s*scale\(var\(--motion-press-scale\)\)/u,
     );
 
-    expect(ruleBody(COMPONENTS, ".dictation__tab")).toMatch(
-      /transition:[\s\S]*transform/u,
-    );
     expect(ruleBody(COMPONENTS, ".field__control")).toMatch(
       /transition:[\s\S]*color/u,
     );
@@ -1801,7 +1812,6 @@ describe("переходы, микро-анимации и reduced-motion", () =
       ".button:active:not(:disabled)",
       ".header__back:active",
       ".tabs__tab:active:not(:disabled)",
-      ".dictation__tab:active:not(:disabled)",
       ".edit__tab:active:not(:disabled)",
       ".search-field__clear:active:not(:disabled)",
       ".drafts__summary:active",
@@ -1919,7 +1929,6 @@ describe("движение дизайн-системы", () => {
       ".field__control",
       ".header__back",
       ".tabs__tab",
-      ".dictation__tab",
       ".edit__tab",
       ".drafts__summary",
       ".search-field__clear",
@@ -2026,7 +2035,6 @@ describe("доступность и мобильные контракты 320–
       ".tabs__tab:focus-visible",
       ".search-field__input:focus-visible",
       ".search-field__clear:focus-visible",
-      ".dictation__tab:focus-visible",
       ".edit__tab:focus-visible",
       ".drafts__summary:focus-visible",
       ".drafts__option:focus-within",
@@ -2082,7 +2090,6 @@ describe("доступность и мобильные контракты 320–
       ".field__control",
       ".search-field__input",
       ".tabs__tab",
-      ".dictation__tab",
       ".edit__tab",
     ]) {
       const body = ruleBody(COMPONENTS, selector);

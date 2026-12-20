@@ -228,19 +228,19 @@ describe("маршруты мини-приложения", () => {
     expect(document.querySelector(".screen > .header")).toBeNull();
   });
 
-  it("открывает диктовку с возвратом к главе и редиректит старый путь", async () => {
+  it("открывает диктовку без дублирующей шапки и редиректит старый путь", async () => {
     for (const path of [PATHS.dictation, PATHS.dictate(CHAPTER_ID), "/chapters/not-a-uuid/dictate"]) {
       const router = await open(path);
       await waitFor(() => {
         expect(router.state.location.pathname).toBe(PATHS.dictation);
       });
-      expect(
-        await screen.findByRole("heading", { level: 1, name: "Диктовка" }),
-      ).toBeInTheDocument();
-      expect(screen.getByRole("link", { name: "Назад к главе" })).toHaveAttribute(
-        "href",
-        PATHS.home,
-      );
+      const heading = await screen.findByRole("heading", {
+        level: 1,
+        name: "Диктовка",
+      });
+      expect(heading).toHaveClass("dictation__title");
+      expect(document.querySelector(".screen > .header")).toBeNull();
+      expect(screen.queryByRole("link", { name: "Назад к главе" })).toBeNull();
       cleanup();
     }
   });
@@ -347,7 +347,7 @@ describe("маршруты мини-приложения", () => {
     );
   });
 
-  it("показывает ссылку «Черновики» на «Диктовке», а на «Главе» — «Правка» и не дублирует её в «Оглавлении»", async () => {
+  it("не показывает лишнюю ссылку «Черновики» на «Диктовке», а на «Главе» сохраняет «Правку»", async () => {
     await open(PATHS.books);
     expect(
       await screen.findByRole("heading", { level: 1, name: "Оглавление" }),
@@ -357,8 +357,11 @@ describe("маршруты мини-приложения", () => {
     cleanup();
 
     await open(PATHS.dictation);
-    const link = await screen.findByRole("link", { name: "Черновики" });
-    expect(link).toHaveAttribute("href", PATHS.drafts);
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Диктовка" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Черновики" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Черновики" })).toBeNull();
     cleanup();
 
     await open(PATHS.chapter(CHAPTER_ID));

@@ -2293,3 +2293,28 @@ UI 010 и не блокируют `APPROVE`.
 цикла 43; цикл 44 — 0 замечаний, `APPROVE`). Источник — `session-a5ead81d…`,
 факты `186`–`187`, ADR-092, скилы `mockup-parity`, `readonly-review`,
 `edit-batching`, `context-budget`.
+
+## Цикл 45 (010 T-010: «Диктовка» 1:1): `APPROVE` + 2 косметических — счётчик 322/74
+
+Ревью `session-1d6b7470…` (**`APPROVE` + 2 косметических пункта**; **1,35M /
+24 шага / 41 инструмент / 3,0 мин / 56k на шаг**, 38 `bash` + 3 `read`, 0
+правок, 0 `web_fetch`, 0 проб среды; `git diff de8f2b7 --stat` + `tasks.md`
+первыми, diffstat полный: 14 файлов `app/web/src/**` / +427/−181, 0 untracked;
+`npm run lint` зелёный, 2 попытки `vitest` — `EACCES` `node_modules/.vite-temp`
+и `/tmp/.../client`, 0 прогонов; факт `188`): (1) **повтор** темы «стиль/
+отступы» — вложенный JSX внутри нового `<div className="dictation">` не
+переотступлен после удаления `Header`; (2) **повтор** темы «дублирование
+кода» — `useDictationBackTarget` в `DictationScreen.tsx` повторяет эффект
+возврата `useChapterBackTarget` (`ChapterScreen.tsx`) и `useDraftsBackTarget`
+(`DraftsScreen.tsx`) — уже третья копия скрытого возврата вместе с
+`HeaderWithBack` в `components/Header.tsx`; вынести общий хук возврата в
+`components/*` при гигиене UI 010 (факты `053`, `172`, `184`, `186`, скил
+`wiring-check`). Новых блокирующих тем нет; оба пункта косметические, не
+блокируют `APPROVE`. Долги цикла 43 (`useDraftsBackTarget` ↔ `HeaderWithBack`,
+подписи статусов `DraftsScreen` ↔ `DraftSheet`) остаются; цикл 45 добавил
+флейк `EditSheet.test.tsx` вне диффа (факт `190`).
+Счётчик серии: **322 замечания / 74 APPROVE-цикла** (было 320/73 после цикла
+44; цикл 45 — +2 косметических, `APPROVE`; счётчик считает и косметические
+пункты, как в циклах 40–43). Источник — `session-1d6b7470…`, факты `188`–`190`,
+ADR-093, скилы `mockup-parity`, `readonly-review`, `edit-batching`,
+`context-budget`.

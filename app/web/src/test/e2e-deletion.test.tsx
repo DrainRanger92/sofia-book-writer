@@ -728,11 +728,11 @@ describe("e2e TMA: удаление главы", () => {
       await screen.findByRole("heading", { level: 1, name: "Диктовка" }),
     ).toBeInTheDocument();
     expect(
-      await screen.findByText(new RegExp(`Глава: ${OTHER_CHAPTER_TITLE}`, "u")),
+      await screen.findByText(OTHER_CHAPTER_TITLE, { selector: ".dictation__chapter" }),
     ).toBeInTheDocument();
     await user.click(await screen.findByRole("tab", { name: "Текст" }));
     await user.type(screen.getByLabelText("Текст диктовки"), DICTATION_TEXT);
-    await user.click(screen.getByRole("button", { name: "Отправить текст" }));
+    await user.click(screen.getByRole("button", { name: "Сохранить в черновики" }));
     await waitFor(() => {
       expect(screen.getAllByText(DICTATION_FORMATTED).length).toBeGreaterThan(0);
     });
