@@ -7,7 +7,7 @@
  * `/undo` восстанавливает `before_text`, а устаревший план и повторное решение
  * обрабатываются сервером и показываются в TMA.
  */
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import {
@@ -79,7 +79,10 @@ describe("e2e TMA: правка главы", () => {
     const before = (await chapterText(f.aliceClient, chapterId)).chapter.text;
     expect(before).toBe(CHAPTER_TEXT);
 
-    openTma({ fixture: f, initialEntries: [PATHS.edit(chapterId)] });
+    const view = openTma({
+      fixture: f,
+      initialEntries: [PATHS.edit(chapterId)],
+    });
     expect(
       await screen.findByRole("dialog", { name: "Правка главы" }),
     ).toBeInTheDocument();
@@ -103,6 +106,11 @@ describe("e2e TMA: правка главы", () => {
     await user.click(screen.getByRole("button", { name: "Применить" }));
     const afterApply = `${"Первый абзац."}\n\n${EDITED_PARAGRAPH}\n\nТретий абзац.`;
     await waitFor(() => {
+      expect(view.router.state.location.pathname).toBe(
+        PATHS.chapter(chapterId),
+      );
+    });
+    await waitFor(() => {
       expect(chapterTextBlock().textContent).toBe(afterApply);
     });
     expect((await chapterText(f.aliceClient, chapterId)).chapter.text).toBe(
@@ -110,8 +118,18 @@ describe("e2e TMA: правка главы", () => {
     );
 
     // Отмена последней правки: сервер возвращает ровно `before_text`.
+    const heading = await screen.findByRole("heading", {
+      level: 2,
+      name: "Глава первая",
+    });
+    fireEvent.contextMenu(heading, { button: 2 });
+    const actions = await screen.findByRole("dialog", {
+      name: "Глава первая",
+    });
     await user.click(
-      await screen.findByRole("button", { name: "Отменить последнюю правку" }),
+      await within(actions).findByRole("button", {
+        name: "Отменить последнюю правку",
+      }),
     );
     await waitFor(() => {
       expect(chapterTextBlock().textContent).toBe(CHAPTER_TEXT);

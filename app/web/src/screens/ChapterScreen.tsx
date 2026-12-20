@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type FormEvent,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
@@ -23,14 +24,17 @@ import type {
   EditUndoResponse,
 } from "@contracts";
 import { ApiError } from "../api/client";
+import type { MoveDirection } from "../api/chapters";
 import {
   useBooksApi,
   useChaptersApi,
   useEditsApi,
   useSessionApi,
 } from "../api/context";
+import { dictationTextsQueryKey } from "../api/dictation-texts";
 import { EDITS_AUDIO_PATH } from "../api/edits";
 import { queryKeys } from "../api/query";
+import type { SessionInfo } from "../api/session";
 import {
   audioUploader,
   type AudioUploader,
@@ -38,25 +42,34 @@ import {
   type UploadRequestOptions,
 } from "../api/upload";
 import {
+  ActionSheet,
+  BottomSheet,
   Button,
   EmptyState,
   ErrorState,
   Field,
-  Header,
+  Icon,
+  InlineConfirm,
   Loading,
   Screen,
   SegmentedTabs,
   TabsPanel,
   Toast,
   Waveform,
+  useTmaLayout,
+  type ActionSheetItem,
 } from "../components";
 import { EditSheet } from "../components/EditSheet";
 import { putActivatedBook } from "../lib/books-cache";
 import {
+  forgetAppliedEdit,
   forgetEditChapter,
+  readAppliedEdit,
   readEditChapter,
+  rememberAppliedEdit,
   rememberEditChapter,
 } from "../lib/edit-chapter";
+import { useLongPress } from "../lib/use-long-press";
 import { describeError, isNotFound } from "../lib/errors";
 import { splitParagraphs } from "../lib/paragraphs";
 import { newIdempotencyKey } from "../lib/uuid";
@@ -75,10 +88,19 @@ import {
   type VoiceRecorder,
 } from "../media/recorder";
 import { exportFromChapter, PATHS } from "../paths";
+import { useTelegram } from "../telegram/context";
 
 const LOAD_FAILED_MESSAGE = "Не удалось загрузить главу. Попробуйте ещё раз.";
 const UNDO_FAILED_MESSAGE = "Не удалось отменить правку. Попробуйте ещё раз.";
+const RENAME_CHAPTER_FAILED_MESSAGE =
+  "Не удалось переименовать главу. Попробуйте ещё раз.";
+const MOVE_CHAPTER_FAILED_MESSAGE =
+  "Не удалось переставить главу. Попробуйте ещё раз.";
+const DELETE_CHAPTER_FAILED_MESSAGE =
+  "Не удалось удалить главу. Попробуйте ещё раз.";
+const NOT_FOUND_MESSAGE = "Не найдено.";
 const PARAGRAPH_HINT = "Нажмите на абзац, чтобы поправить текст";
+const CHAPTER_SCREEN_TITLE = "Глава";
 
 /**
  * Понятные автору сообщения для трёх отказов `/api/edits/undo` (T-015):
@@ -104,19 +126,29 @@ const NO_ACTIVE_CHAPTER_MESSAGE =
  * чужой/несуществующий id даёт одинаковый `404` — экран показывает
  * «Не найдено.» без названий и id.
  *
+ * В покое видны ровно элементы макета (010/T-005): мета «Позиция N · X слов»
+ * и ссылка «Все главы →», освещённая карточка `lamp-active` с названием и
+ * абзацами, футер `theme-footer` из трёх действий — «Диктовать», «Правка» и
+ * «Экспорт». Видимого экранного `Header`, кнопки «Правка главы» и четвёртой
+ * кнопки отмены нет; возврат на `/chapters/:chapterId` идёт через Telegram
+ * BackButton и координатор оболочки.
+ *
  * Текст разбивается на абзацы тем же правилом, что серверный
  * `splitParagraphs` (`lib/paragraphs.ts`). Каждый абзац — доступная кнопка
  * (`role="button"`, `tabIndex=0`, `Enter`/`Space`), тап открывает правку этого
- * абзаца `/chapters/:id/edit?paragraph=N`; «Правка главы» в шапке и нижняя
- * «Правка» открывают свободную правку по всей главе. «Диктовать» ведёт на
- * экран диктовки, «Экспорт» — на `/export` с предвыбором книги и главы.
+ * абзаца `/chapters/:id/edit?paragraph=N`; нижняя «Правка» открывает свободную
+ * правку по всей главе. «Диктовать» ведёт на экран диктовки, «Экспорт» — на
+ * `/export` с предвыбором книги и главы.
  *
- * «Отменить последнюю правку» сохраняет прежнюю семантику (T-015): перед
- * отменой книга главы делается активной (если она не активна), затем активной
- * становится глава из URL — сервер ищет правку в активной главе активной
- * книги. Ответ обновляет кэши `chapter`/`structure`, а `chapter_changed`/
- * `nothing_to_undo`/`no_active_chapter` показываются русским текстом без потери
- * уже прочитанного текста.
+ * Долгий тап/контекстное меню заголовка (и `Enter`/`Space`/`Shift+F10` для
+ * доступности) открывают шторку действий главы: «Переименовать», «Удалить» с
+ * подтверждением `InlineConfirm`, «Выше»/«Ниже» и «Отменить последнюю правку»
+ * (только когда в этой вкладке правку применили). Отмена сохраняет прежнюю
+ * семантику (T-015): перед ней книга главы делается активной (если не активна),
+ * затем активной становится глава из URL — сервер ищет правку в активной главе
+ * активной книги. Ответы обновляют кэши `chapter`/`structure`, а
+ * `chapter_changed`/`nothing_to_undo`/`no_active_chapter` показываются русским
+ * текстом без потери уже прочитанного текста.
  */
 export interface ChapterScreenProps {
   /** Порт записи для шторки «Правка главы» (подменяется в e2e и тестах). */
@@ -142,6 +174,125 @@ function readAppliedNotice(state: unknown): string | null {
   }
   const value = (state as { editNotice?: unknown }).editNotice;
   return typeof value === "string" && value !== "" ? value : null;
+}
+
+/**
+ * Запасной признак применённой правки в состоянии перехода (`apply` кладёт его
+ * в `navigate`): если `sessionStorage` недоступен, отмена последней правки всё
+ * равно доступна до ухода с экрана главы.
+ */
+function readEditAppliedState(state: unknown): boolean {
+  if (typeof state !== "object" || state === null || !("editApplied" in state)) {
+    return false;
+  }
+  return (state as { editApplied?: unknown }).editApplied === true;
+}
+
+/**
+ * Возврат экрана через координатор оболочки без видимой кнопки: на явном
+ * маршруте `/chapters/:chapterId` Telegram BackButton ведёт в «Оглавление»,
+ * на основном `/` скрыт. Вне `AppLayout` (компонентные тесты) используется
+ * `TelegramContext` напрямую — поведение то же, что было у `Header`.
+ */
+function useChapterBackTarget(backTo: string | null): void {
+  const telegram = useTelegram();
+  const layout = useTmaLayout();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (backTo === null) {
+      if (layout) {
+        layout.setScreenBackVisible(false);
+        return () => {
+          layout.setScreenBackVisible(false);
+        };
+      }
+      telegram.showBackButton(false);
+      return;
+    }
+    if (layout) {
+      const unregister = layout.registerScreenBack(() => {
+        navigate(backTo);
+      });
+      layout.setScreenBackVisible(true);
+      return () => {
+        unregister();
+        layout.setScreenBackVisible(false);
+      };
+    }
+    telegram.showBackButton(true);
+    const unsubscribe = telegram.onBackButton(() => {
+      navigate(backTo);
+    });
+    return () => {
+      unsubscribe();
+      telegram.showBackButton(false);
+    };
+  }, [layout, telegram, backTo, navigate]);
+}
+
+/** Структура книги из ответа переименования/перестановки — в кэши 009. */
+function putChapterStructure(
+  queryClient: QueryClient,
+  structure: ChapterStructure,
+  chapterId: string,
+): void {
+  queryClient.setQueryData<ChapterStructure>(
+    queryKeys.structure(structure.book.id),
+    structure,
+  );
+  const summary = structure.chapters.find((entry) => entry.id === chapterId);
+  if (!summary) {
+    return;
+  }
+  queryClient.setQueryData<ChapterTextResponse>(
+    queryKeys.chapter(chapterId),
+    (previous) =>
+      previous
+        ? {
+            ...previous,
+            chapter: {
+              ...previous.chapter,
+              title: summary.title,
+              position: summary.position,
+              wordCount: summary.wordCount,
+            },
+          }
+        : previous,
+  );
+  queryClient.setQueryData<SessionInfo>(queryKeys.session, (current) =>
+    current && current.activeChapter?.id === chapterId
+      ? {
+          ...current,
+          activeChapter: {
+            ...current.activeChapter,
+            title: summary.title,
+            position: summary.position,
+          },
+        }
+      : current,
+  );
+}
+
+/**
+ * Кэши после удаления главы (как в «Оглавлении», T-005 спеки 008): глава
+ * убирается из `chapter`, структура книги, список книг, сессия и черновики
+ * перечитываются.
+ */
+function refreshAfterChapterDelete(
+  queryClient: QueryClient,
+  bookId: string | undefined,
+  chapterId: string,
+): void {
+  queryClient.removeQueries({ queryKey: queryKeys.chapter(chapterId) });
+  if (bookId !== undefined) {
+    void queryClient.invalidateQueries({
+      queryKey: queryKeys.structure(bookId),
+    });
+  }
+  void queryClient.invalidateQueries({ queryKey: queryKeys.books });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.session });
+  void queryClient.invalidateQueries({ queryKey: dictationTextsQueryKey });
 }
 
 export function ChapterScreen(props: ChapterScreenProps = {}): ReactNode {
@@ -220,9 +371,12 @@ export function ChapterScreen(props: ChapterScreenProps = {}): ReactNode {
 
 /** Рамка экрана для состояний, где данных главы ещё нет. */
 function ChapterFrame({ children }: { children: ReactNode }): ReactNode {
+  useChapterBackTarget(null);
   return (
     <Screen labelledBy="chapter-title">
-      <Header title="Глава" titleId="chapter-title" />
+      <h1 className="visually-hidden" id="chapter-title">
+        {CHAPTER_SCREEN_TITLE}
+      </h1>
       {children}
     </Screen>
   );
@@ -299,16 +453,34 @@ interface ChapterReaderProps {
   mode: "home" | "explicit";
 }
 
-/** Текст одной главы: запрос, абзацы, действия правки и возврат к главам книги. */
+/** Текст одной главы: запрос, абзацы, действия главы и возврат к главам книги. */
 function ChapterReader({ chapterId, mode }: ChapterReaderProps): ReactNode {
   const booksApi = useBooksApi();
   const api = useChaptersApi();
   const editsApi = useEditsApi();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [notice, setNotice] = useState<string | null>(null);
-  const [undoError, setUndoError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSheetOpen, setActionSheetOpen] = useState(false);
+  const [actionsRequested, setActionsRequested] = useState(false);
+  const [undoAvailable, setUndoAvailable] = useState<boolean>(
+    () => readEditAppliedState(location.state) || readAppliedEdit(chapterId),
+  );
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [renameValue, setRenameValue] = useState("");
+  const [renameError, setRenameError] = useState<string | undefined>(undefined);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const actionMenuTriggerRef = useRef<HTMLElement | null>(null);
+  const renameInputRef = useRef<HTMLInputElement | null>(null);
+  const renameSubmittingRef = useRef(false);
+  const deletingRef = useRef(false);
+
+  useChapterBackTarget(mode === "explicit" ? PATHS.toc : null);
 
   const chapterQuery = useQuery({
     queryKey: queryKeys.chapter(chapterId),
@@ -316,7 +488,40 @@ function ChapterReader({ chapterId, mode }: ChapterReaderProps): ReactNode {
   });
 
   const data: ChapterTextResponse | undefined = chapterQuery.data;
+  const bookId = data?.book.id;
   const notFound = chapterQuery.isError && isNotFound(chapterQuery.error);
+
+  // Признак применённой правки: из sessionStorage, а при недоступном
+  // хранилище — из состояния перехода (его передаёт `apply`). После отмены,
+  // `nothing_to_undo`/`chapter_changed` и удаления метка снимается.
+  useEffect(() => {
+    const fromState = readEditAppliedState(location.state);
+    if (fromState) {
+      rememberAppliedEdit(chapterId);
+    }
+    setUndoAvailable(fromState || readAppliedEdit(chapterId));
+  }, [chapterId, location.state]);
+
+  // Границы перестановки для шторки действий: структура запрашивается только
+  // при открытии шторки, поэтому экран в покое остаётся с одним GET главы.
+  const structureQuery = useQuery({
+    queryKey: queryKeys.structure(bookId ?? ""),
+    queryFn: ({ signal }) => api.structure(bookId ?? "", { signal }),
+    enabled: actionsRequested && bookId !== undefined,
+  });
+  const orderedChapters = structureQuery.data
+    ? [...structureQuery.data.chapters].sort(
+        (left, right) => left.position - right.position,
+      )
+    : undefined;
+  const currentIndex =
+    orderedChapters?.findIndex((entry) => entry.id === chapterId) ?? -1;
+  const isFirstChapter = orderedChapters
+    ? currentIndex <= 0
+    : (data?.chapter.position ?? 0) === 0;
+  const isLastChapter = orderedChapters
+    ? currentIndex < 0 || currentIndex >= orderedChapters.length - 1
+    : false;
 
   /**
    * Отмена последней правки. `/api/edits/undo` работает с активной главой
@@ -349,87 +554,346 @@ function ChapterReader({ chapterId, mode }: ChapterReaderProps): ReactNode {
       // принято на сервере, и возврат «назад» не должен показывать активные
       // кнопки по кэшу.
       queryClient.removeQueries({ queryKey: ["edit"] });
-      setUndoError(null);
+      forgetAppliedEdit(chapterId);
+      setUndoAvailable(false);
+      setActionError(null);
       setNotice(
         `Правка отменена. В главе снова ${wordsLabel(response.chapter.wordCount)}.`,
       );
     },
     onError: (failure: unknown) => {
+      if (
+        failure instanceof ApiError &&
+        (failure.code === "nothing_to_undo" ||
+          failure.code === "chapter_changed")
+      ) {
+        forgetAppliedEdit(chapterId);
+        setUndoAvailable(false);
+      }
       setNotice(null);
-      setUndoError(describeUndoError(failure));
+      setActionError(describeUndoError(failure));
+    },
+    onSettled: () => {
+      setActionSheetOpen(false);
     },
   });
 
-  // Пока книга главы неизвестна (загрузка, ошибка, 404), возврат ведёт к
-  // списку книг: это единственный экран, гарантированно существующий. После
-  // загрузки — к главам книги из ответа. На основном экране `/` возврата нет:
-  // это корневой экран приложения. Ссылка в шапке и Telegram BackButton
-  // используют один и тот же адрес (`Header`).
-  const backTo = data ? PATHS.chapters(data.book.id) : PATHS.books;
-  const backLabel = data ? "Назад к главам книги" : "Назад к книгам";
-  const backProps: { backTo?: string; backLabel?: string } =
-    mode === "explicit" ? { backTo, backLabel } : {};
-  const headerAction = data ? (
-    <Link
-      className="button button--secondary"
-      to={PATHS.edit(data.chapter.id)}
-    >
-      Правка главы
-    </Link>
-  ) : undefined;
+  const moveMutation = useMutation({
+    mutationFn: (direction: MoveDirection) => api.move(chapterId, direction),
+    onSuccess: (response) => {
+      putChapterStructure(queryClient, response.structure, chapterId);
+      setActionError(null);
+    },
+    onError: (failure: unknown) => {
+      setActionError(describeError(failure, MOVE_CHAPTER_FAILED_MESSAGE));
+    },
+    onSettled: () => {
+      setActionSheetOpen(false);
+    },
+  });
+
+  const renameMutation = useMutation({
+    mutationFn: (title: string) => api.rename(chapterId, title),
+    onSuccess: (response) => {
+      renameSubmittingRef.current = false;
+      putChapterStructure(queryClient, response.structure, chapterId);
+      setRenameOpen(false);
+      setRenameValue("");
+      setRenameError(undefined);
+      setActionError(null);
+    },
+    onError: (failure: unknown) => {
+      renameSubmittingRef.current = false;
+      setRenameError(describeError(failure, RENAME_CHAPTER_FAILED_MESSAGE));
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: () => api.remove(chapterId),
+    onSuccess: () => {
+      forgetAppliedEdit(chapterId);
+      setUndoAvailable(false);
+      setDeleteOpen(false);
+      setDeleteError(null);
+      refreshAfterChapterDelete(queryClient, bookId, chapterId);
+      navigate(PATHS.toc);
+    },
+    onError: (failure: unknown) => {
+      if (isNotFound(failure)) {
+        forgetAppliedEdit(chapterId);
+        setUndoAvailable(false);
+        setDeleteOpen(false);
+        setDeleteError(null);
+        setActionError(NOT_FOUND_MESSAGE);
+        refreshAfterChapterDelete(queryClient, bookId, chapterId);
+        return;
+      }
+      setDeleteError(describeError(failure, DELETE_CHAPTER_FAILED_MESSAGE));
+    },
+    onSettled: () => {
+      deletingRef.current = false;
+    },
+  });
+
+  const actionsPending = undoMutation.isPending || moveMutation.isPending;
+
+  const openActionSheet = useCallback((trigger: HTMLElement | null) => {
+    actionMenuTriggerRef.current = trigger;
+    setActionsRequested(true);
+    setActionError(null);
+    setActionSheetOpen(true);
+  }, []);
+
+  const closeActionSheet = useCallback(() => {
+    if (actionsPending) {
+      return;
+    }
+    setActionSheetOpen(false);
+  }, [actionsPending]);
+
+  const closeRenameSheet = useCallback((): void => {
+    if (renameMutation.isPending || renameSubmittingRef.current) {
+      return;
+    }
+    setRenameOpen(false);
+    setRenameError(undefined);
+    setRenameValue("");
+  }, [renameMutation.isPending]);
+
+  const handleRenameSubmit = useCallback(
+    (event: FormEvent<HTMLFormElement>): void => {
+      event.preventDefault();
+      if (renameMutation.isPending || renameSubmittingRef.current) {
+        return;
+      }
+      renameSubmittingRef.current = true;
+      setRenameError(undefined);
+      renameMutation.mutate(renameValue);
+    },
+    [renameMutation, renameValue],
+  );
+
+  const closeDeleteSheet = useCallback((): void => {
+    if (deleteMutation.isPending || deletingRef.current) {
+      return;
+    }
+    setDeleteOpen(false);
+    setDeleteError(null);
+  }, [deleteMutation.isPending]);
+
+  const handleConfirmDelete = useCallback((): void => {
+    if (deleteMutation.isPending || deletingRef.current) {
+      return;
+    }
+    deletingRef.current = true;
+    setDeleteError(null);
+    setActionError(null);
+    deleteMutation.mutate();
+  }, [deleteMutation]);
+
+  const startMove = useCallback(
+    (direction: MoveDirection): void => {
+      if (moveMutation.isPending || undoMutation.isPending) {
+        return;
+      }
+      setNotice(null);
+      setActionError(null);
+      moveMutation.mutate(direction);
+    },
+    [moveMutation, undoMutation.isPending],
+  );
+
+  const startUndo = useCallback((): void => {
+    if (undoMutation.isPending || moveMutation.isPending) {
+      return;
+    }
+    setNotice(null);
+    setActionError(null);
+    undoMutation.mutate();
+  }, [moveMutation.isPending, undoMutation]);
+
+  const actionItems: ActionSheetItem[] = [
+    {
+      id: "rename",
+      label: "Переименовать",
+      onSelect: () => {
+        setActionSheetOpen(false);
+        setRenameValue(data?.chapter.title ?? "");
+        setRenameError(undefined);
+        setRenameOpen(true);
+      },
+    },
+    {
+      id: "delete",
+      label: "Удалить",
+      tone: "danger",
+      onSelect: () => {
+        setActionSheetOpen(false);
+        setDeleteError(null);
+        setDeleteOpen(true);
+      },
+    },
+    {
+      id: "move-up",
+      label: "Выше",
+      disabled: isFirstChapter,
+      onSelect: () => {
+        startMove("up");
+      },
+    },
+    {
+      id: "move-down",
+      label: "Ниже",
+      disabled: isLastChapter,
+      onSelect: () => {
+        startMove("down");
+      },
+    },
+    ...(undoAvailable
+      ? [
+          {
+            id: "undo",
+            label: "Отменить последнюю правку",
+            pending: undoMutation.isPending,
+            onSelect: startUndo,
+          },
+        ]
+      : []),
+  ];
 
   return (
-    <Screen labelledBy="chapter-title">
-      <Header
-        title="Глава"
-        titleId="chapter-title"
-        subtitle={data?.book.title}
-        action={headerAction}
-        {...backProps}
-      />
+    <>
+      <Screen labelledBy="chapter-title">
+        <h1 className="visually-hidden" id="chapter-title">
+          {CHAPTER_SCREEN_TITLE}
+        </h1>
 
-      {chapterQuery.isPending ? <Loading label="Загрузка главы…" /> : null}
+        {chapterQuery.isPending ? <Loading label="Загрузка главы…" /> : null}
 
-      {notFound ? (
-        <ErrorState
-          title="Не найдено."
-          message="Глава не найдена среди ваших глав."
-        />
-      ) : null}
+        {notFound ? (
+          <ErrorState
+            title="Не найдено."
+            message="Глава не найдена среди ваших глав."
+          />
+        ) : null}
 
-      {chapterQuery.isError && !notFound ? (
-        <ErrorState
-          message={describeError(chapterQuery.error, LOAD_FAILED_MESSAGE)}
-          onRetry={() => {
-            void chapterQuery.refetch();
-          }}
-        />
-      ) : null}
+        {chapterQuery.isError && !notFound ? (
+          <ErrorState
+            message={describeError(chapterQuery.error, LOAD_FAILED_MESSAGE)}
+            onRetry={() => {
+              void chapterQuery.refetch();
+            }}
+          />
+        ) : null}
 
-      {chapterQuery.isSuccess && data ? (
-        <ChapterTextView
-          bookId={data.book.id}
-          chapter={data.chapter}
-          undoPending={undoMutation.isPending}
-          notice={notice}
-          undoError={undoError}
-          onOpenParagraph={(paragraphIndex) => {
-            navigate(PATHS.editParagraph(data.chapter.id, paragraphIndex));
-          }}
-          onUndo={() => {
-            setNotice(null);
-            setUndoError(null);
-            undoMutation.mutate();
-          }}
-          onCloseNotice={() => {
+        {chapterQuery.isSuccess && data ? (
+          <ChapterTextView
+            bookId={data.book.id}
+            chapter={data.chapter}
+            onOpenParagraph={(paragraphIndex) => {
+              navigate(PATHS.editParagraph(data.chapter.id, paragraphIndex));
+            }}
+            onOpenActions={openActionSheet}
+          />
+        ) : null}
+
+        <Toast
+          message={notice ?? undefined}
+          onClose={() => {
             setNotice(null);
           }}
-          onCloseError={() => {
-            setUndoError(null);
+        />
+        <Toast
+          tone="error"
+          message={actionError ?? undefined}
+          onClose={() => {
+            setActionError(null);
           }}
         />
+      </Screen>
+
+      {data ? (
+        <>
+          <ActionSheet
+            open={actionSheetOpen}
+            title={data.chapter.title}
+            items={actionItems}
+            onClose={closeActionSheet}
+            pending={actionsPending}
+            returnFocusRef={actionMenuTriggerRef}
+          />
+          <BottomSheet
+            open={renameOpen}
+            title="Переименовать главу"
+            onClose={closeRenameSheet}
+            initialFocusRef={renameInputRef}
+          >
+            {renameOpen ? (
+              <form
+                className="chapter-actions__form"
+                onSubmit={handleRenameSubmit}
+                noValidate
+                aria-label="Переименовать главу"
+              >
+                <Field
+                  label="Новое название главы"
+                  name="title"
+                  value={renameValue}
+                  onChange={(value) => {
+                    setRenameValue(value);
+                    setRenameError(undefined);
+                  }}
+                  placeholder="Например, «Глава 1. Начало»"
+                  error={renameError}
+                  disabled={renameMutation.isPending}
+                  inputRef={renameInputRef}
+                />
+                <div className="chapter-actions__actions">
+                  <Button
+                    type="submit"
+                    loading={renameMutation.isPending}
+                    disabled={renameMutation.isPending}
+                  >
+                    Сохранить
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={renameMutation.isPending}
+                    onClick={closeRenameSheet}
+                  >
+                    Отмена
+                  </Button>
+                </div>
+              </form>
+            ) : null}
+          </BottomSheet>
+          <BottomSheet
+            open={deleteOpen}
+            title="Удалить главу"
+            onClose={closeDeleteSheet}
+          >
+            {deleteOpen ? (
+              <>
+                {deleteError !== null ? (
+                  <p
+                    className="chapter-actions__error"
+                    role="alert"
+                  >
+                    {deleteError}
+                  </p>
+                ) : null}
+                <InlineConfirm
+                  ariaLabel={`Удаление главы «${data.chapter.title}»`}
+                  pending={deleteMutation.isPending}
+                  onConfirm={handleConfirmDelete}
+                  onCancel={closeDeleteSheet}
+                />
+              </>
+            ) : null}
+          </BottomSheet>
+        </>
       ) : null}
-    </Screen>
+    </>
   );
 }
 
@@ -437,27 +901,20 @@ interface ChapterTextViewProps {
   /** Книга главы: нужна ссылкам «Все главы →» и «Экспорт». */
   bookId: string;
   chapter: ChapterTextResponse["chapter"];
-  undoPending: boolean;
-  notice: string | null;
-  undoError: string | null;
   onOpenParagraph: (paragraphIndex: number) => void;
-  onUndo: () => void;
-  onCloseNotice: () => void;
-  onCloseError: () => void;
+  onOpenActions: (trigger: HTMLElement | null) => void;
 }
 
-/** Разметка прочитанной главы по прототипу: мета, карточка с абзацами, действия. */
+/** Разметка прочитанной главы по прототипу: мета, карточка с абзацами, футер. */
 function ChapterTextView({
   bookId,
   chapter,
-  undoPending,
-  notice,
-  undoError,
   onOpenParagraph,
-  onUndo,
-  onCloseNotice,
-  onCloseError,
+  onOpenActions,
 }: ChapterTextViewProps): ReactNode {
+  // Долгий тап/контекстное меню/клавиатура на заголовке открывают шторку
+  // действий главы: видимого триггера в покое нет.
+  const { triggerProps } = useLongPress({ onOpen: onOpenActions });
   // Абзацы разбиваются тем же правилом, что на сервере: индекс в
   // `?paragraph=N` совпадает с 0-основанным индексом валидации области правки.
   const paragraphs = splitParagraphs(chapter.text);
@@ -466,19 +923,27 @@ function ChapterTextView({
   return (
     <>
       <div className="chapter-view__top">
-        <p className="chapter-view__meta">
+        <p className="chapter-view__meta theme-desk-ink-2">
           {`Позиция ${chapter.position + 1} · ${wordsLabel(chapter.wordCount)}`}
         </p>
         <Link
-          className="chapter-view__all"
+          className="chapter-view__all theme-desk-ink-2"
           to={PATHS.chapters(bookId)}
         >
           Все главы →
         </Link>
       </div>
-      <article className="chapter-view" aria-labelledby="chapter-heading">
+      <article
+        className="chapter-view lamp-active"
+        aria-labelledby="chapter-heading"
+      >
         <div className="chapter-view__head">
-          <h2 className="chapter-view__title" id="chapter-heading">
+          <h2
+            className="chapter-view__title theme-paper-ink long-press-target"
+            id="chapter-heading"
+            tabIndex={0}
+            {...triggerProps}
+          >
             {chapter.title}
           </h2>
         </div>
@@ -493,7 +958,7 @@ function ChapterTextView({
                 <Fragment key={`${index}-${paragraph}`}>
                   {index > 0 ? "\n\n" : null}
                   <p
-                    className="chapter-view__paragraph"
+                    className="chapter-view__paragraph theme-paper-ink"
                     role="button"
                     tabIndex={0}
                     data-paragraph-index={index}
@@ -509,7 +974,9 @@ function ChapterTextView({
                 </Fragment>
               ))}
             </div>
-            <p className="chapter-view__hint">{PARAGRAPH_HINT}</p>
+            <p className="chapter-view__hint theme-paper-ink-2">
+              {PARAGRAPH_HINT}
+            </p>
           </>
         ) : (
           <EmptyState
@@ -518,31 +985,31 @@ function ChapterTextView({
           />
         )}
       </article>
-      <div className="chapter-view__actions">
-        <Link className="button button--primary" to={PATHS.dictation}>
-          Диктовать
+      <footer className="chapter-view__actions theme-footer">
+        <Link
+          className="button button--primary record-lit chapter-view__dictate"
+          to={PATHS.dictation}
+        >
+          <Icon name="mic" />
+          <span>Диктовать</span>
         </Link>
-        <Link className="button button--secondary" to={PATHS.edit(chapter.id)}>
-          Правка
+        <Link
+          className="button button--secondary chapter-view__edit"
+          to={PATHS.edit(chapter.id)}
+        >
+          <Icon name="auto_fix_high" />
+          <span>Правка</span>
         </Link>
         {/* Открывает экран экспорта с предвыбором этой книги и главы (T-016):
             файл уйдёт в чат бота, активная глава при этом не меняется. */}
         <Link
-          className="button button--secondary"
+          className="button button--secondary chapter-view__export"
           to={exportFromChapter(bookId, chapter.id)}
+          aria-label="Экспорт"
         >
-          Экспорт
+          <Icon name="ios_share" />
         </Link>
-        <Button
-          variant="secondary"
-          loading={undoPending}
-          onClick={onUndo}
-        >
-          Отменить последнюю правку
-        </Button>
-      </div>
-      <Toast message={notice ?? undefined} onClose={onCloseNotice} />
-      <Toast tone="error" message={undoError ?? undefined} onClose={onCloseError} />
+      </footer>
     </>
   );
 }
@@ -1343,8 +1810,9 @@ function EditPreviewStep({ editId }: EditPreviewStepProps): ReactNode {
       forgetEditScope(editId);
       queryClient.removeQueries({ queryKey: queryKeys.edit(editId) });
       putAppliedChapter(queryClient, response.chapter);
+      rememberAppliedEdit(response.chapter.id);
       navigate(PATHS.chapter(response.chapter.id), {
-        state: { editNotice: EDIT_APPLIED_NOTICE },
+        state: { editNotice: EDIT_APPLIED_NOTICE, editApplied: true },
       });
     },
     onError: (failure: unknown) => {

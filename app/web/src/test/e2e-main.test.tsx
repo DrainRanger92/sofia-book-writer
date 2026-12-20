@@ -13,6 +13,7 @@
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -286,7 +287,7 @@ describe("e2e TMA: основной путь автора через шесть 
         ],
         chapterText: input.chapterText,
       });
-    await user.click(screen.getByRole("link", { name: "Правка главы" }));
+    await user.click(screen.getByRole("link", { name: "Правка" }));
     expect(
       await screen.findByRole("dialog", { name: "Правка главы" }),
     ).toBeInTheDocument();
@@ -311,12 +312,27 @@ describe("e2e TMA: основной путь автора через шесть 
     await user.click(screen.getByRole("button", { name: "Применить" }));
     const afterEdit = `${VOICE_RAW}\n\n${EDITED_PARAGRAPH}`;
     await waitFor(() => {
+      expect(view.router.state.location.pathname).toBe(
+        PATHS.chapter(startChapterId),
+      );
+    });
+    await waitFor(() => {
       expect(chapterTextBlock().textContent).toBe(afterEdit);
     });
 
     // --- «Отменить последнюю правку» восстанавливает `before_text`.
+    const chapterHeading = await screen.findByRole("heading", {
+      level: 2,
+      name: "Начало",
+    });
+    fireEvent.contextMenu(chapterHeading, { button: 2 });
+    const chapterActions = await screen.findByRole("dialog", {
+      name: "Начало",
+    });
     await user.click(
-      screen.getByRole("button", { name: "Отменить последнюю правку" }),
+      await within(chapterActions).findByRole("button", {
+        name: "Отменить последнюю правку",
+      }),
     );
     await waitFor(() => {
       expect(chapterTextBlock().textContent).toBe(fullText);

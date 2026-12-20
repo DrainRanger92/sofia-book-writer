@@ -1216,7 +1216,10 @@ describe("вёрстка экранов «Книги», «Главы», «Гла
 
     const titleBody = ruleBody(COMPONENTS, ".chapter-view__title");
     expect(titleBody).toMatch(/font-family:\s*var\(--font-display\)/);
-    expect(titleBody).toMatch(/font-size:\s*var\(--font-size-xl\)/);
+    expect(titleBody).toMatch(/font-size:\s*var\(--font-size-display-lg-mobile\)/);
+    expect(titleBody).toMatch(
+      /line-height:\s*var\(--line-height-display-lg-mobile\)/,
+    );
     expect(titleBody).toMatch(/font-weight:\s*var\(--font-weight-bold\)/);
     expect(titleBody).toMatch(/overflow-wrap:\s*anywhere/);
 
@@ -1946,6 +1949,7 @@ describe("доступность и мобильные контракты 320–
       ".export__option:focus-within",
       ".chapter-view__paragraph:focus-visible",
       ".chapter-view__all:focus-visible",
+      ".chapter-view__title:focus-visible",
       ".app-layout__spine:focus-visible",
       ".tma-header__menu:focus-visible",
       ".lamp-toggle:focus-visible",

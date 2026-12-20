@@ -1406,11 +1406,19 @@ textarea.field__control {
 
 .chapter-view__title {
   font-family: var(--font-display);
-  font-size: var(--font-size-xl);
+  font-size: var(--font-size-display-lg-mobile);
   font-weight: var(--font-weight-bold);
-  line-height: var(--line-height-tight);
+  letter-spacing: var(--letter-spacing-display-lg-mobile);
+  line-height: var(--line-height-display-lg-mobile);
   color: var(--text);
   overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.chapter-view__title:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+  box-shadow: var(--focus-ring-shadow);
 }
 
 .chapter-view__meta {
@@ -1449,14 +1457,38 @@ textarea.field__control {
 }
 
 .chapter-view__actions {
+  position: sticky;
+  bottom: 0;
+  z-index: var(--z-header);
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
   min-width: 0;
+  margin: 0 calc(var(--space-4) * -1);
+  padding: var(--space-3) var(--space-4) calc(var(--space-3) + var(--safe-bottom));
+  border-top: 1px solid var(--border-header);
 }
 
 .chapter-view__actions > .button {
   flex: 1 1 auto;
+}
+
+.chapter-view__actions > .chapter-view__edit {
+  flex: 0 0 auto;
+}
+
+.chapter-view__actions > .chapter-view__export {
+  flex: 0 0 auto;
+  width: var(--tap-min);
+  height: var(--tap-min);
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
+  padding: 0;
+}
+
+.chapter-view__actions .icon {
+  font-size: var(--font-size-headline-md);
 }
 
 .chapter-view__text {
@@ -1500,6 +1532,36 @@ textarea.field__control {
   color: var(--muted);
   font-size: var(--font-size-sm);
   line-height: var(--line-height);
+}
+
+/* Формы шторки действий главы («Переименовать главу») и ошибка подтверждения
+   удаления: те же отступы и токены, что у форм «Оглавления». */
+.chapter-actions__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chapter-actions__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.chapter-actions__actions > .button {
+  flex: 1 1 auto;
+  text-align: center;
+}
+
+.chapter-actions__error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--font-size-body-md);
+  line-height: var(--line-height-body-md);
+  overflow-wrap: anywhere;
 }
 
 @media (min-width: 380px) {

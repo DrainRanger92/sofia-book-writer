@@ -218,14 +218,14 @@ describe("маршруты мини-приложения", () => {
   it("открывает экран «Глава» с возвратом к главам книги", async () => {
     await open(PATHS.chapter(CHAPTER_ID));
 
-    expect(await screen.findByRole("heading", { level: 1, name: "Глава" })).toBeInTheDocument();
-    // Название главы и книги приходят из GET /api/chapters/:chapterId.
+    const heading = await screen.findByRole("heading", { level: 1, name: "Глава" });
+    expect(heading).toHaveClass("visually-hidden");
+    // Название главы приходит из GET /api/chapters/:chapterId; видимого
+    // экранного Header с подзаголовком книги и кнопкой возврата нет.
     expect(await screen.findByText("Тестовая глава")).toBeInTheDocument();
-    expect(screen.getByText("Тестовая книга")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Назад к главам книги" })).toHaveAttribute(
-      "href",
-      PATHS.toc,
-    );
+    expect(screen.queryByText("Тестовая книга")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Назад к главам книги" })).toBeNull();
+    expect(document.querySelector(".screen > .header")).toBeNull();
   });
 
   it("открывает диктовку с возвратом к главе и редиректит старый путь", async () => {
@@ -341,7 +341,7 @@ describe("маршруты мини-приложения", () => {
     );
   });
 
-  it("показывает ссылку «Черновики» на «Книгах» и «Диктовке», а на «Главе» — «Правка главы»", async () => {
+  it("показывает ссылку «Черновики» на «Книгах» и «Диктовке», а на «Главе» — «Правка»", async () => {
     for (const path of [PATHS.books, PATHS.dictation]) {
       await open(path);
       const link = await screen.findByRole("link", { name: "Черновики" });
@@ -349,8 +349,9 @@ describe("маршруты мини-приложения", () => {
       cleanup();
     }
     await open(PATHS.chapter(CHAPTER_ID));
-    const editLink = await screen.findByRole("link", { name: "Правка главы" });
+    const editLink = await screen.findByRole("link", { name: "Правка" });
     expect(editLink).toHaveAttribute("href", PATHS.edit(CHAPTER_ID));
+    expect(screen.queryByRole("link", { name: "Правка главы" })).toBeNull();
   });
 
   it("оборачивает экраны оболочкой TMA и открывает меню-переплёт со счётчиком черновиков", async () => {

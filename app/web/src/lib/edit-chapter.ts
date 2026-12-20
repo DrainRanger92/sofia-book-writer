@@ -24,6 +24,17 @@ const KEY_PREFIX = "sofia.edit.chapter.";
  */
 const MAX_HINTS = 20;
 
+/**
+ * Метка «в главе применена правка, доступна отмена» (T-015, 010/T-005).
+ * Живёт в `sessionStorage` по `chapterId`: отмена на сервере работает с
+ * активной главой, но пункт «Отменить последнюю правку» в шторке действий
+ * показывается только когда в этой вкладке правку действительно применили.
+ * Если хранилище недоступно, экран получает тот же признак из состояния
+ * перехода (`editApplied`) и не теряет отмену до ухода с экрана.
+ */
+const APPLIED_KEY_PREFIX = "sofia.edit.applied.";
+const MAX_APPLIED = 20;
+
 function storage(): Storage | null {
   try {
     // В jsdom и обычном WebView `sessionStorage` есть; в среде без него —
@@ -36,15 +47,25 @@ function storage(): Storage | null {
 
 /** Удаляет самые старые подсказки, оставляя место для новой. */
 function pruneHints(store: Storage, keepKey: string): void {
+  prunePrefix(store, KEY_PREFIX, keepKey, MAX_HINTS);
+}
+
+/** Удаляет самые старые записи с префиксом, оставляя `max - 1` чужих. */
+function prunePrefix(
+  store: Storage,
+  prefix: string,
+  keepKey: string,
+  max: number,
+): void {
   const keys: string[] = [];
   for (let index = 0; index < store.length; index += 1) {
     const key = store.key(index);
-    if (key?.startsWith(KEY_PREFIX) === true && key !== keepKey) {
+    if (key?.startsWith(prefix) === true && key !== keepKey) {
       keys.push(key);
     }
   }
-  // Новая подсказка тоже занимает место, поэтому оставляем MAX_HINTS - 1.
-  for (const key of keys.slice(0, Math.max(0, keys.length - (MAX_HINTS - 1)))) {
+  // Новая запись тоже занимает место, поэтому оставляем max - 1 чужих.
+  for (const key of keys.slice(0, Math.max(0, keys.length - (max - 1)))) {
     store.removeItem(key);
   }
 }
@@ -92,5 +113,48 @@ export function forgetEditChapter(editId: string): void {
     storage()?.removeItem(`${KEY_PREFIX}${editId}`);
   } catch {
     // Удаление подсказки не влияет на результат правки.
+  }
+}
+
+/** Правка применена к главе: отмена последней правки теперь доступна. */
+export function rememberAppliedEdit(chapterId: string): void {
+  if (!isUuid(chapterId)) {
+    return;
+  }
+  const key = `${APPLIED_KEY_PREFIX}${chapterId}`;
+  try {
+    const store = storage();
+    if (!store) {
+      return;
+    }
+    store.removeItem(key);
+    prunePrefix(store, APPLIED_KEY_PREFIX, key, MAX_APPLIED);
+    store.setItem(key, "1");
+  } catch {
+    // Хранилище может быть запрещено: экран возьмёт признак из перехода.
+  }
+}
+
+/** В этой вкладке к главе применяли правку и отмена ещё не снята. */
+export function readAppliedEdit(chapterId: string): boolean {
+  if (!isUuid(chapterId)) {
+    return false;
+  }
+  try {
+    return storage()?.getItem(`${APPLIED_KEY_PREFIX}${chapterId}`) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Отмена выполнена или стала невозможна: метка больше не нужна. */
+export function forgetAppliedEdit(chapterId: string): void {
+  if (!isUuid(chapterId)) {
+    return;
+  }
+  try {
+    storage()?.removeItem(`${APPLIED_KEY_PREFIX}${chapterId}`);
+  } catch {
+    // Удаление метки не влияет на текст главы и кэши.
   }
 }
