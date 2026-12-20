@@ -8,7 +8,7 @@ export interface CardProps {
 
 /** Карточка контента: поверхность, рамка и радиус из токенов. */
 export function Card({ title, children, className }: CardProps): ReactNode {
-  const classes = ["card", className ?? ""]
+  const classes = ["card", "lamp-shadow-card", className ?? ""]
     .filter((value) => value !== "")
     .join(" ");
   return (

@@ -9,7 +9,6 @@ import {
 import { Outlet } from "react-router-dom";
 import { useTelegram } from "../telegram/context";
 import { BindingDrawer } from "./BindingDrawer";
-import { Icon } from "./Icon";
 import { TmaHeader } from "./TmaHeader";
 import { TmaLayoutContext, type TmaLayoutControls } from "./TmaLayoutContext";
 
@@ -18,6 +17,8 @@ export interface AppLayoutProps {
   bookTitle?: string | null | undefined;
   /** Активная глава из `GET /api/session`; от неё зависит раздел «Глава». */
   activeChapterId?: string | null | undefined;
+  /** Название активной главы из `GET /api/session`; пусто → «Глава». */
+  activeChapterTitle?: string | null | undefined;
   /** Счётчик черновиков из `GET /api/dictation/texts`. */
   draftsCount?: number | null | undefined;
   /** Уведомляет оболочку-маршрут об открытии меню (для запроса счётчика). */
@@ -36,6 +37,7 @@ export interface AppLayoutProps {
 export function AppLayout({
   bookTitle,
   activeChapterId,
+  activeChapterTitle,
   draftsCount,
   onMenuOpenChange,
 }: AppLayoutProps): ReactNode {
@@ -121,9 +123,7 @@ export function AppLayout({
             className="app-layout__spine"
             aria-label="Раскрыть переплёт"
             onClick={openMenu}
-          >
-            <Icon name="book" />
-          </button>
+          />
           <TmaHeader
             bookTitle={bookTitle}
             menuOpen={menuOpen}
@@ -135,7 +135,9 @@ export function AppLayout({
         <BindingDrawer
           open={menuOpen}
           onClose={closeMenu}
+          bookTitle={bookTitle}
           activeChapterId={activeChapterId}
+          activeChapterTitle={activeChapterTitle}
           draftsCount={draftsCount}
           returnFocusRef={menuButtonRef}
         />

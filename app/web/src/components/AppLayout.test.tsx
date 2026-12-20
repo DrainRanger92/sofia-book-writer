@@ -1,4 +1,6 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryRouter } from "react-router-dom";
@@ -10,6 +12,24 @@ import { AppLayout } from "./AppLayout";
 import { Header } from "./Header";
 import { Screen } from "./Screen";
 import { TEST_INIT_DATA, fakeTelegram } from "../test/fakes";
+
+const COMPONENTS_CSS = readFileSync(
+  join(import.meta.dirname, "../styles/components.css"),
+  "utf8",
+).replace(/\/\*[\s\S]*?\*\//gu, "");
+
+const rule = (selector: string): string => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  const match = new RegExp(`${escaped}\\s*\\{([^}]*)\\}`).exec(
+    COMPONENTS_CSS,
+  );
+  if (!match?.[1]) {
+    throw new Error(`В components.css нет правила ${selector}`);
+  }
+  return match[1];
+};
+
+const CHAPTER_ID = "22222222-2222-4222-8222-222222222222";
 
 interface LayoutTelegram extends TelegramContext {
   pressBack(): void;
@@ -49,6 +69,7 @@ function renderLayout(options: {
   initialEntries?: string[];
   bookTitle?: string | null;
   activeChapterId?: string | null;
+  activeChapterTitle?: string | null;
   draftsCount?: number | null;
 }) {
   const telegram = createLayoutTelegram();
@@ -60,6 +81,7 @@ function renderLayout(options: {
           <AppLayout
             bookTitle={options.bookTitle ?? "Роман о Софии"}
             activeChapterId={options.activeChapterId ?? null}
+            activeChapterTitle={options.activeChapterTitle ?? null}
             draftsCount={options.draftsCount ?? null}
             onMenuOpenChange={onMenuOpenChange}
           />
@@ -115,23 +137,50 @@ describe("AppLayout: оболочка экранов TMA", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Список книг")).toBeInTheDocument();
     expect(screen.getByText("Роман о Софии")).toHaveClass("tma-header__book");
+    expect(document.querySelector("header")).toHaveClass(
+      "tma-header",
+      "theme-header",
+    );
     const menuButton = screen.getByRole("button", {
       name: "Открыть меню блокнота",
     });
+    expect(menuButton).toHaveClass("tma-header__menu", "theme-desk-btn");
     expect(menuButton).toHaveAttribute("aria-expanded", "false");
-    expect(
-      screen.getByRole("button", { name: "Раскрыть переплёт" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Переключить свет лампы" }))
+      .toHaveTextContent("Лампа");
+    const spine = screen.getByRole("button", { name: "Раскрыть переплёт" });
+    expect(spine).toHaveClass("app-layout__spine");
+    expect(spine).toBeEmptyDOMElement();
     expect(telegram.isBackVisible()).toBe(false);
 
     const content = document.querySelector(".app-layout__content");
     expect(content).not.toHaveAttribute("aria-hidden");
 
-    await user.click(screen.getByRole("button", { name: "Раскрыть переплёт" }));
+    await user.click(spine);
     const dialog = screen.getByRole("dialog", {
       name: "Навигация по блокноту",
     });
     expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(dialog).toHaveClass(
+      "binding-drawer__panel",
+      "notebook-spine",
+      "theme-menu",
+    );
+    expect(within(dialog).getByText("Блокнот · Sofia")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText("Роман о Софии", {
+        selector: ".binding-drawer__title",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        "Переключайтесь между листами — активный всегда подсвечен лампой.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText("4")).toHaveClass(
+      "binding-drawer__count",
+      "theme-active-badge",
+    );
     expect(content).toHaveAttribute("aria-hidden", "true");
     expect(screen.queryByRole("heading", { name: "Книги" })).toBeNull();
     expect(menuButton).toHaveAttribute("aria-expanded", "true");
@@ -217,5 +266,56 @@ describe("AppLayout: оболочка экранов TMA", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Книги" }),
     ).toBeInTheDocument();
+  });
+
+  it("передаёт в меню название активной главы и закрывается Escape с возвратом фокуса", async () => {
+    const user = userEvent.setup();
+    const { telegram } = renderLayout({
+      bookTitle: "Роман о Софии",
+      activeChapterId: CHAPTER_ID,
+      activeChapterTitle: "Глава один",
+      draftsCount: 2,
+    });
+
+    const menuButton = screen.getByRole("button", {
+      name: "Открыть меню блокнота",
+    });
+    await user.click(menuButton);
+    const dialog = screen.getByRole("dialog", {
+      name: "Навигация по блокноту",
+    });
+    const chapterLink = within(dialog).getByRole("link", {
+      name: "Глава один",
+    });
+    expect(chapterLink).toHaveAttribute("href", `/chapters/${CHAPTER_ID}`);
+    expect(within(chapterLink).getByText("Лист")).toBeInTheDocument();
+    expect(telegram.isBackVisible()).toBe(true);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(menuButton).toHaveFocus();
+    expect(menuButton).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("оформляет «корешок» тонкой полосой 6×80 px у левого края, без круглой кнопки 44×44", () => {
+    const spine = rule(".app-layout__spine");
+    expect(spine).toMatch(/position:\s*fixed/u);
+    expect(spine).toMatch(/left:\s*0/u);
+    expect(spine).toMatch(/width:\s*6px/u);
+    expect(spine).toMatch(/height:\s*80px/u);
+    expect(spine).toMatch(/border-radius:\s*0 var\(--radius-pill\)/u);
+    expect(spine).toMatch(/background-color:\s*var\(--spine-pull-bg\)/u);
+    expect(spine).not.toMatch(/min-width:\s*var\(--tap-min\)/u);
+    expect(spine).not.toMatch(/width:\s*var\(--tap-min\)/u);
+    expect(spine).not.toMatch(/transform:/u);
+    expect(rule(".app-layout__spine:hover")).toMatch(/width:\s*10px/u);
+    expect(rule(".app-layout__spine:focus-visible")).toMatch(
+      /outline:\s*var\(--focus-ring\)/u,
+    );
+    // Полоса и её hover-расширение уже левого поля экрана (16 px) и не
+    // перекрывают карточки/текст.
+    expect(rule(".screen")).toMatch(
+      /padding:[\s\S]*calc\(var\(--space-4\) \+ var\(--safe-left\)\)/u,
+    );
   });
 });

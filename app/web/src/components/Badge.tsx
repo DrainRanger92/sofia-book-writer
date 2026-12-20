@@ -14,13 +14,27 @@ export interface BadgeProps {
   className?: string | undefined;
 }
 
+/** Классы макета для тонов бейджа (активная пилюля, «Готово», danger). */
+function toneDesignClasses(tone: BadgeTone): string {
+  if (tone === "active") {
+    return "theme-active-badge";
+  }
+  if (tone === "success") {
+    return "theme-diff-after theme-status-success";
+  }
+  if (tone === "danger") {
+    return "theme-status-danger";
+  }
+  return "";
+}
+
 /** Пилюля-бейдж с тоном из дизайн-системы; счётчики выравниваются по цифрам. */
 export function Badge({
   children,
   tone = "neutral",
   className,
 }: BadgeProps): ReactNode {
-  const classes = ["badge", `badge--${tone}`, className ?? ""]
+  const classes = ["badge", `badge--${tone}`, toneDesignClasses(tone), className ?? ""]
     .filter((value) => value !== "")
     .join(" ");
   return <span className={classes}>{children}</span>;
@@ -38,7 +52,13 @@ export function StatusBadge({
   className,
   dot = true,
 }: StatusBadgeProps): ReactNode {
-  const classes = ["badge", "status-badge", `badge--${tone}`, className ?? ""]
+  const classes = [
+    "badge",
+    "status-badge",
+    `badge--${tone}`,
+    toneDesignClasses(tone),
+    className ?? "",
+  ]
     .filter((value) => value !== "")
     .join(" ");
   return (

@@ -10,7 +10,7 @@ export interface EmptyStateProps {
 /** Пустое состояние: это валидный результат, а не ошибка. */
 export function EmptyState({ title, description, action }: EmptyStateProps): ReactNode {
   return (
-    <div className="state state--empty">
+    <div className="state state--empty lamp-shadow-card">
       <p className="state__title">{title}</p>
       {description ? <p className="state__text">{description}</p> : null}
       {action}
@@ -33,7 +33,7 @@ export function ErrorState({
   retryLabel = "Повторить",
 }: ErrorStateProps): ReactNode {
   return (
-    <div className="state state--error" role="alert">
+    <div className="state state--error lamp-shadow-card" role="alert">
       <p className="state__title">{title}</p>
       {message ? <p className="state__text">{message}</p> : null}
       {onRetry ? (

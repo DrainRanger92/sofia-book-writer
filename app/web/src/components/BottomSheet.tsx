@@ -144,7 +144,7 @@ export function BottomSheet({
       />
       <div
         ref={panelRef}
-        className="sheet__panel"
+        className="sheet__panel theme-menu"
         role="dialog"
         aria-modal="true"
         aria-labelledby={headingId}

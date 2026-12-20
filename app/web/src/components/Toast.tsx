@@ -16,7 +16,11 @@ export function Toast({ message, tone = "info", onClose }: ToastProps): ReactNod
   }
   return (
     <div
-      className={tone === "error" ? "toast toast--error" : "toast toast--info"}
+      className={
+        tone === "error"
+          ? "toast toast--error lamp-shadow-card"
+          : "toast toast--info lamp-shadow-card"
+      }
       role={tone === "error" ? "alert" : "status"}
     >
       <span className="toast__message">{message}</span>

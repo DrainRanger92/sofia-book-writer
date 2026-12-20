@@ -20,7 +20,7 @@ export function Waveform({
   const count = Math.max(1, Math.min(16, Math.floor(bars)));
   const classes = [
     "waveform",
-    active ? "" : "waveform--static",
+    active ? "wave-recording" : "waveform--static",
     className ?? "",
   ]
     .filter((value) => value !== "")
@@ -28,7 +28,7 @@ export function Waveform({
   return (
     <div className={classes} aria-hidden="true">
       {Array.from({ length: count }, (_, index) => (
-        <span key={index} className="waveform__bar" />
+        <span key={index} className="waveform__bar wave-bar" />
       ))}
     </div>
   );

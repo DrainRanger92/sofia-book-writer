@@ -81,6 +81,7 @@ function TmaLayoutRoute(): ReactNode {
     <AppLayout
       bookTitle={sessionQuery.data?.activeBook?.title ?? null}
       activeChapterId={sessionQuery.data?.activeChapter?.id ?? null}
+      activeChapterTitle={sessionQuery.data?.activeChapter?.title ?? null}
       draftsCount={draftsQuery.data?.items.length ?? null}
       onMenuOpenChange={setMenuOpen}
     />

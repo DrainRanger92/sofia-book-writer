@@ -172,6 +172,7 @@ describe("базовые компоненты", () => {
       "aria-describedby",
       `${error.id} ${hint.id}`,
     );
+    expect(input).toHaveClass("field__control", "theme-paper-input");
     expect(input.closest(".field")).toHaveClass("field--invalid");
   });
 
@@ -199,7 +200,9 @@ describe("базовые компоненты", () => {
     );
     expect(screen.getByRole("heading", { level: 2, name: "Активная книга" })).toBeInTheDocument();
     expect(screen.getByText("Глава 1")).toBeInTheDocument();
-    expect(document.querySelector(".card")).not.toBeNull();
+    const card = document.querySelector(".card");
+    expect(card).not.toBeNull();
+    expect(card).toHaveClass("card", "lamp-shadow-card");
   });
 
   it("EmptyState, ErrorState и Loading показывают русские состояния", async () => {
@@ -213,11 +216,20 @@ describe("базовые компоненты", () => {
     );
     expect(screen.getByText("У вас пока нет книг")).toBeInTheDocument();
     expect(screen.getByText("Создайте первую книгу.")).toBeInTheDocument();
-    expect(document.querySelector(".state--empty")).not.toBeNull();
+    expect(document.querySelector(".state--empty")).toHaveClass(
+      "state",
+      "state--empty",
+      "lamp-shadow-card",
+    );
 
     const errorState = screen.getByRole("alert");
     expect(errorState).toHaveTextContent("Не удалось загрузить");
     expect(errorState).toHaveTextContent("Проверьте сеть.");
+    expect(errorState).toHaveClass(
+      "state",
+      "state--error",
+      "lamp-shadow-card",
+    );
     const retry = screen.getByRole("button", { name: "Повторить" });
     await userEvent.click(retry);
     expect(onRetry).toHaveBeenCalledTimes(1);
@@ -245,7 +257,7 @@ describe("базовые компоненты", () => {
 
     const toast = screen.getByRole("alert");
     expect(toast).toHaveTextContent("Не удалось сохранить");
-    expect(toast).toHaveClass("toast", "toast--error");
+    expect(toast).toHaveClass("toast", "toast--error", "lamp-shadow-card");
     const close = screen.getByRole("button", { name: "Закрыть уведомление" });
     expect(close).toHaveClass("toast__close");
     await userEvent.click(close);
@@ -257,7 +269,7 @@ describe("базовые компоненты", () => {
     render(<Toast tone="info" message="Книга сохранена" onClose={onClose} />);
     const toast = screen.getByRole("status");
     expect(toast).toHaveTextContent("Книга сохранена");
-    expect(toast).toHaveClass("toast", "toast--info");
+    expect(toast).toHaveClass("toast", "toast--info", "lamp-shadow-card");
     expect(screen.queryByRole("alert")).toBeNull();
     await userEvent.click(
       screen.getByRole("button", { name: "Закрыть уведомление" }),
@@ -278,11 +290,17 @@ describe("базовые компоненты", () => {
 describe("стили базовых компонентов", () => {
   it("обновляет кнопки, поля и шапку, сохраняя зоны ≥44 px и видимый фокус", () => {
     const button = rule(".button");
+    expect(button).toMatch(/min-width:\s*var\(--tap-min\)/u);
     expect(button).toMatch(/min-height:\s*var\(--tap-min\)/u);
     expect(button).toMatch(/transition:/u);
-    expect(button).toMatch(/border-radius:\s*var\(--radius-sm\)/u);
+    expect(button).toMatch(/transition:[\s\S]*var\(--motion-state\)/u);
+    expect(button).toMatch(/border-radius:\s*var\(--radius-pill\)/u);
+    expect(button).toMatch(/font-family:\s*var\(--font-body\)/u);
+    expect(button).toMatch(/font-size:\s*var\(--font-size-label-lg\)/u);
     expect(rule(".button:hover:not(:disabled)")).toMatch(/box-shadow:/u);
-    expect(rule(".button:active:not(:disabled)")).toMatch(/transform:/u);
+    expect(rule(".button:active:not(:disabled)")).toMatch(
+      /transform:\s*translateY\([^)]*\)\s*scale\(var\(--motion-press-scale\)\)/u,
+    );
     expect(rule(".button:disabled")).toMatch(/cursor:\s*not-allowed/u);
     expect(rule(".button:focus-visible")).toMatch(
       /outline:\s*var\(--focus-ring\)/u,
@@ -301,6 +319,14 @@ describe("стили базовых компонентов", () => {
     const field = rule(".field__control");
     expect(field).toMatch(/min-height:\s*var\(--tap-min\)/u);
     expect(field).toMatch(/transition:/u);
+    expect(field).toMatch(/border-radius:\s*var\(--radius\)/u);
+    expect(field).toMatch(/border:\s*1px solid var\(--paper-line\)/u);
+    expect(field).toMatch(/background:\s*var\(--paper-2-bg\)/u);
+    expect(field).toMatch(/color:\s*var\(--paper-ink\)/u);
+    expect(field).toMatch(/font-family:\s*var\(--font-body\)/u);
+    expect(rule(".field__label")).toMatch(
+      /font-size:\s*var\(--font-size-label-lg\)/u,
+    );
     expect(rule(".field__control:focus-visible")).toMatch(
       /outline:\s*var\(--focus-ring\)/u,
     );
@@ -321,21 +347,49 @@ describe("стили базовых компонентов", () => {
   });
 
   it("оформляет карточки, вкладки, состояния, скелетон и тосты", () => {
-    expect(rule(".card")).toMatch(/box-shadow:\s*var\(--shadow-md\)/u);
-    expect(rule(".card")).toMatch(/border-radius:\s*var\(--radius\)/u);
-    expect(rule(".state")).toMatch(/border-radius:\s*var\(--radius\)/u);
+    const card = rule(".card");
+    expect(card).toMatch(/border-radius:\s*var\(--radius-lg\)/u);
+    expect(card).toMatch(/border:\s*1px solid var\(--card-shadow-border\)/u);
+    expect(card).toMatch(/background:\s*var\(--card-shadow-bg\)/u);
+    expect(card).toMatch(/color:\s*var\(--ink-desk\)/u);
+    expect(card).toMatch(/box-shadow:\s*none/u);
+    expect(rule(".card__title")).toMatch(
+      /font-family:\s*var\(--font-display\)/u,
+    );
+    const state = rule(".state");
+    expect(state).toMatch(/border-radius:\s*var\(--radius-lg\)/u);
+    expect(state).toMatch(/background:\s*var\(--card-shadow-bg\)/u);
+    expect(state).toMatch(/color:\s*var\(--ink-desk\)/u);
     expect(rule(".state--empty")).toMatch(/text-align:\s*center/u);
+    expect(rule(".state__title")).toMatch(
+      /font-family:\s*var\(--font-display\)/u,
+    );
     expect(rule(".state--error")).toMatch(
       /border-color:\s*var\(--danger\)/u,
     );
+    expect(COMPONENTS_CSS).toMatch(
+      /\.state\.state--error\s*\{[^}]*border-color:\s*var\(--danger\)/su,
+    );
     expect(rule(".loading")).toMatch(/min-height:\s*var\(--tap-min\)/u);
+    expect(rule(".loading__label")).toMatch(
+      /font-size:\s*var\(--font-size-body-md\)/u,
+    );
     expect(rule(".loading__skeleton-line")).toMatch(
       /animation:\s*loading-shimmer/u,
     );
-    expect(rule(".toast")).toMatch(/animation:\s*toast-in/u);
+    const toast = rule(".toast");
+    expect(toast).toMatch(/border-radius:\s*var\(--radius-lg\)/u);
+    expect(toast).toMatch(/background:\s*var\(--card-shadow-bg\)/u);
+    expect(toast).toMatch(/font-family:\s*var\(--font-body\)/u);
+    expect(toast).toMatch(/animation:\s*toast-in/u);
+    expect(toast).toMatch(/animation:[\s\S]*var\(--transition-base\)/u);
+    expect(toast).toMatch(/transition:[\s\S]*var\(--motion-state\)/u);
     expect(rule(".toast--error")).toMatch(/border-color:\s*var\(--danger\)/u);
     expect(rule(".toast__close")).toMatch(/min-width:\s*var\(--tap-min\)/u);
     expect(rule(".toast__close")).toMatch(/min-height:\s*var\(--tap-min\)/u);
+    expect(COMPONENTS_CSS).toMatch(
+      /\.card,[\s\S]*?\.state,[\s\S]*?\.inline-confirm,[\s\S]*?animation:\s*enter-up var\(--transition-base\)/u,
+    );
 
     expect(COMPONENTS_CSS).toMatch(
       /\.dictation__tabs,\s*\.edit__tabs\s*\{[^}]*border-radius:\s*var\(--radius\)/su,
@@ -447,6 +501,19 @@ const ICON_NAMES = [
   "book",
   "drafts",
   "toc",
+  "drag_indicator",
+  "chevron_right",
+  "auto_fix_high",
+  "ios_share",
+  "send",
+  "add",
+  "search_off",
+  "article",
+  "edit_note",
+  "library_books",
+  "wb_incandescent",
+  "light_mode",
+  "clear",
 ] as const;
 
 const BADGE_TONES = [
@@ -487,6 +554,7 @@ describe("переиспользуемые компоненты", () => {
     await userEvent.click(trigger);
 
     const dialog = screen.getByRole("dialog", { name: "Правка главы" });
+    expect(dialog).toHaveClass("sheet__panel", "theme-menu");
     expect(dialog).toHaveAttribute("aria-modal", "true");
     const labelledBy = dialog.getAttribute("aria-labelledby");
     expect(labelledBy).toBeTruthy();
@@ -496,6 +564,9 @@ describe("переиспользуемые компоненты", () => {
     expect(dialog).toHaveTextContent("Содержимое шторки");
     expect(document.body.style.overflow).toBe("hidden");
     const close = screen.getByRole("button", { name: "Закрыть" });
+    expect(close).toHaveAttribute("aria-label", "Закрыть");
+    expect(close.querySelector('[data-icon="close"]')).not.toBeNull();
+    expect(close.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     expect(dialog.contains(document.activeElement)).toBe(true);
     expect(close).toHaveFocus();
 
@@ -550,8 +621,12 @@ describe("переиспользуемые компоненты", () => {
     render(<TabsHarness />);
     const tablist = screen.getByRole("tablist", { name: "Способ правки" });
     expect(tablist).toBeInTheDocument();
+    expect(tablist).toHaveClass("tabs__list", "lamp-shadow-card");
     const voiceTab = screen.getByRole("tab", { name: "Голосом" });
     const textTab = screen.getByRole("tab", { name: "Текстом" });
+    expect(voiceTab).toHaveClass("tabs__tab", "theme-active-badge");
+    expect(textTab).toHaveClass("tabs__tab");
+    expect(textTab).not.toHaveClass("theme-active-badge");
     expect(voiceTab).toHaveAttribute("aria-selected", "true");
     expect(textTab).toHaveAttribute("aria-selected", "false");
     expect(voiceTab).toHaveAttribute("tabindex", "0");
@@ -575,6 +650,8 @@ describe("переиспользуемые компоненты", () => {
     await userEvent.click(textTab);
     expect(textTab).toHaveAttribute("aria-selected", "true");
     expect(voiceTab).toHaveAttribute("aria-selected", "false");
+    expect(textTab).toHaveClass("tabs__tab", "theme-active-badge");
+    expect(voiceTab).not.toHaveClass("theme-active-badge");
     expect(textPanel).not.toHaveAttribute("hidden");
     expect(voicePanel).toHaveAttribute("hidden");
     expect(voiceInput).toBeInTheDocument();
@@ -601,9 +678,14 @@ describe("переиспользуемые компоненты", () => {
     );
     const tablist = screen.getByRole("tablist", { name: "Вариант текста" });
     expect(tablist.parentElement).toHaveClass("tabs", "tabs--segmented");
+    expect(tablist).toHaveClass("tabs__list", "lamp-shadow-card");
     expect(screen.getByRole("tab", { name: "Исходный" })).toHaveAttribute(
       "aria-selected",
       "true",
+    );
+    expect(screen.getByRole("tab", { name: "Исходный" })).toHaveClass(
+      "tabs__tab",
+      "theme-active-badge",
     );
     expect(document.querySelector(".tabs__panel[hidden]")).toHaveTextContent(
       "Отформатированный текст",
@@ -629,11 +711,25 @@ describe("переиспользуемые компоненты", () => {
       expect(badge).toHaveClass("badge", `badge--${tone}`);
     }
     const status = screen.getByText("Готово");
-    expect(status).toHaveClass("badge", "status-badge", "badge--success");
+    expect(status).toHaveClass(
+      "badge",
+      "status-badge",
+      "badge--success",
+      "theme-diff-after",
+      "theme-status-success",
+    );
     expect(status.querySelector(".status-badge__dot")).toHaveAttribute(
       "aria-hidden",
       "true",
     );
+    expect(screen.getByText("active")).toHaveClass(
+      "badge",
+      "badge--active",
+      "theme-active-badge",
+    );
+    expect(
+      screen.getByText("danger").closest(".badge"),
+    ).toHaveClass("badge--danger", "theme-status-danger");
     expect(
       screen
         .getByText("Ошибка")
@@ -648,6 +744,15 @@ describe("переиспользуемые компоненты", () => {
     );
     const input = screen.getByLabelText("Поиск по черновикам");
     expect(input).toHaveAttribute("type", "search");
+    expect(input).toHaveClass("search-field__input", "lamp-shadow-card");
+    expect(document.querySelector(".search-field__icon")).toHaveClass(
+      "search-field__icon",
+      "theme-desk-ink-2",
+    );
+    expect(document.querySelector(".search-field__icon")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
     expect(screen.queryByRole("button", { name: "Очистить поиск" })).toBeNull();
     fireEvent.change(input, { target: { value: "глава" } });
     expect(onChange).toHaveBeenCalledWith("глава");
@@ -697,9 +802,16 @@ describe("переиспользуемые компоненты", () => {
     const first = waveforms[0];
     expect(first).toHaveAttribute("aria-hidden", "true");
     expect(first?.querySelectorAll(".waveform__bar")).toHaveLength(7);
+    expect(first?.querySelector(".waveform__bar")).toHaveClass(
+      "waveform__bar",
+      "wave-bar",
+    );
+    expect(first).toHaveClass("waveform", "wave-recording");
+    expect(first).not.toHaveClass("waveform--static");
     const second = waveforms[1];
     expect(second).toHaveAttribute("aria-hidden", "true");
-    expect(second).toHaveClass("waveform--static");
+    expect(second).toHaveClass("waveform", "waveform--static");
+    expect(second).not.toHaveClass("wave-recording");
     expect(second?.querySelectorAll(".waveform__bar")).toHaveLength(5);
   });
 
@@ -710,7 +822,16 @@ describe("переиспользуемые компоненты", () => {
       <InlineConfirm onConfirm={onConfirm} onCancel={onCancel} />,
     );
     const group = screen.getByRole("group", { name: "Удалить?" });
+    expect(group).toHaveClass("inline-confirm");
     expect(group).toHaveTextContent("Удалить?");
+    expect(screen.getByRole("button", { name: "Да" })).toHaveClass(
+      "button",
+      "button--danger",
+    );
+    expect(screen.getByRole("button", { name: "Отмена" })).toHaveClass(
+      "button",
+      "button--secondary",
+    );
     await userEvent.click(screen.getByRole("button", { name: "Да" }));
     await userEvent.click(screen.getByRole("button", { name: "Отмена" }));
     expect(onConfirm).toHaveBeenCalledTimes(1);
@@ -762,7 +883,12 @@ describe("стили переиспользуемых компонентов", (
       /animation:\s*sheet-in var\(--motion-surface\) var\(--ease-surface\)/u,
     );
     expect(panel).toMatch(/max-height:\s*var\(--sheet-max-height\)/u);
-    expect(panel).toMatch(/border-radius:\s*var\(--radius-xl\)/u);
+    expect(panel).toMatch(
+      /border-radius:\s*var\(--radius-xl\) var\(--radius-xl\) 0 0/u,
+    );
+    expect(panel).toMatch(/border:\s*1px solid var\(--menu-border\)/u);
+    expect(panel).toMatch(/background:\s*var\(--menu-bg\)/u);
+    expect(panel).toMatch(/color:\s*var\(--paper-ink\)/u);
     expect(rule(".sheet")).toMatch(/z-index:\s*var\(--z-sheet\)/u);
     expect(rule(".sheet__backdrop")).toMatch(/background:\s*var\(--backdrop\)/u);
     expect(rule(".sheet__backdrop")).toMatch(
@@ -773,6 +899,12 @@ describe("стили переиспользуемых компонентов", (
     expect(content).toContain("var(--safe-bottom)");
     expect(content).toContain("var(--safe-left)");
     expect(content).toContain("var(--safe-right)");
+    expect(rule(".sheet__header")).toContain("var(--safe-top)");
+    expect(rule(".sheet__header")).toContain("var(--safe-left)");
+    expect(rule(".sheet__header")).toContain("var(--safe-right)");
+    expect(rule(".sheet__title")).toMatch(
+      /font-family:\s*var\(--font-display\)/u,
+    );
     expect(rule(".sheet__close")).toMatch(/min-width:\s*var\(--tap-min\)/u);
     expect(rule(".sheet__close")).toMatch(/min-height:\s*var\(--tap-min\)/u);
     expect(rule(".sheet__close")).toMatch(/transition:/u);
@@ -781,13 +913,25 @@ describe("стили переиспользуемых компонентов", (
     );
     expect(COMPONENTS_CSS).toMatch(/@keyframes sheet-in\s*\{/u);
     expect(COMPONENTS_CSS).toMatch(/@keyframes backdrop-in\s*\{/u);
+    expect(COMPONENTS_CSS).toMatch(
+      /\.theme-menu\s*\{[^}]*background-color:\s*var\(--menu-bg\)/su,
+    );
   });
 
   it("оформляет вкладки, бейджи, поиск, волну и инлайн-подтверждение из токенов", () => {
-    expect(rule(".tabs__tab")).toMatch(/min-height:\s*var\(--tap-min\)/u);
-    expect(rule(".tabs__tab")).toMatch(/transition:/u);
+    const tabsList = rule(".tabs__list");
+    expect(tabsList).toMatch(/border-radius:\s*var\(--radius-pill\)/u);
+    expect(tabsList).toMatch(/background:\s*var\(--card-shadow-bg\)/u);
+    const tab = rule(".tabs__tab");
+    expect(tab).toMatch(/min-height:\s*var\(--tap-min\)/u);
+    expect(tab).toMatch(/transition:[\s\S]*var\(--motion-state\)/u);
+    expect(tab).toMatch(/border-radius:\s*var\(--radius-pill\)/u);
+    expect(tab).toMatch(/font-family:\s*var\(--font-body\)/u);
     expect(rule('.tabs__tab[aria-selected="true"]')).toMatch(
       /background:\s*var\(--surface-elevated\)/u,
+    );
+    expect(rule('.tabs__tab[aria-selected="true"]')).toMatch(
+      /border-color:\s*var\(--badge-border\)/u,
     );
     expect(rule(".tabs__tab:focus-visible")).toMatch(
       /outline:\s*var\(--focus-ring\)/u,
@@ -799,6 +943,8 @@ describe("стили переиспользуемых компонентов", (
     for (const tone of BADGE_TONES) {
       expect(rule(`.badge--${tone}`), tone).toMatch(/background:/u);
     }
+    expect(rule(".badge--active")).toMatch(/background:\s*var\(--badge-bg\)/u);
+    expect(rule(".badge--active")).toMatch(/color:\s*var\(--badge-ink\)/u);
     expect(rule(".status-badge__dot")).toMatch(
       /border-radius:\s*var\(--radius-pill\)/u,
     );
@@ -809,9 +955,12 @@ describe("стили переиспользуемых компонентов", (
     expect(rule(".search-field__clear:focus-visible")).toMatch(
       /outline:\s*var\(--focus-ring\)/u,
     );
-    expect(rule(".search-field__input")).toMatch(
-      /min-height:\s*var\(--tap-min\)/u,
-    );
+    const searchInput = rule(".search-field__input");
+    expect(searchInput).toMatch(/min-height:\s*var\(--tap-min\)/u);
+    expect(searchInput).toMatch(/border-radius:\s*var\(--radius-pill\)/u);
+    expect(searchInput).toMatch(/background:\s*var\(--card-shadow-bg\)/u);
+    expect(searchInput).toMatch(/font-family:\s*var\(--font-body\)/u);
+    expect(searchInput).toMatch(/transition:[\s\S]*var\(--motion-state\)/u);
     expect(rule(".search-field__input:focus-visible")).toMatch(
       /outline:\s*var\(--focus-ring\)/u,
     );
@@ -824,7 +973,10 @@ describe("стили переиспользуемых компонентов", (
       /animation:\s*none/u,
     );
 
-    expect(rule(".inline-confirm")).toMatch(
+    const inlineConfirm = rule(".inline-confirm");
+    expect(inlineConfirm).toMatch(/border:\s*1px solid var\(--danger\)/u);
+    expect(inlineConfirm).toMatch(/border-radius:\s*var\(--radius-lg\)/u);
+    expect(inlineConfirm).toMatch(
       /background:\s*var\(--danger-soft\)/u,
     );
     expect(rule(".inline-confirm__actions > .button")).toMatch(
@@ -841,7 +993,11 @@ describe("стили переиспользуемых компонентов", (
     expect(reduced).toContain(".waveform__bar");
     expect(reduced).toContain(".tabs__tab:active:not(:disabled)");
     expect(reduced).toContain(".search-field__clear:active:not(:disabled)");
+    expect(reduced).toContain(".inline-confirm");
     expect(reduced).toMatch(/animation:\s*none/u);
     expect(reduced).toMatch(/transform:\s*none/u);
+    expect(reduced).toMatch(
+      /\.waveform__bar[\s\S]*?\{[^}]*animation:\s*none/u,
+    );
   });
 });

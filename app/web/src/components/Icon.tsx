@@ -14,7 +14,20 @@ export type IconName =
   | "check"
   | "book"
   | "drafts"
-  | "toc";
+  | "toc"
+  | "drag_indicator"
+  | "chevron_right"
+  | "auto_fix_high"
+  | "ios_share"
+  | "send"
+  | "add"
+  | "search_off"
+  | "article"
+  | "edit_note"
+  | "library_books"
+  | "wb_incandescent"
+  | "light_mode"
+  | "clear";
 
 export interface IconProps {
   name: IconName;
@@ -151,5 +164,96 @@ function renderPaths(name: IconName): ReactNode {
           <path d="M9 18h11" />
         </>
       );
+    case "drag_indicator":
+      return (
+        <>
+          <circle cx="9" cy="6" r="1.25" />
+          <circle cx="15" cy="6" r="1.25" />
+          <circle cx="9" cy="12" r="1.25" />
+          <circle cx="15" cy="12" r="1.25" />
+          <circle cx="9" cy="18" r="1.25" />
+          <circle cx="15" cy="18" r="1.25" />
+        </>
+      );
+    case "chevron_right":
+      return <path d="M9 6l6 6-6 6" />;
+    case "auto_fix_high":
+      return (
+        <>
+          <path d="M4 20l10-10" />
+          <path d="M13 6l5 5" />
+          <path d="M18 3v4" />
+          <path d="M16 5h4" />
+          <path d="M7 4v3" />
+          <path d="M5.5 5.5h3" />
+        </>
+      );
+    case "ios_share":
+      return renderPaths("export");
+    case "send":
+      return (
+        <>
+          <path d="M21 3L10 14" />
+          <path d="M21 3l-7 18-4-7-7-4 18-7z" />
+        </>
+      );
+    case "add":
+      return (
+        <>
+          <path d="M12 5v14" />
+          <path d="M5 12h14" />
+        </>
+      );
+    case "search_off":
+      return (
+        <>
+          <circle cx="11" cy="11" r="7" />
+          <path d="M20 20l-4-4" />
+          <path d="M8 8l6 6" />
+        </>
+      );
+    case "article":
+      return (
+        <>
+          <path d="M6 3h9l4 4v14H6z" />
+          <path d="M15 3v4h4" />
+          <path d="M9 12h7" />
+          <path d="M9 16h5" />
+        </>
+      );
+    case "edit_note":
+      return (
+        <>
+          <path d="M4 20h4L19 9l-4-4L4 16v4z" />
+          <path d="M13 7l4 4" />
+          <path d="M4 4h11" />
+        </>
+      );
+    case "library_books":
+      return (
+        <>
+          <path d="M5 4h4v16H5z" />
+          <path d="M10 4h4v16h-4z" />
+          <path d="M15 5l3.5 1-4 15-3.5-1" />
+        </>
+      );
+    case "wb_incandescent":
+      return renderPaths("lamp");
+    case "light_mode":
+      return (
+        <>
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v2" />
+          <path d="M12 20v2" />
+          <path d="M4.9 4.9l1.4 1.4" />
+          <path d="M17.7 17.7l1.4 1.4" />
+          <path d="M2 12h2" />
+          <path d="M20 12h2" />
+          <path d="M4.9 19.1l1.4-1.4" />
+          <path d="M17.7 6.3l1.4-1.4" />
+        </>
+      );
+    case "clear":
+      return renderPaths("close");
   }
 }

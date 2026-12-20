@@ -3,14 +3,19 @@ import { createPortal } from "react-dom";
 import { Link, useLocation } from "react-router-dom";
 import { PATHS } from "../paths";
 import { Icon, type IconName } from "./Icon";
+import { TMA_FALLBACK_TITLE } from "./TmaHeader";
 
 export type TmaSection = "chapter" | "drafts" | "toc" | "export";
 
 export interface BindingDrawerProps {
   open: boolean;
   onClose: () => void;
+  /** Название активной книги из сессии; пусто/ошибка → «София». */
+  bookTitle?: string | null | undefined;
   /** Активная глава из сессии: на неё ведёт раздел «Глава». */
   activeChapterId?: string | null | undefined;
+  /** Название активной главы из сессии; пусто → фолбэк «Глава». */
+  activeChapterTitle?: string | null | undefined;
   /** Счётчик черновиков из `GET /api/dictation/texts`; `null` — ещё не загружен. */
   draftsCount?: number | null | undefined;
   /** Кнопка меню, на которую возвращается фокус после закрытия. */
@@ -18,6 +23,7 @@ export interface BindingDrawerProps {
 }
 
 const DRAWER_ID = "binding-drawer";
+const CHAPTER_FALLBACK_TITLE = "Глава";
 
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -43,6 +49,7 @@ export function activeSectionForPath(pathname: string): TmaSection {
     return "export";
   }
   if (
+    pathname === PATHS.home ||
     pathname.startsWith("/chapters") ||
     pathname.startsWith("/edits") ||
     pathname.startsWith("/dictate")
@@ -57,21 +64,28 @@ interface DrawerLink {
   label: string;
   href: string;
   icon: IconName;
+  hint?: string | undefined;
 }
 
 /**
- * Выдвижное меню-переплёт (T-009): `role="dialog"`, `aria-modal="true"`,
- * `aria-label="Навигация по блокноту"`.
+ * Выдвижное меню-переплёт (T-009, T-004 спеки 010): ширина ~288 px, фон
+ * `notebook-spine`/`theme-menu` с ребристой полосой, `role="dialog"`,
+ * `aria-modal="true"`, `aria-label="Навигация по блокноту"`.
  *
- * Содержит разделы «Глава» (активная глава или `/toc`), «Черновики» со
- * счётчиком, «Оглавление» и «Экспорт». Закрывается выбором раздела, кликом по
- * фону, кнопкой закрытия и Escape; удерживает фокус внутри, возвращает его на
- * кнопку меню и в закрытом состоянии не попадает в дерево доступности.
+ * Шапка «Блокнот · Sofia» и название активной книги, разделы «Глава» (название
+ * активной главы или «Глава», справа «Лист»), «Черновики» со счётчиком,
+ * «Оглавление» (справа «Книги и главы») и «Экспорт»; активный пункт —
+ * `nav-bookmark-active`, внизу подпись о переключении листов. Закрывается
+ * выбором раздела, кликом по фону, кнопкой закрытия и Escape; удерживает фокус
+ * внутри, возвращает его на кнопку меню и в закрытом состоянии не попадает в
+ * дерево доступности.
  */
 export function BindingDrawer({
   open,
   onClose,
+  bookTitle,
   activeChapterId,
+  activeChapterTitle,
   draftsCount,
   returnFocusRef,
 }: BindingDrawerProps): ReactNode {
@@ -149,15 +163,45 @@ export function BindingDrawer({
   }
 
   const activeSection = activeSectionForPath(location.pathname);
+  const bookTitleText =
+    typeof bookTitle === "string" && bookTitle.trim() !== ""
+      ? bookTitle.trim()
+      : TMA_FALLBACK_TITLE;
+  const chapterLabel =
+    typeof activeChapterTitle === "string" && activeChapterTitle.trim() !== ""
+      ? activeChapterTitle.trim()
+      : CHAPTER_FALLBACK_TITLE;
   const chapterHref =
     typeof activeChapterId === "string" && activeChapterId.trim() !== ""
       ? PATHS.chapter(activeChapterId)
       : PATHS.toc;
   const links: DrawerLink[] = [
-    { section: "chapter", label: "Глава", href: chapterHref, icon: "book" },
-    { section: "drafts", label: "Черновики", href: PATHS.drafts, icon: "drafts" },
-    { section: "toc", label: "Оглавление", href: PATHS.toc, icon: "toc" },
-    { section: "export", label: "Экспорт", href: PATHS.export, icon: "export" },
+    {
+      section: "chapter",
+      label: chapterLabel,
+      href: chapterHref,
+      icon: "article",
+      hint: "Лист",
+    },
+    {
+      section: "drafts",
+      label: "Черновики",
+      href: PATHS.drafts,
+      icon: "edit_note",
+    },
+    {
+      section: "toc",
+      label: "Оглавление",
+      href: PATHS.toc,
+      icon: "library_books",
+      hint: "Книги и главы",
+    },
+    {
+      section: "export",
+      label: "Экспорт",
+      href: PATHS.export,
+      icon: "ios_share",
+    },
   ];
   const hasCount = typeof draftsCount === "number" && Number.isFinite(draftsCount);
 
@@ -173,65 +217,94 @@ export function BindingDrawer({
       <div
         ref={panelRef}
         id={DRAWER_ID}
-        className="binding-drawer__panel"
+        className="binding-drawer__panel notebook-spine theme-menu"
         role="dialog"
         aria-modal="true"
         aria-label="Навигация по блокноту"
         tabIndex={-1}
       >
-        <div className="binding-drawer__header">
-          <span className="binding-drawer__title">Блокнот</span>
-          <button
-            type="button"
-            className="binding-drawer__close"
-            aria-label="Закрыть меню"
-            onClick={() => {
-              onCloseRef.current();
-            }}
-          >
-            <Icon name="close" />
-          </button>
-        </div>
-        <nav className="binding-drawer__nav" aria-label="Разделы блокнота">
-          <ul className="binding-drawer__list">
-            {links.map((link) => {
-              const active = link.section === activeSection;
-              const isDrafts = link.section === "drafts";
-              return (
-                <li key={link.section} className="binding-drawer__item">
-                  <Link
-                    className={
-                      active
-                        ? "binding-drawer__link binding-drawer__link--active"
-                        : "binding-drawer__link"
-                    }
-                    to={link.href}
-                    aria-current={active ? "page" : undefined}
-                    aria-label={link.label}
-                    aria-describedby={
-                      isDrafts && hasCount ? countId : undefined
-                    }
-                    onClick={() => {
-                      onCloseRef.current();
-                    }}
-                  >
-                    <Icon name={link.icon} className="binding-drawer__icon" />
-                    <span className="binding-drawer__label">{link.label}</span>
-                    {isDrafts && hasCount ? (
-                      <span
-                        id={countId}
-                        className="binding-drawer__count"
-                        data-count={draftsCount}
-                      >
-                        {draftsCount}
+        <span className="spine-edge-rib" aria-hidden="true" />
+        <div className="binding-drawer__top">
+          <div className="binding-drawer__header">
+            <div className="binding-drawer__titles">
+              <span className="binding-drawer__eyebrow theme-desk-ink-2">
+                Блокнот · Sofia
+              </span>
+              <span
+                className="binding-drawer__title theme-desk-ink"
+                title={bookTitleText}
+              >
+                {bookTitleText}
+              </span>
+            </div>
+            <button
+              type="button"
+              className="binding-drawer__close theme-desk-ink-2"
+              aria-label="Закрыть меню"
+              onClick={() => {
+                onCloseRef.current();
+              }}
+            >
+              <Icon name="close" />
+            </button>
+          </div>
+          <nav className="binding-drawer__nav" aria-label="Разделы блокнота">
+            <ul className="binding-drawer__list">
+              {links.map((link) => {
+                const active = link.section === activeSection;
+                const isDrafts = link.section === "drafts";
+                return (
+                  <li key={link.section} className="binding-drawer__item">
+                    <Link
+                      className={
+                        active
+                          ? "binding-drawer__link nav-bookmark-active"
+                          : "binding-drawer__link theme-desk-ink"
+                      }
+                      to={link.href}
+                      aria-current={active ? "page" : undefined}
+                      aria-label={link.label}
+                      aria-describedby={
+                        isDrafts && hasCount ? countId : undefined
+                      }
+                      onClick={() => {
+                        onCloseRef.current();
+                      }}
+                    >
+                      <span className="binding-drawer__main">
+                        <Icon
+                          name={link.icon}
+                          className="binding-drawer__icon"
+                        />
+                        <span className="binding-drawer__label">
+                          {link.label}
+                        </span>
                       </span>
-                    ) : null}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
+                      {isDrafts && hasCount ? (
+                        <span
+                          id={countId}
+                          className="binding-drawer__count theme-active-badge"
+                          data-count={draftsCount}
+                        >
+                          {draftsCount}
+                        </span>
+                      ) : link.hint ? (
+                        <span className="binding-drawer__aside">
+                          {link.hint}
+                        </span>
+                      ) : null}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+        </div>
+        <div className="binding-drawer__footer">
+          <p className="binding-drawer__note">
+            Переключайтесь между листами — активный всегда подсвечен лампой.
+          </p>
+        </div>
       </div>
     </div>,
     document.body,

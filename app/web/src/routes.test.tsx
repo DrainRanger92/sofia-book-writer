@@ -361,9 +361,16 @@ describe("маршруты мини-приложения", () => {
     ).toBeInTheDocument();
     expect(await screen.findByText("Тихая книга")).toHaveClass(
       "tma-header__book",
+      "theme-desk-ink",
+    );
+    expect(document.querySelector("header")).toHaveClass(
+      "tma-header",
+      "theme-header",
     );
     const menu = screen.getByRole("button", { name: "Открыть меню блокнота" });
+    expect(menu).toHaveClass("tma-header__menu", "theme-desk-btn");
     expect(menu).toHaveAttribute("aria-expanded", "false");
+    expect(menu).toHaveAttribute("aria-haspopup", "dialog");
 
     await user.click(menu);
     const dialog = await screen.findByRole("dialog", {
@@ -371,15 +378,35 @@ describe("маршруты мини-приложения", () => {
     });
     expect(dialog).toHaveAttribute("aria-modal", "true");
     expect(menu).toHaveAttribute("aria-expanded", "true");
-    const chapterLink = within(dialog).getByRole("link", { name: "Глава" });
+    expect(dialog).toHaveClass(
+      "binding-drawer__panel",
+      "notebook-spine",
+      "theme-menu",
+    );
+    expect(within(dialog).getByText("Блокнот · Sofia")).toHaveClass(
+      "binding-drawer__eyebrow",
+    );
+    expect(
+      within(dialog).getByText("Тихая книга", {
+        selector: ".binding-drawer__title",
+      }),
+    ).toHaveClass("binding-drawer__title", "theme-desk-ink");
+    const chapterLink = within(dialog).getByRole("link", {
+      name: "Первая глава",
+    });
     expect(chapterLink).toHaveAttribute("href", `/chapters/${CHAPTER_ID}`);
+    expect(within(chapterLink).getByText("Лист")).toBeInTheDocument();
     const draftsLink = within(dialog).getByRole("link", { name: "Черновики" });
     expect(draftsLink).toHaveAttribute("href", PATHS.drafts);
     await waitFor(() => {
-      expect(within(draftsLink).getByText("3")).toHaveClass(
-        "binding-drawer__count",
-      );
+      const count = within(draftsLink).getByText("3");
+      expect(count).toHaveClass("binding-drawer__count", "theme-active-badge");
     });
+    expect(
+      within(dialog).getByText(
+        "Переключайтесь между листами — активный всегда подсвечен лампой.",
+      ),
+    ).toBeInTheDocument();
     expect(within(dialog).getByRole("link", { name: "Оглавление" })).toHaveAttribute(
       "aria-current",
       "page",

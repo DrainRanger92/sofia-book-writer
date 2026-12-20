@@ -1,10 +1,10 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { ApiClient, ApiError, notifyUnauthorized } from "./api/client";
 import type { TelegramContext } from "./telegram/adapter";
 import { LAMP_STORAGE_KEY } from "./theme/lamp";
-import { sessionInfoBody } from "./test/session";
+import { TEST_SESSION_CHAPTER_ID, sessionInfoBody } from "./test/session";
 
 const TEST_INIT_DATA = "test-init-data";
 
@@ -59,22 +59,36 @@ describe("App: корень приложения", () => {
     expect(urls).toEqual(["/api/books", "/api/session"]);
 
     // Шапка берёт название активной книги из ответа сессии.
+    const header = document.querySelector("header");
+    expect(header).toHaveClass("tma-header", "theme-header");
     expect(await screen.findByText("Тихая книга")).toHaveClass(
       "tma-header__book",
+      "theme-desk-ink",
     );
+    expect(header?.textContent).toBe("Тихая книгаЛампа");
     const menuButton = screen.getByRole("button", {
       name: "Открыть меню блокнота",
     });
+    expect(menuButton).toHaveClass("tma-header__menu", "theme-desk-btn");
     expect(menuButton).toHaveAttribute("aria-expanded", "false");
+    expect(menuButton).toHaveAttribute("aria-haspopup", "dialog");
+    expect(menuButton).toHaveAttribute("aria-controls", "binding-drawer");
     const lamp = screen.getByRole("button", {
       name: "Переключить свет лампы",
     });
     expect(lamp).toHaveTextContent("Лампа");
     expect(lamp).toHaveAttribute("aria-pressed", "true");
+    expect(lamp).toHaveClass("lamp-toggle-on");
+    expect(lamp).not.toHaveClass("theme-desk-btn");
+    expect(lamp.querySelector(".lamp-toggle__icon")).toHaveClass(
+      "theme-desk-icon",
+    );
 
     // Переключение лампы локальное: data-lamp меняется, сеть не вызывается.
     fireEvent.click(lamp);
     expect(lamp).toHaveAttribute("aria-pressed", "false");
+    expect(lamp).toHaveClass("theme-desk-btn");
+    expect(lamp).not.toHaveClass("lamp-toggle-on");
     expect(document.documentElement).toHaveAttribute("data-lamp", "daylight");
     expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBe("daylight");
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -117,7 +131,89 @@ describe("App: корень приложения", () => {
       await screen.findByRole("heading", { level: 1, name: "Оглавление" }),
     ).toBeInTheDocument();
     expect(await screen.findByText("София")).toHaveClass("tma-header__book");
-    expect(screen.getByRole("button", { name: "Открыть меню блокнота" })).toBeInTheDocument();
+    expect(document.querySelector("header")).toHaveClass(
+      "tma-header",
+      "theme-header",
+    );
+    expect(screen.getByRole("button", { name: "Открыть меню блокнота" })).toHaveClass(
+      "theme-desk-btn",
+    );
+    expect(
+      screen.queryByRole("link", { name: "Книги" }),
+    ).toBeNull();
+  });
+
+  it("открывает меню-переплёт «корешком» и кнопкой, показывает книгу, подпись и не раскрывает initData", async () => {
+    window.history.replaceState({}, "", "/toc");
+    const telegram = fakeContext(TEST_INIT_DATA);
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url === "/api/session") {
+        return fakeResponse(sessionInfoBody());
+      }
+      if (url === "/api/dictation/texts") {
+        return fakeResponse(JSON.stringify({ items: [] }));
+      }
+      return fakeResponse('{"books":[],"activeBookId":null}');
+    });
+    render(
+      <App telegram={telegram} client={createClient(fetchMock, TEST_INIT_DATA)} />,
+    );
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Оглавление" }),
+    ).toBeInTheDocument();
+    const menuButton = await screen.findByRole("button", {
+      name: "Открыть меню блокнота",
+    });
+    const spine = screen.getByRole("button", { name: "Раскрыть переплёт" });
+    expect(spine).toHaveClass("app-layout__spine");
+    expect(spine).toBeEmptyDOMElement();
+
+    fireEvent.click(spine);
+    const dialog = await screen.findByRole("dialog", {
+      name: "Навигация по блокноту",
+    });
+    expect(dialog).toHaveClass(
+      "binding-drawer__panel",
+      "notebook-spine",
+      "theme-menu",
+    );
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(within(dialog).getByText("Блокнот · Sofia")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText("Тихая книга", {
+        selector: ".binding-drawer__title",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("link", { name: "Первая глава" }),
+    ).toHaveAttribute("href", `/chapters/${TEST_SESSION_CHAPTER_ID}`);
+    expect(within(dialog).getByText("Лист")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        "Переключайтесь между листами — активный всегда подсвечен лампой.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      await within(dialog).findByText("0"),
+    ).toHaveClass("binding-drawer__count", "theme-active-badge");
+    expect(document.documentElement.outerHTML).not.toContain(TEST_INIT_DATA);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(menuButton).toHaveFocus();
+
+    fireEvent.click(menuButton);
+    await screen.findByRole("dialog", { name: "Навигация по блокноту" });
+    fireEvent.click(screen.getByRole("button", { name: "Закрыть меню" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(menuButton).toHaveFocus();
+    expect(document.documentElement.outerHTML).not.toContain(TEST_INIT_DATA);
   });
 
   it("без initData не запрашивает данные и сразу просит открыть из бота", async () => {

@@ -49,12 +49,12 @@ export function SearchField({
         {label}
       </label>
       <div className="search-field__control">
-        <Icon name="search" className="search-field__icon" />
+        <Icon name="search" className="search-field__icon theme-desk-ink-2" />
         <input
           id={id}
           name={name}
           type="search"
-          className="search-field__input"
+          className="search-field__input lamp-shadow-card"
           value={value}
           placeholder={placeholder}
           disabled={disabled}

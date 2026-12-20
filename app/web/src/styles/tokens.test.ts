@@ -320,6 +320,93 @@ describe("дизайн-токены", () => {
     }
   });
 
+  it("добавляет токены макета Evening Lamp и Daylight с точными значениями code.html", () => {
+    const eveningLayout: ReadonlyArray<readonly [string, string]> = [
+      ["--bg-desk", "#1E1915"],
+      ["--bg-header", "rgba(36, 30, 25, 0.94)"],
+      ["--border-header", "#382F27"],
+      ["--ink-desk", "#F5EFE6"],
+      ["--ink-desk-2", "#A69B8E"],
+      ["--card-shadow-bg", "#25201B"],
+      ["--card-shadow-border", "#362E26"],
+      ["--btn-shadow-bg", "#312922"],
+      ["--btn-shadow-border", "#463B31"],
+      ["--paper-bg", "#30281E"],
+      ["--paper-2-bg", "#3E3326"],
+      ["--paper-border", "rgba(235, 200, 108, 0.38)"],
+      ["--paper-line", "#574835"],
+      ["--paper-ink", "#FBF4EA"],
+      ["--paper-ink-2", "#C8B9A6"],
+      ["--badge-bg", "rgba(235, 200, 108, 0.14)"],
+      ["--badge-border", "rgba(235, 200, 108, 0.42)"],
+      ["--badge-ink", "#F2D27A"],
+      ["--lamp-accent", "#EED078"],
+      ["--menu-bg", "#2C241B"],
+      ["--menu-border", "#4D3F2F"],
+      ["--ink-success", "#6EC48C"],
+      ["--ink-danger", "#F28B82"],
+    ];
+    for (const [token, value] of eveningLayout) {
+      expect(EVENING_VARS[token], `evening: ${token}`).toBe(value);
+      expect(ROOT_VARS[token], `:root должен задавать Evening Lamp: ${token}`).toBe(
+        value,
+      );
+    }
+
+    const daylightLayout: ReadonlyArray<readonly [string, string]> = [
+      ["--bg-desk", "#F7F3EB"],
+      ["--bg-header", "rgba(255, 253, 249, 0.95)"],
+      ["--border-header", "#DFD6C7"],
+      ["--ink-desk", "#221E1A"],
+      ["--ink-desk-2", "#6B6258"],
+      ["--card-shadow-bg", "#FFFDF9"],
+      ["--card-shadow-border", "#DFD6C7"],
+      ["--btn-shadow-bg", "#EFE9DD"],
+      ["--btn-shadow-border", "#DFD6C7"],
+      ["--paper-bg", "#FFFDF9"],
+      ["--paper-2-bg", "#EFE9DD"],
+      ["--paper-border", "rgba(140, 59, 43, 0.6)"],
+      ["--paper-line", "#DFD6C7"],
+      ["--paper-ink", "#221E1A"],
+      ["--paper-ink-2", "#6B6258"],
+      ["--badge-bg", "#F4E4DE"],
+      ["--badge-border", "rgba(140, 59, 43, 0.4)"],
+      ["--badge-ink", "#8C3B2B"],
+      ["--lamp-accent", "#8C3B2B"],
+      ["--menu-bg", "#FFFDF9"],
+      ["--menu-border", "#DFD6C7"],
+      ["--ink-success", "#2E6B45"],
+      ["--ink-danger", "#B33A3A"],
+    ];
+    for (const [token, value] of daylightLayout) {
+      expect(DAYLIGHT_VARS[token], `daylight: ${token}`).toBe(value);
+    }
+
+    // Значения макета для радиального стола, ореола и теней хранятся в токенах
+    // (без жёстких цветов в components.css) и совпадают с code.html.
+    expect(EVENING_VARS["--desk-vignette-image"]).toContain(
+      "rgba(242, 208, 112, 0.14)",
+    );
+    expect(EVENING_VARS["--desk-vignette-image"]).toContain(
+      "rgba(0, 0, 0, 0.34)",
+    );
+    expect(EVENING_VARS["--lamp-active-shadow"]).toContain(
+      "inset 0 1px 0 rgba(255, 232, 164, 0.24)",
+    );
+    expect(EVENING_VARS["--lamp-active-shadow"]).toContain(
+      "0 16px 36px -8px rgba(0, 0, 0, 0.52)",
+    );
+    expect(EVENING_VARS["--lamp-active-shadow"]).toContain(
+      "0 0 36px -6px rgba(242, 208, 112, 0.18)",
+    );
+    expect(EVENING_VARS["--lamp-active-glow"]).toContain(
+      "rgba(248, 218, 130, 0.20)",
+    );
+    expect(DAYLIGHT_VARS["--desk-vignette-image"]).toBe("none");
+    expect(DAYLIGHT_VARS["--lamp-active-shadow"]).toBe("none");
+    expect(DAYLIGHT_VARS["--lamp-active-glow"]).toBe("none");
+  });
+
   it("задаёт типографику Lora/Manrope стеками и шкалу дизайн-системы", () => {
     for (const theme of THEMES) {
       expect(theme.vars["--font-display"], `${theme.name}: --font-display`).toMatch(
@@ -376,12 +463,14 @@ describe("дизайн-токены", () => {
     for (const [name, css] of [
       ["tokens.css", stripComments(TOKENS)],
       ["global.css", stripComments(GLOBAL)],
+      ["components.css", stripComments(COMPONENTS)],
       ["index.html", INDEX_HTML],
     ] as const) {
       expect(css, `${name}: @font-face`).not.toMatch(/@font-face/iu);
       expect(css, `${name}: @import`).not.toMatch(/@import/iu);
       expect(css, `${name}: url()`).not.toMatch(/url\(/iu);
       expect(css, `${name}: внешний URL`).not.toMatch(/https?:\/\//iu);
+      expect(css, `${name}: CDN`).not.toMatch(/\bcdn\b|googleapis|cloudflare|unpkg|jsdelivr/iu);
     }
   });
 
@@ -434,6 +523,12 @@ describe("дизайн-токены", () => {
       ["--motion-page-in", "280ms"],
       ["--motion-book-rise", "320ms"],
       ["--motion-wave", "720ms"],
+      ["--motion-lamp", "5.5s"],
+      ["--motion-record", "4.5s"],
+      ["--motion-rec-dot", "1s"],
+      ["--ease-motion", "ease-in-out"],
+      ["--ease-page", "cubic-bezier(0.22, 1, 0.36, 1)"],
+      ["--ease-page-out", "ease-in"],
       ["--ease-state", "ease-out"],
       ["--ease-surface", "cubic-bezier(0.2, 0, 0, 1)"],
       ["--transition-fast", "150ms"],
@@ -680,6 +775,24 @@ describe("дизайн-токены", () => {
       ["--success", "--success-soft", 4.5],
       ["--danger", "--danger-soft", 4.5],
       ["--text", "--success-soft", 4.5],
+      ["--ink-desk", "--bg-desk", 4.5],
+      ["--ink-desk-2", "--bg-desk", 4.5],
+      ["--ink-desk", "--card-shadow-bg", 4.5],
+      ["--ink-desk-2", "--card-shadow-bg", 4.5],
+      ["--paper-ink", "--paper-bg", 4.5],
+      ["--paper-ink-2", "--paper-bg", 4.5],
+      ["--paper-ink", "--paper-2-bg", 4.5],
+      ["--paper-ink-2", "--paper-2-bg", 4.5],
+      ["--paper-ink", "--menu-bg", 4.5],
+      ["--paper-ink-2", "--menu-bg", 4.5],
+      ["--paper-ink", "--diff-after-bg", 4.5],
+      ["--badge-ink", "--badge-bg", 4.5],
+      ["--badge-ink", "--bg-desk", 4.5],
+      ["--lamp-accent", "--paper-bg", 4.5],
+      ["--ink-success", "--paper-bg", 4.5],
+      ["--ink-danger", "--paper-bg", 4.5],
+      ["--ink-success", "--card-shadow-bg", 4.5],
+      ["--ink-danger", "--card-shadow-bg", 4.5],
     ];
     for (const theme of THEMES) {
       for (const [foreground, background, minimum] of pairs) {
@@ -988,33 +1101,41 @@ describe("переиспользуемые компоненты дизайн-с�
 });
 
 describe("вёрстка экранов «Книги», «Главы», «Глава», «Диктовка»", () => {
-  it("оформляет карточки книг и глав: иерархия, активная и бейдж", () => {
-    const cards = [
-      [".book", ".book--active", ".book__title", ".book__badge"],
-      [".chapter", ".chapter--active", ".chapter__title", ".chapter__badge"],
-    ] as const;
+  it("готовит карточки книг и глав к классам макета без старых поверхностей и inset-полос", () => {
+    const bookBody = ruleBody(COMPONENTS, ".book");
+    expect(bookBody).toMatch(/border-radius:\s*var\(--radius-lg\)/);
+    expect(bookBody).toMatch(/background:\s*var\(--card-shadow-bg\)/);
+    expect(bookBody).toMatch(/color:\s*var\(--ink-desk\)/);
+    expect(bookBody).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(bookBody).not.toMatch(/var\(--surface\)|box-shadow/);
 
-    for (const [card, active, title, badge] of cards) {
-      const cardBody = ruleBody(COMPONENTS, card);
-      expect(cardBody).toMatch(/border-radius:\s*var\(--radius-lg\)/);
-      expect(cardBody).toMatch(/background:\s*var\(--surface\)/);
-      expect(cardBody).toMatch(/box-shadow:\s*var\(--shadow-sm\)/);
-      expect(cardBody).toMatch(/overflow-wrap:\s*anywhere/);
+    const chapterBody = ruleBody(COMPONENTS, ".chapter");
+    expect(chapterBody).toMatch(/border-radius:\s*var\(--radius-lg\)/);
+    expect(chapterBody).toMatch(/background:\s*var\(--paper-2-bg\)/);
+    expect(chapterBody).toMatch(/color:\s*var\(--paper-ink\)/);
+    expect(chapterBody).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(chapterBody).not.toMatch(/var\(--surface\)|box-shadow/);
 
-      const activeBody = ruleBody(COMPONENTS, active);
-      expect(activeBody).toMatch(/border-color:\s*var\(--accent\)/);
-      expect(activeBody).toMatch(/background:\s*var\(--surface-elevated\)/);
-
+    for (const title of [".book__title", ".chapter__title"]) {
       const titleBody = ruleBody(COMPONENTS, title);
       expect(titleBody).toMatch(/min-width:\s*0/);
       expect(titleBody).toMatch(/overflow-wrap:\s*anywhere/);
-
-      const badgeBody = ruleBody(COMPONENTS, badge);
-      expect(badgeBody).toMatch(/background:\s*var\(--accent\)/);
-      expect(badgeBody).toMatch(/color:\s*var\(--accent-text\)/);
-      expect(badgeBody).toMatch(/border-radius:\s*var\(--radius-pill\)/);
-      expect(badgeBody).toMatch(/font-size:\s*var\(--font-size-xs\)/);
     }
+
+    // Старые конфликты стенда удалены: inset-полоса, активные карточки со
+    // своей поверхностью, сплошные/капсовые/растянутые бейджи.
+    const css = stripComments(COMPONENTS);
+    for (const selector of [
+      ".book--active",
+      ".chapter--active",
+      ".book__badge",
+      ".chapter__badge",
+    ]) {
+      expect(css, `старый селектор ${selector}`).not.toContain(selector);
+    }
+    expect(css).not.toMatch(
+      /inset\s+var\(--space-1\)\s+0\s+0\s+var\(--accent\)/u,
+    );
   });
 
   it("переносит действия на 320 px и не растягивает кнопку удаления", () => {
@@ -1599,7 +1720,6 @@ describe("переходы, микро-анимации и reduced-motion", () =
       ".drafts__summary:active",
       ".export__option:active:not(:has(input:disabled))",
       ".sheet__close:active:not(:disabled)",
-      ".app-layout__spine:active",
       ".tma-header__menu:active",
       ".lamp-toggle:active",
       ".binding-drawer__close:active",
@@ -1614,9 +1734,7 @@ describe("переходы, микро-анимации и reduced-motion", () =
       ".app-layout__content > .screen::after",
       ".card",
       ".book",
-      ".book--active",
       ".chapter",
-      ".chapter--active",
       ".drafts__card",
       ".state",
       ".books__list",
@@ -1630,6 +1748,13 @@ describe("переходы, микро-анимации и reduced-motion", () =
       ".waveform__bar",
       ".loading__skeleton-line",
       ".button__spinner",
+      ".lamp-active::before",
+      ".record-lit",
+      ".book-rising",
+      ".page-turning-out",
+      ".page-turning-in",
+      ".wave-recording .wave-bar",
+      ".rec-dot-pulse",
       ".drafts__details[open] > :not(summary)",
       ".drafts__picker[open] > :not(summary)",
     ]) {
@@ -1683,13 +1808,17 @@ describe("движение дизайн-системы", () => {
     );
     expect(css).not.toMatch(/\.screen--leaving\b/u);
 
-    // Каскад: активная карточка получает bookRise после общей группы enter-up.
-    expect(winningAnimation(["book", "book--active"])).toMatch(
-      /animation:\s*bookRise var\(--motion-book-rise\) var\(--ease-surface\)/u,
-    );
-    expect(winningAnimation(["chapter", "chapter--active"])).toMatch(
-      /animation:\s*bookRise var\(--motion-book-rise\) var\(--ease-surface\)/u,
-    );
+    // Каскад: класс подъёма карточки макета (book-rising, 320 ms) идёт после
+    // общей группы enter-up и побеждает её при равной специфичности.
+    for (const classes of [
+      ["book", "book-rising"],
+      ["chapter", "book-rising"],
+      ["book-rising"],
+    ]) {
+      expect(winningAnimation(classes)).toMatch(
+        /animation:\s*bookRise var\(--motion-book-rise\)/u,
+      );
+    }
     expect(winningAnimation(["book"])).toMatch(
       /animation:\s*enter-up var\(--transition-base\)/u,
     );
@@ -1845,7 +1974,6 @@ describe("доступность и мобильные контракты 320–
       ".export__option",
       ".binding-drawer__close",
       ".binding-drawer__link",
-      ".app-layout__spine",
       ".tma-header__menu",
       ".lamp-toggle",
       ".chapter-view__all",
@@ -1878,8 +2006,27 @@ describe("доступность и мобильные контракты 320–
 
   it("не допускает горизонтального переполнения и обрезанных подписей на 320–430 px", () => {
     const css = stripComments(COMPONENTS);
-    expect(css).not.toMatch(/text-overflow\s*:/u);
-    expect(css).not.toMatch(/white-space:\s*nowrap/u);
+    // Обрезка с многоточием допустима только у однострочных названий книги в
+    // шапке и меню-переплёте (`truncate` макета); остальные подписи переносятся.
+    const truncateSelectors = [".tma-header__book", ".binding-drawer__title"];
+    for (const selector of truncateSelectors) {
+      const body = ruleBody(COMPONENTS, selector);
+      expect(body, selector).toMatch(/min-width:\s*0/u);
+      expect(body, selector).toMatch(/overflow:\s*hidden/u);
+      expect(body, selector).toMatch(/text-overflow:\s*ellipsis/u);
+      expect(body, selector).toMatch(/white-space:\s*nowrap/u);
+    }
+    const withoutTruncate = cssRules(COMPONENTS)
+      .filter(
+        (rule) =>
+          !truncateSelectors.some((selector) =>
+            selectorsOf(rule).includes(selector),
+          ),
+      )
+      .map((rule) => rule.body)
+      .join("\n");
+    expect(withoutTruncate).not.toMatch(/text-overflow\s*:/u);
+    expect(withoutTruncate).not.toMatch(/white-space:\s*nowrap/u);
 
     for (const selector of [
       ".screen__body",
@@ -1950,10 +2097,10 @@ describe("доступность и мобильные контракты 320–
       ".header__title",
       ".header__subtitle",
       ".header__action > .button",
-      ".book__badge",
       ".book__title",
-      ".chapter__badge",
       ".chapter__title",
+      ".theme-active-badge",
+      ".theme-paper-btn",
       ".chapter__meta",
       ".chapters__total",
       ".chapter-view__title",
@@ -1962,7 +2109,6 @@ describe("доступность и мобильные контракты 320–
       ".drafts__searching",
       ".drafts__title",
       ".drafts__sheet-title",
-      ".binding-drawer__title",
       ".binding-drawer__label",
       ".lamp-toggle__label",
       ".sheet__title",
@@ -2010,5 +2156,288 @@ describe("index.html", () => {
     expect(INDEX_HTML).not.toContain("telegram.org");
     expect(INDEX_HTML).not.toContain("telegram-web-app");
     expect(INDEX_HTML).toContain('<div id="root"></div>');
+  });
+});
+
+describe("дизайн-слой макета «Yasnaya Polyana & Lamp»", () => {
+  it("определяет классы стола, бумаги, меню, шапки/футера и бейджей", () => {
+    const vignette = ruleBody(COMPONENTS, ".desk-vignette");
+    expect(vignette).toMatch(/background-color:\s*var\(--bg-desk\)/);
+    expect(vignette).toMatch(/color:\s*var\(--ink-desk\)/);
+    expect(vignette).toMatch(/background-image:\s*var\(--desk-vignette-image\)/);
+    expect(vignette).toMatch(/transition:[\s\S]*var\(--motion-surface\)/);
+    expect(
+      ruleBody(COMPONENTS, ':root[data-lamp="daylight"] .desk-vignette'),
+    ).toMatch(/background-image:\s*none/);
+
+    for (const header of [".theme-header", ".theme-footer"]) {
+      const body = ruleBody(COMPONENTS, header);
+      expect(body, `${header}: фон`).toMatch(
+        /background-color:\s*var\(--bg-header\)/,
+      );
+      expect(body, `${header}: граница`).toMatch(
+        /border-color:\s*var\(--border-header\)/,
+      );
+      expect(body, `${header}: переход`).toMatch(
+        /transition:[\s\S]*var\(--motion-surface\)/,
+      );
+    }
+
+    expect(ruleBody(COMPONENTS, ".theme-desk-ink")).toMatch(
+      /color:\s*var\(--ink-desk\)/,
+    );
+    expect(ruleBody(COMPONENTS, ".theme-desk-ink-2")).toMatch(
+      /color:\s*var\(--ink-desk-2\)/,
+    );
+    const deskBtn = ruleBody(COMPONENTS, ".theme-desk-btn");
+    expect(deskBtn).toMatch(/background-color:\s*var\(--btn-shadow-bg\)/);
+    expect(deskBtn).toMatch(/border-color:\s*var\(--btn-shadow-border\)/);
+    expect(deskBtn).toMatch(/color:\s*var\(--ink-desk\)/);
+    expect(deskBtn).toMatch(/transition:[\s\S]*var\(--motion-state\)/);
+    expect(ruleBody(COMPONENTS, ".theme-desk-icon")).toMatch(
+      /color:\s*var\(--lamp-accent\)/,
+    );
+
+    const success = ruleBody(COMPONENTS, ".theme-status-success");
+    expect(success).toMatch(/color:\s*var\(--ink-success\)/);
+    expect(success).toMatch(/border-color:\s*var\(--ink-success\)/);
+    expect(ruleBody(COMPONENTS, ".theme-status-danger")).toMatch(
+      /color:\s*var\(--ink-danger\)/,
+    );
+
+    expect(ruleBody(COMPONENTS, ".theme-paper-ink")).toMatch(
+      /color:\s*var\(--paper-ink\)/,
+    );
+    expect(ruleBody(COMPONENTS, ".theme-paper-ink-2")).toMatch(
+      /color:\s*var\(--paper-ink-2\)/,
+    );
+    const paperBtn = ruleBody(COMPONENTS, ".theme-paper-btn");
+    expect(paperBtn).toMatch(/background-color:\s*var\(--paper-2-bg\)/);
+    expect(paperBtn).toMatch(/border-color:\s*var\(--paper-line\)/);
+    expect(paperBtn).toMatch(/color:\s*var\(--paper-ink\)/);
+    expect(paperBtn).toMatch(/transition:[\s\S]*var\(--motion-state\)/);
+    expect(paperBtn).not.toMatch(/var\(--surface\)/);
+
+    const paperInput = ruleBody(COMPONENTS, ".theme-paper-input");
+    expect(paperInput).toMatch(/background-color:\s*var\(--paper-2-bg\)/);
+    expect(paperInput).toMatch(/border-color:\s*var\(--paper-line\)/);
+    expect(paperInput).toMatch(/color:\s*var\(--paper-ink\)/);
+    expect(COMPONENTS).toMatch(
+      /\.theme-paper-input::placeholder,[\s\S]*color:\s*var\(--paper-ink-2\)/,
+    );
+    const radio = ruleBody(
+      COMPONENTS,
+      'input[type="radio"].theme-paper-radio',
+    );
+    expect(radio).toMatch(/background-color:\s*var\(--paper-2-bg\)/);
+    expect(radio).toMatch(/border-color:\s*var\(--paper-line\)/);
+    const radioChecked = ruleBody(
+      COMPONENTS,
+      'input[type="radio"].theme-paper-radio:checked',
+    );
+    expect(radioChecked).toMatch(
+      /background-color:\s*var\(--paper-radio-checked-bg\)/,
+    );
+    expect(radioChecked).toMatch(/border-color:\s*var\(--lamp-accent\)/);
+
+    const badge = ruleBody(COMPONENTS, ".theme-active-badge");
+    expect(badge).toMatch(/background-color:\s*var\(--badge-bg\)/);
+    expect(badge).toMatch(/border-color:\s*var\(--badge-border\)/);
+    expect(badge).toMatch(/color:\s*var\(--badge-ink\)/);
+    expect(badge).not.toMatch(/text-transform/u);
+    expect(badge).not.toMatch(/background-color:\s*var\(--accent\)/u);
+    expect(badge.replace(/max-width/gu, "")).not.toMatch(/width:\s*100%/u);
+
+    const diffAfter = ruleBody(COMPONENTS, ".theme-diff-after");
+    expect(diffAfter).toMatch(/background-color:\s*var\(--diff-after-bg\)/);
+    expect(diffAfter).toMatch(/border-color:\s*var\(--ink-success\)/);
+    expect(diffAfter).toMatch(/color:\s*var\(--paper-ink\)/);
+
+    const menu = ruleBody(COMPONENTS, ".theme-menu");
+    expect(menu).toMatch(/background-color:\s*var\(--menu-bg\)/);
+    expect(menu).toMatch(/border-color:\s*var\(--menu-border\)/);
+    expect(menu).toMatch(/color:\s*var\(--paper-ink\)/);
+
+    const navActive = ruleBody(COMPONENTS, ".nav-bookmark-active");
+    expect(navActive).toMatch(/background-color:\s*var\(--badge-bg\)/);
+    expect(navActive).toMatch(/border-color:\s*var\(--badge-border\)/);
+    expect(navActive).toMatch(/color:\s*var\(--badge-ink\)/);
+    expect(navActive).toMatch(/box-shadow:\s*var\(--nav-bookmark-shadow\)/);
+
+    const toggleOn = ruleBody(COMPONENTS, ".lamp-toggle-on");
+    expect(toggleOn).toMatch(/background-color:\s*var\(--lamp-toggle-on-bg\)/);
+    expect(toggleOn).toMatch(/border-color:\s*var\(--lamp-toggle-on-border\)/);
+    expect(toggleOn).toMatch(/color:\s*var\(--lamp-toggle-on-ink\)/);
+    expect(toggleOn).toMatch(/box-shadow:\s*var\(--lamp-toggle-on-shadow\)/);
+    // Старое состояние [aria-pressed="true"] оставлено только для совместимости
+    // и не задаёт собственных фона/тени/цвета; новый класс макета перебивает его.
+    const legacyPressed = ruleBody(
+      COMPONENTS,
+      '.lamp-toggle[aria-pressed="true"]',
+    );
+    expect(legacyPressed).toMatch(/border-color:\s*var\(--lamp-border\)/);
+    expect(legacyPressed).not.toMatch(/background|box-shadow/u);
+    expect(legacyPressed).not.toMatch(/(?:^|[;\s])color\s*:/u);
+    expect(COMPONENTS).toContain(".lamp-toggle.lamp-toggle-on");
+  });
+
+  it("оформляет освещённую карточку с ореолом и отключает ореол/тени в Daylight", () => {
+    const active = ruleBody(COMPONENTS, ".lamp-active");
+    expect(active).toMatch(/position:\s*relative/);
+    expect(active).toMatch(/overflow:\s*hidden/);
+    expect(active).toMatch(/background-color:\s*var\(--paper-bg\)/);
+    expect(active).toMatch(/border-color:\s*var\(--paper-border\)/);
+    expect(active).toMatch(/box-shadow:\s*var\(--lamp-active-shadow\)/);
+
+    const activeBefore = ruleBody(COMPONENTS, ".lamp-active::before");
+    expect(activeBefore).toMatch(/content:\s*""/);
+    expect(activeBefore).toMatch(/position:\s*absolute/);
+    expect(activeBefore).toMatch(/inset:\s*0/);
+    expect(activeBefore).toMatch(/pointer-events:\s*none/);
+    expect(activeBefore).toMatch(/background:\s*var\(--lamp-active-glow\)/);
+    expect(activeBefore).toMatch(
+      /animation:\s*lamp-breathe var\(--motion-lamp\) var\(--ease-motion\) infinite/,
+    );
+
+    expect(
+      ruleBody(COMPONENTS, ':root[data-lamp="daylight"] .lamp-active'),
+    ).toMatch(/box-shadow:\s*none/);
+    const daylightBefore = ruleBody(
+      COMPONENTS,
+      ':root[data-lamp="daylight"] .lamp-active::before',
+    );
+    expect(daylightBefore).toMatch(/opacity:\s*0/);
+    expect(daylightBefore).toMatch(/animation:\s*none/);
+
+    const shadowCard = ruleBody(COMPONENTS, ".lamp-shadow-card");
+    expect(shadowCard).toMatch(/background-color:\s*var\(--card-shadow-bg\)/);
+    expect(shadowCard).toMatch(/border-color:\s*var\(--card-shadow-border\)/);
+    expect(shadowCard).toMatch(/color:\s*var\(--ink-desk\)/);
+    expect(shadowCard).toMatch(/transition:[\s\S]*var\(--motion-surface\)/);
+
+    const searchCard = ruleBody(
+      COMPONENTS,
+      'input[type="search"].lamp-shadow-card',
+    );
+    expect(searchCard).toMatch(/background-color:\s*var\(--card-shadow-bg\)/);
+    expect(searchCard).toMatch(
+      /border-color:\s*var\(--card-shadow-border\)/,
+    );
+    expect(searchCard).toMatch(/color:\s*var\(--ink-desk\)/);
+    expect(COMPONENTS).toMatch(
+      /input\[type="search"\]\.lamp-shadow-card::placeholder\s*\{[^}]*color:\s*var\(--ink-desk-2\)/s,
+    );
+  });
+
+  it("рисует «корешок» тонкой полосой 6×80 px у левого края вместо круглой кнопки 44×44", () => {
+    const spine = ruleBody(COMPONENTS, ".app-layout__spine");
+    expect(spine).toMatch(/position:\s*fixed/);
+    expect(spine).toMatch(/left:\s*0/);
+    expect(spine).toMatch(/width:\s*6px/);
+    expect(spine).toMatch(/height:\s*80px/);
+    expect(spine).toMatch(/border-radius:\s*0 var\(--radius-pill\) var\(--radius-pill\) 0/);
+    expect(spine).toMatch(/background-color:\s*var\(--spine-pull-bg\)/);
+    expect(spine).not.toMatch(/min-width:\s*var\(--tap-min\)/);
+    expect(spine).not.toMatch(/min-height:\s*var\(--tap-min\)/);
+    expect(spine).not.toMatch(/width:\s*var\(--tap-min\)/);
+    expect(spine).not.toMatch(/transform:/);
+    expect(ruleBody(COMPONENTS, ".app-layout__spine:hover")).toMatch(/width:\s*10px/);
+    expect(ruleBody(COMPONENTS, ".app-layout__spine:focus-visible")).toMatch(
+      /outline:\s*var\(--focus-ring\)/,
+    );
+    /*
+     * Полоса и её hover-расширение (10 px) лежат в левом поле экрана
+     * (padding-left 16 px) и не перекрывают карточки/текст.
+     */
+    expect(ruleBody(COMPONENTS, ".screen")).toMatch(
+      /padding:[\s\S]*calc\(var\(--space-4\) \+ var\(--safe-left\)\)/,
+    );
+  });
+
+  it("оформляет меню-переплёт: notebook-spine, ребристая полоса, ширина 288 px и nav-bookmark-active", () => {
+    const spine = ruleBody(COMPONENTS, ".notebook-spine");
+    expect(spine).toMatch(/background-color:\s*var\(--bg-desk\)/);
+    expect(spine).toMatch(/border-right:\s*1px solid var\(--border-header\)/);
+    expect(spine).toMatch(/box-shadow:\s*var\(--notebook-spine-shadow\)/);
+    const rib = ruleBody(COMPONENTS, ".spine-edge-rib");
+    expect(rib).toMatch(/position:\s*absolute/);
+    expect(rib).toMatch(/repeating-linear-gradient/);
+    expect(rib).toMatch(/var\(--spine-rib-line\)/);
+    expect(ruleBody(COMPONENTS, ".binding-drawer__panel")).toMatch(/width:\s*288px/);
+    expect(ruleBody(COMPONENTS, ".binding-drawer__eyebrow")).toMatch(
+      /font-size:\s*var\(--font-size-label-sm\)/,
+    );
+    expect(ruleBody(COMPONENTS, ".binding-drawer__title")).toMatch(
+      /font-size:\s*var\(--font-size-headline-md\)/,
+    );
+    expect(ruleBody(COMPONENTS, ".binding-drawer__count")).toMatch(
+      /font-variant-numeric:\s*tabular-nums/,
+    );
+  });
+
+  it("задаёт движение макета: lamp-breathe, record-glow, page-turn, подъём и волну", () => {
+    const css = stripComments(COMPONENTS);
+    for (const keyframes of [
+      "lamp-breathe",
+      "record-glow",
+      "recDotPulse",
+      "pageTurnOut",
+      "pageTurnIn",
+      "bookRise",
+      "wavePulse",
+    ]) {
+      expect(css, `нет @keyframes ${keyframes}`).toMatch(
+        new RegExp(`@keyframes\\s+${keyframes}\\s*\\{`, "u"),
+      );
+    }
+    expect(css).toMatch(
+      /@keyframes lamp-breathe\s*\{[^}]*0%,\s*100%\s*\{[^}]*opacity:\s*0\.88;[^}]*transform:\s*scale\(1\);[^}]*\}[^}]*50%\s*\{[^}]*opacity:\s*1;[^}]*transform:\s*scale\(1\.02\);/su,
+    );
+    expect(css).toMatch(
+      /@keyframes record-glow\s*\{\s*0%,\s*100%\s*\{\s*box-shadow:\s*var\(--record-glow-shadow-start\);\s*\}\s*50%\s*\{\s*box-shadow:\s*var\(--record-glow-shadow-mid\);\s*\}\s*\}/su,
+    );
+
+    const bookRising = ruleBody(COMPONENTS, ".book-rising");
+    expect(bookRising).toMatch(
+      /animation:\s*bookRise var\(--motion-book-rise\) var\(--ease-page\) forwards/,
+    );
+    expect(ruleBody(COMPONENTS, ".page-turning-out")).toMatch(
+      /animation:\s*pageTurnOut var\(--motion-page-out\) var\(--ease-page-out\) forwards/,
+    );
+    expect(ruleBody(COMPONENTS, ".page-turning-in")).toMatch(
+      /animation:\s*pageTurnIn var\(--motion-page-in\) var\(--ease-page\) forwards/,
+    );
+    expect(ruleBody(COMPONENTS, ".record-lit")).toMatch(
+      /animation:\s*record-glow var\(--motion-record\) var\(--ease-motion\) infinite/,
+    );
+    expect(ruleBody(COMPONENTS, '.record-lit')).not.toMatch(/animation-delay/);
+    expect(
+      ruleBody(COMPONENTS, ':root[data-lamp="daylight"] .record-lit'),
+    ).toMatch(/animation:\s*none/);
+    expect(ruleBody(COMPONENTS, ".rec-dot-pulse")).toMatch(
+      /animation:\s*recDotPulse var\(--motion-rec-dot\) var\(--ease-motion\) infinite/,
+    );
+    expect(ruleBody(COMPONENTS, ".wave-recording .wave-bar")).toMatch(
+      /animation:\s*wavePulse var\(--motion-wave\) var\(--ease-motion\) infinite/,
+    );
+
+    // Длительности берутся только из токенов движения (150/220/220/280/320/720 ms
+    // и 5.5s/4.5s/1s), без магических значений и animation-delay.
+    expect(css).not.toMatch(/\b\d+(?:\.\d+)?m?s\b/u);
+    expect(css).not.toMatch(/animation-delay\s*:/u);
+    for (const token of [
+      "--motion-state",
+      "--motion-surface",
+      "--motion-page-out",
+      "--motion-page-in",
+      "--motion-book-rise",
+      "--motion-wave",
+      "--motion-lamp",
+      "--motion-record",
+      "--motion-rec-dot",
+    ]) {
+      expect(EVENING_VARS[token], token).toBeDefined();
+      expect(DAYLIGHT_VARS[token], token).toBeDefined();
+    }
   });
 });

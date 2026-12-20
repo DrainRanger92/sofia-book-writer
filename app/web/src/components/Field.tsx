@@ -56,7 +56,7 @@ export function Field({
     autoComplete,
     "aria-invalid": error ? true : undefined,
     "aria-describedby": describedBy,
-    className: "field__control",
+    className: "field__control theme-paper-input",
     onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       onChange(event.target.value);
     },

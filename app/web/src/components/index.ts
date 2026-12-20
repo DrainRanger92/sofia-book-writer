@@ -1,3 +1,9 @@
+export { ActionSheet } from "./ActionSheet";
+export type {
+  ActionSheetItem,
+  ActionSheetProps,
+  ActionSheetTone,
+} from "./ActionSheet";
 export { AppLayout } from "./AppLayout";
 export type { AppLayoutProps } from "./AppLayout";
 export { Badge, StatusBadge } from "./Badge";

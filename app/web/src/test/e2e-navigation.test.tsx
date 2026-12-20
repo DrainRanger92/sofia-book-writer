@@ -201,8 +201,12 @@ describe("e2e TMA: шапка, меню и лампа", () => {
     ).toHaveAttribute("aria-hidden", "true");
     expect(telegram.isBackVisible()).toBe(true);
     expect(
-      within(drawer).getByRole("link", { name: "Глава" }),
+      within(drawer).getByRole("link", { name: CHAPTER_TITLE }),
     ).toHaveAttribute("href", PATHS.chapter(chapterId));
+    expect(within(drawer).getByText("Лист")).toBeInTheDocument();
+    expect(
+      within(drawer).getByText("Переключайтесь между листами — активный всегда подсвечен лампой."),
+    ).toBeInTheDocument();
     expect(
       within(drawer).getByRole("link", { name: "Оглавление" }),
     ).toHaveAttribute("aria-current", "page");

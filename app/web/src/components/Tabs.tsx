@@ -97,7 +97,7 @@ export function Tabs({
     <TabsContext.Provider value={{ baseId, value }}>
       <div className={classes}>
         <div
-          className="tabs__list"
+          className="tabs__list lamp-shadow-card"
           role="tablist"
           aria-label={ariaLabel}
           aria-labelledby={ariaLabelledBy}
@@ -114,7 +114,9 @@ export function Tabs({
                 type="button"
                 role="tab"
                 id={`${baseId}-tab-${item.id}`}
-                className="tabs__tab"
+                className={
+                  selected ? "tabs__tab theme-active-badge" : "tabs__tab"
+                }
                 aria-selected={selected}
                 aria-controls={`${baseId}-panel-${item.id}`}
                 tabIndex={selected ? 0 : -1}

@@ -57,6 +57,74 @@
   --warning: #E7B75F;
   --warning-soft: #3A2F20;
 
+  /* Токены макета «Yasnaya Polyana & Lamp» (code.html): стол, шапка,
+     освещённая бумага, неактивные карточки, бейджи, меню и семантика. */
+  --bg-desk: #1E1915;
+  --bg-header: rgba(36, 30, 25, 0.94);
+  --border-header: #382F27;
+  --ink-desk: #F5EFE6;
+  --ink-desk-2: #A69B8E;
+  --card-shadow-bg: #25201B;
+  --card-shadow-border: #362E26;
+  --btn-shadow-bg: #312922;
+  --btn-shadow-border: #463B31;
+  --paper-bg: #30281E;
+  --paper-2-bg: #3E3326;
+  --paper-border: rgba(235, 200, 108, 0.38);
+  --paper-line: #574835;
+  --paper-ink: #FBF4EA;
+  --paper-ink-2: #C8B9A6;
+  --badge-bg: rgba(235, 200, 108, 0.14);
+  --badge-border: rgba(235, 200, 108, 0.42);
+  --badge-ink: #F2D27A;
+  --lamp-accent: #EED078;
+  --menu-bg: #2C241B;
+  --menu-border: #4D3F2F;
+  --ink-success: #6EC48C;
+  --ink-danger: #F28B82;
+
+  /* Радиальные фоны стола, ореол и тени освещённой карточки, свечение записи */
+  --desk-vignette-image:
+    radial-gradient(
+      ellipse 90% 48% at 50% 18%,
+      rgba(242, 208, 112, 0.14),
+      rgba(224, 190, 96, 0.04) 48%,
+      transparent 76%
+    ),
+    radial-gradient(
+      ellipse 120% 90% at 50% 60%,
+      transparent 50%,
+      rgba(0, 0, 0, 0.34) 100%
+    );
+  --lamp-active-shadow:
+    inset 0 1px 0 rgba(255, 232, 164, 0.24),
+    0 16px 36px -8px rgba(0, 0, 0, 0.52),
+    0 0 36px -6px rgba(242, 208, 112, 0.18);
+  --lamp-active-glow:
+    radial-gradient(
+      ellipse 105% 78% at 50% -8%,
+      rgba(248, 218, 130, 0.20),
+      rgba(232, 198, 104, 0.07) 52%,
+      transparent 82%
+    );
+  --paper-radio-checked-bg: #8C3B2B;
+  --diff-after-bg: rgba(46, 107, 69, 0.14);
+  --nav-bookmark-shadow: 0 0 18px -4px rgba(242, 208, 112, 0.28);
+  --lamp-toggle-on-bg: #352B1E;
+  --lamp-toggle-on-border: rgba(235, 200, 108, 0.62);
+  --lamp-toggle-on-ink: #FBF4EA;
+  --lamp-toggle-on-shadow: 0 0 16px -2px rgba(242, 208, 112, 0.30);
+  --record-glow-shadow-start:
+    0 4px 14px -2px rgba(140, 59, 43, 0.42),
+    0 0 18px -3px rgba(242, 208, 112, 0.28);
+  --record-glow-shadow-mid:
+    0 6px 22px -2px rgba(140, 59, 43, 0.54),
+    0 0 28px -2px rgba(242, 208, 112, 0.44);
+  /* «Корешок»-полоса у левого края, рёбра меню-переплёта и его тень */
+  --spine-pull-bg: rgba(242, 210, 122, 0.45);
+  --spine-rib-line: rgba(235, 200, 108, 0.22);
+  --notebook-spine-shadow: 12px 0 36px rgba(0, 0, 0, 0.45);
+
   /* Свет лампы и тонкие книжные границы */
   --lamp-glow: rgba(248, 218, 130, 0.20);
   --lamp-border: rgba(235, 200, 108, 0.38);
@@ -158,6 +226,12 @@
   --motion-page-in: 280ms;
   --motion-book-rise: 320ms;
   --motion-wave: 720ms;
+  --motion-lamp: 5.5s;
+  --motion-record: 4.5s;
+  --motion-rec-dot: 1s;
+  --ease-motion: ease-in-out;
+  --ease-page: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-page-out: ease-in;
   --ease-state: ease-out;
   --ease-surface: cubic-bezier(0.2, 0, 0, 1);
   --transition-fast: var(--motion-state);
@@ -212,6 +286,53 @@
   --success-soft: #E3F0E7;
   --warning: #B87D14;
   --warning-soft: #F7EBD2;
+
+  /* Токены макета для Daylight (code.html, data-lamp="day") */
+  --bg-desk: #F7F3EB;
+  --bg-header: rgba(255, 253, 249, 0.95);
+  --border-header: #DFD6C7;
+  --ink-desk: #221E1A;
+  --ink-desk-2: #6B6258;
+  --card-shadow-bg: #FFFDF9;
+  --card-shadow-border: #DFD6C7;
+  --btn-shadow-bg: #EFE9DD;
+  --btn-shadow-border: #DFD6C7;
+  --paper-bg: #FFFDF9;
+  --paper-2-bg: #EFE9DD;
+  --paper-border: rgba(140, 59, 43, 0.6);
+  --paper-line: #DFD6C7;
+  --paper-ink: #221E1A;
+  --paper-ink-2: #6B6258;
+  --badge-bg: #F4E4DE;
+  --badge-border: rgba(140, 59, 43, 0.4);
+  --badge-ink: #8C3B2B;
+  --lamp-accent: #8C3B2B;
+  --menu-bg: #FFFDF9;
+  --menu-border: #DFD6C7;
+  --ink-success: #2E6B45;
+  --ink-danger: #B33A3A;
+
+  /* В Daylight стол чистый: радиальный фон и ореол отключены */
+  --desk-vignette-image: none;
+  --lamp-active-shadow: none;
+  --lamp-active-glow: none;
+  --paper-radio-checked-bg: #8C3B2B;
+  --diff-after-bg: rgba(46, 107, 69, 0.14);
+  --nav-bookmark-shadow: 0 0 18px -4px rgba(242, 208, 112, 0.28);
+  --lamp-toggle-on-bg: #352B1E;
+  --lamp-toggle-on-border: rgba(235, 200, 108, 0.62);
+  --lamp-toggle-on-ink: #FBF4EA;
+  --lamp-toggle-on-shadow: 0 0 16px -2px rgba(242, 208, 112, 0.30);
+  --record-glow-shadow-start:
+    0 4px 14px -2px rgba(140, 59, 43, 0.42),
+    0 0 18px -3px rgba(242, 208, 112, 0.28);
+  --record-glow-shadow-mid:
+    0 6px 22px -2px rgba(140, 59, 43, 0.54),
+    0 0 28px -2px rgba(242, 208, 112, 0.44);
+  /* «Корешок»-полоса у левого края, рёбра меню-переплёта и его тень */
+  --spine-pull-bg: rgba(140, 59, 43, 0.45);
+  --spine-rib-line: rgba(235, 200, 108, 0.22);
+  --notebook-spine-shadow: 12px 0 36px rgba(0, 0, 0, 0.45);
 
   /* В Daylight активные элементы выделяет терракотовая граница */
   --lamp-glow: rgba(140, 59, 43, 0.10);
