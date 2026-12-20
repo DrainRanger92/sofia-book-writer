@@ -2,6 +2,7 @@ import {
   Fragment,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -167,6 +168,13 @@ function parseParagraphIndex(search: string): number | undefined {
   return Number.isSafeInteger(value) ? value : undefined;
 }
 
+/** Заголовок шторки «Правка главы» / «Правка абзаца N» (область — в заголовке). */
+function editSheetTitle(paragraphIndex: number | undefined): string {
+  return paragraphIndex === undefined
+    ? "Правка главы"
+    : `Правка абзаца ${paragraphIndex + 1}`;
+}
+
 /** Уведомление о применённой правке, переданное навигацией после закрытия шторки. */
 function readAppliedNotice(state: unknown): string | null {
   if (typeof state !== "object" || state === null || !("editNotice" in state)) {
@@ -330,7 +338,7 @@ export function ChapterScreen(props: ChapterScreenProps = {}): ReactNode {
     editChapterId !== undefined ? (
       <EditSheet
         key={`edit-${editChapterId}-${paragraphIndex ?? "all"}`}
-        title="Правка главы"
+        title={editSheetTitle(paragraphIndex)}
         onClose={() => {
           navigate(PATHS.chapter(editChapterId));
         }}
@@ -345,7 +353,9 @@ export function ChapterScreen(props: ChapterScreenProps = {}): ReactNode {
     ) : previewEditId !== undefined ? (
       <EditSheet
         key={`preview-${previewEditId}`}
-        title="Предпросмотр правки"
+        title={editSheetTitle(
+          readEditScope(previewEditId)?.paragraphIndex ?? undefined,
+        )}
         onClose={() => {
           const hint = readEditChapter(previewEditId);
           navigate(hint ? PATHS.chapter(hint) : PATHS.home);
@@ -1097,7 +1107,9 @@ const RECORDING_CANCELLED_MESSAGE = "Запись отменена.";
 const SENDING_MESSAGE = "Готовлю правку…";
 const UNAVAILABLE_MESSAGE =
   "Запись голоса недоступна. Опишите правку текстом — так тоже работает.";
-const SCOPE_HINT = "Изменения коснутся только выбранного абзаца.";
+const EDIT_INSTRUCTION_DESCRIPTION =
+  "Скажите, что изменить: «сократи первый абзац» или «переставь финал в начало».";
+const EDIT_TEXT_PLACEHOLDER = "Опишите правку текстом…";
 const PREVIEW_LOAD_FAILED_MESSAGE =
   "Не удалось загрузить предпросмотр. Попробуйте ещё раз.";
 const APPLY_FAILED_MESSAGE = "Не удалось применить правку. Попробуйте ещё раз.";
@@ -1232,6 +1244,7 @@ function EditInstructionStep({
   const [activationError, setActivationError] = useState<unknown>(null);
   const [activationLoading, setActivationLoading] = useState(false);
   const [activated, setActivated] = useState(false);
+  const textErrorId = useId();
 
   const startedAtRef = useRef(0);
   const startingRef = useRef(false);
@@ -1610,19 +1623,6 @@ function EditInstructionStep({
 
       {data && ready ? (
         <>
-          <p className="edit__chapter">
-            {`Глава: ${data.chapter.title} · ${wordsLabel(data.chapter.wordCount)}`}
-          </p>
-
-          {paragraphIndex !== undefined ? (
-            <div className="edit-sheet__scope" role="note">
-              <p className="edit-sheet__scope-title">
-                {`Правка абзаца ${paragraphIndex + 1}`}
-              </p>
-              <p className="edit-sheet__scope-text">{SCOPE_HINT}</p>
-            </div>
-          ) : null}
-
           <SegmentedTabs
             items={[
               { id: "voice", label: "Голосом" },
@@ -1635,11 +1635,8 @@ function EditInstructionStep({
             ariaLabel="Способ инструкции"
           >
             <TabsPanel tabId="voice" className="edit__panel">
-              <h3 className="edit__panel-title">Инструкция голосом</h3>
-              <p className="edit__hint">
-                Скажите, что изменить в главе: «сократи первый абзац»,
-                «переставь финал в начало». План появится на следующем шаге —
-                текст изменится только после «Применить».
+              <p className="edit__desc theme-paper-ink-2">
+                {EDIT_INSTRUCTION_DESCRIPTION}
               </p>
 
               {unavailable ? (
@@ -1723,31 +1720,38 @@ function EditInstructionStep({
             </TabsPanel>
 
             <TabsPanel tabId="text" className="edit__panel">
-              <h3 className="edit__panel-title">Инструкция текстом</h3>
-              <Field
-                label="Что изменить в главе"
+              <textarea
+                className="field__control theme-paper-input edit__textarea"
+                aria-label="Что изменить в главе"
                 value={text}
-                onChange={(value) => {
-                  setText(value);
+                onChange={(event) => {
+                  setText(event.target.value);
                   setTextError(null);
                   setTextServerError(null);
                   // Инструкция изменилась — это новая попытка, а не повтор.
                   textKeyRef.current = null;
                 }}
-                placeholder="Например: сократи первый абзац и переставь финал в начало."
-                error={textError ?? undefined}
-                multiline
-                rows={5}
+                placeholder={EDIT_TEXT_PLACEHOLDER}
+                rows={3}
                 maxLength={EDIT_INSTRUCTION_MAX_LENGTH}
                 disabled={sending !== null}
+                aria-invalid={textError ? true : undefined}
+                aria-describedby={textError ? textErrorId : undefined}
               />
+              {textError ? (
+                <p className="field__error" id={textErrorId} role="alert">
+                  {textError}
+                </p>
+              ) : null}
               <Button
                 variant="primary"
                 fullWidth
+                className="record-lit"
                 loading={sending === "text"}
                 disabled={busy || sending !== null}
                 onClick={() => void submitText()}
               >
+                <Icon name="auto_fix_high" />
                 Составить план
               </Button>
 
@@ -1909,44 +1913,50 @@ function EditPreviewStep({ editId }: EditPreviewStepProps): ReactNode {
 
       {data ? (
         <>
-          <section className="edit-preview" aria-labelledby="edit-preview-summary">
-            <h3 className="edit-preview__title" id="edit-preview-summary">
-              Что изменится
-            </h3>
-            <p className="edit-preview__summary">{data.summary}</p>
-            <p className="edit-preview__meta">
-              {`Абзац ${data.fragment.paragraphIndex + 1} · глава «${data.chapterTitle}»`}
+          <div className="edit-preview">
+            <p className="edit-preview__summary theme-paper-ink-2">
+              {`Абзац ${data.fragment.paragraphIndex + 1} · ${data.summary}`}
             </p>
             <div className="edit-preview__fragment">
-              <div className="edit-preview__fragment-part edit-preview__fragment-part--before">
-                <h4 className="edit-preview__fragment-title">ДО</h4>
-                <p className="edit-preview__fragment-text">{data.fragment.before}</p>
+              <div className="edit-preview__fragment-part edit-preview__fragment-part--before theme-paper-btn">
+                <span className="edit-preview__fragment-title theme-paper-ink-2">
+                  ДО
+                </span>
+                <p className="edit-preview__fragment-text theme-paper-ink">
+                  {data.fragment.before}
+                </p>
               </div>
-              <div className="edit-preview__fragment-part edit-preview__fragment-part--after">
-                <h4 className="edit-preview__fragment-title">ПОСЛЕ</h4>
-                <p className="edit-preview__fragment-text">{data.fragment.after}</p>
+              <div className="edit-preview__fragment-part edit-preview__fragment-part--after theme-diff-after">
+                <span className="edit-preview__fragment-title theme-status-success">
+                  ПОСЛЕ
+                </span>
+                <p className="edit-preview__fragment-text theme-paper-ink">
+                  {data.fragment.after}
+                </p>
               </div>
             </div>
-          </section>
+          </div>
 
           <div className="edit-preview__actions">
             <Button
-              variant="primary"
-              fullWidth
-              loading={applyMutation.isPending}
-              disabled={busy}
-              onClick={runApply}
-            >
-              Применить
-            </Button>
-            <Button
               variant="secondary"
               fullWidth
+              className="theme-paper-btn"
               loading={rejectMutation.isPending}
               disabled={busy}
               onClick={runReject}
             >
               Назад
+            </Button>
+            <Button
+              variant="primary"
+              fullWidth
+              className="record-lit"
+              loading={applyMutation.isPending}
+              disabled={busy}
+              onClick={runApply}
+            >
+              Применить
             </Button>
           </div>
 

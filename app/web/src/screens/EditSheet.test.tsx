@@ -32,6 +32,7 @@ import { EDITS_AUDIO_PATH, EDITS_TEXT_PATH } from "../api/edits";
 import { createAppQueryClient, queryKeys } from "../api/query";
 import type { AudioUploader } from "../api/upload";
 import { rememberEditChapter, readEditChapter } from "../lib/edit-chapter";
+import { EDIT_INSTRUCTION_MAX_LENGTH } from "../lib/validation";
 import type { VoiceRecorder } from "../media/recorder";
 import { ChapterScreen } from "./ChapterScreen";
 import { TelegramProvider } from "../telegram/context";
@@ -60,6 +61,9 @@ const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const OTHER_EDIT_ID = "33333333-3333-4333-8333-333333333333";
 const NO_EDITS_MESSAGE = "Не найдено.";
+const INSTRUCTION_DESCRIPTION =
+  "Скажите, что изменить: «сократи первый абзац» или «переставь финал в начало».";
+const TEXT_PLACEHOLDER = "Опишите правку текстом…";
 
 function createServer(
   overrides: Partial<FakeEditServerOptions> = {},
@@ -192,9 +196,20 @@ describe("шторка «Правка главы»: шаг инструкции"
     const server = createServer();
     renderSheet({ server });
 
+    const dialog = await screen.findByRole("dialog", { name: "Правка главы" });
+    expect(dialog).toHaveClass("sheet__panel", "theme-menu");
+    expect(dialog.closest(".edit-sheet")).not.toBeNull();
+    expect(
+      within(dialog).getByRole("heading", { level: 2, name: "Правка главы" }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: "Закрыть" }),
+    ).toBeInTheDocument();
+
     const voiceTab = await screen.findByRole("tab", { name: "Голосом" });
     const textTab = screen.getByRole("tab", { name: "Текстом" });
     expect(voiceTab.closest(".tabs--segmented")).not.toBeNull();
+    expect(voiceTab.closest(".lamp-shadow-card")).not.toBeNull();
     expect(voiceTab).toHaveAttribute("aria-selected", "true");
     expect(textTab).toHaveAttribute("aria-selected", "false");
 
@@ -208,14 +223,33 @@ describe("шторка «Правка главы»: шаг инструкции"
     expect(textPanel).toHaveClass("tabs__panel", "edit__panel");
     expect(voicePanel).not.toHaveAttribute("hidden");
     expect(textPanel).toHaveAttribute("hidden");
-    expect(screen.getByText(/Глава: Начало/u)).toHaveClass("edit__chapter");
+    expect(
+      within(voicePanel as HTMLElement).getByText(INSTRUCTION_DESCRIPTION),
+    ).toHaveClass("edit__desc", "theme-paper-ink-2");
     expect(document.querySelector(".waveform")).not.toBeNull();
+
+    // Лишних заголовков, пояснений и дублирующей плашки области нет.
+    for (const extra of [
+      "Инструкция голосом",
+      "Инструкция текстом",
+      "Изменения коснутся только выбранного абзаца.",
+    ]) {
+      expect(screen.queryByText(extra)).toBeNull();
+    }
+    expect(screen.queryByText(/Глава:/u)).toBeNull();
 
     // Введённый текст не теряется при переключении вкладок.
     await user.click(textTab);
     expect(textPanel).not.toHaveAttribute("hidden");
     expect(voicePanel).toHaveAttribute("hidden");
     const field = screen.getByRole("textbox", { name: "Что изменить в главе" });
+    expect(field).toHaveClass("field__control", "theme-paper-input", "edit__textarea");
+    expect(field).toHaveAttribute("placeholder", TEXT_PLACEHOLDER);
+    expect(field).toHaveAttribute("maxlength", String(EDIT_INSTRUCTION_MAX_LENGTH));
+    expect(screen.queryByText("Что изменить в главе")).toBeNull();
+    const planButton = screen.getByRole("button", { name: "Составить план" });
+    expect(planButton).toHaveClass("button--primary", "record-lit");
+    expect(planButton.querySelector('[data-icon="auto_fix_high"]')).not.toBeNull();
     await user.type(field, "Сократи первый абзац.");
     await user.click(voiceTab);
     expect(voicePanel).not.toHaveAttribute("hidden");
@@ -291,11 +325,9 @@ describe("шторка «Правка главы»: шаг инструкции"
     server.textGate.resolve();
 
     expect(
-      await screen.findByRole("dialog", { name: "Предпросмотр правки" }),
+      await screen.findByText("Абзац 1 · Сократить первый абзац главы."),
     ).toBeInTheDocument();
-    expect(
-      await screen.findByText("Сократить первый абзац главы."),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Правка главы" })).toBeInTheDocument();
     expect(server.callsTo(`/api/edits/${EDIT_ID}`)).toHaveLength(1);
     expect(server.chapters[0]?.text).toBe(
       "Первый абзац главы.\n\nВторой абзац главы.",
@@ -310,10 +342,16 @@ describe("шторка «Правка главы»: шаг инструкции"
       path: `/chapters/${EDIT_CHAPTER_ID}/edit?paragraph=1`,
     });
 
-    expect(await screen.findByText("Правка абзаца 2")).toBeInTheDocument();
+    const dialog = await screen.findByRole("dialog", { name: "Правка абзаца 2" });
     expect(
-      screen.getByText("Изменения коснутся только выбранного абзаца."),
+      within(dialog).getByRole("heading", { level: 2, name: "Правка абзаца 2" }),
     ).toBeInTheDocument();
+    // Область обозначена только заголовком: дублирующей плашки и пояснения нет.
+    expect(screen.getAllByText("Правка абзаца 2")).toHaveLength(1);
+    expect(screen.queryByText("Правка главы")).toBeNull();
+    expect(
+      screen.queryByText("Изменения коснутся только выбранного абзаца."),
+    ).toBeNull();
     await openTextTab();
     await user.type(
       screen.getByRole("textbox", { name: "Что изменить в главе" }),
@@ -339,6 +377,7 @@ describe("шторка «Правка главы»: шаг инструкции"
       path: `/chapters/${EDIT_CHAPTER_ID}/edit?paragraph=abc`,
     });
     await screen.findByRole("tab", { name: "Текстом" });
+    expect(screen.getByRole("dialog", { name: "Правка главы" })).toBeInTheDocument();
     expect(screen.queryByText(/Правка абзаца/u)).toBeNull();
     await openTextTab();
     await user.type(
@@ -484,8 +523,9 @@ describe("шторка «Правка главы»: шаг инструкции"
     await user.click(screen.getByRole("button", { name: "Повторить" }));
 
     expect(
-      await screen.findByRole("dialog", { name: "Предпросмотр правки" }),
+      await screen.findByText("Абзац 1 · Сократить первый абзац главы."),
     ).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Правка главы" })).toBeInTheDocument();
     const requests = server.callsTo(EDITS_TEXT_PATH);
     expect(requests).toHaveLength(2);
     expect(requests[0]?.headers.get("Idempotency-Key")).toBe(
@@ -586,7 +626,7 @@ describe("шторка «Правка главы»: шаг инструкции"
       await Promise.resolve();
     });
     expect(router.state.location.pathname).toBe(`/chapters/${EDIT_CHAPTER_ID}`);
-    expect(screen.queryByRole("dialog", { name: "Предпросмотр правки" })).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(server.callsTo(`/api/edits/${EDIT_ID}`)).toHaveLength(0);
   });
 
@@ -643,11 +683,9 @@ describe("шторка «Правка главы»: голосовая инст�
     server.registerPreview(preview);
     uploader.succeed(preview);
     expect(
-      await screen.findByRole("dialog", { name: "Предпросмотр правки" }),
+      await screen.findByText("Абзац 1 · Сократить первый абзац главы."),
     ).toBeInTheDocument();
-    expect(
-      await screen.findByText("Сократить первый абзац главы."),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Правка главы" })).toBeInTheDocument();
   });
 
   it("правка абзаца голосом передаёт paragraphIndex в запрос загрузчика", async () => {
@@ -661,7 +699,12 @@ describe("шторка «Правка главы»: голосовая инст�
       recorder: harness.recorder,
       uploader,
     });
-    expect(await screen.findByText("Правка абзаца 1")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "Начать запись" }),
+    ).toBeEnabled();
+    expect(
+      screen.getByRole("dialog", { name: "Правка абзаца 1" }),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Начать запись" }));
     await user.click(
       screen.getByRole("button", { name: "Остановить и отправить" }),
@@ -699,8 +742,9 @@ describe("шторка «Правка главы»: голосовая инст�
     server.registerPreview(preview);
     uploader.succeed(preview);
     expect(
-      await screen.findByRole("dialog", { name: "Предпросмотр правки" }),
+      await screen.findByText("Абзац 1 · Сократить первый абзац главы."),
     ).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Правка главы" })).toBeInTheDocument();
   });
 
   it("«Отменить запись» не отправляет аудио", async () => {
@@ -794,51 +838,73 @@ describe("шторка «Правка главы»: шаг предпросмо�
     rememberEditChapter(EDIT_ID, EDIT_CHAPTER_ID);
     renderSheet({ server, path: `/edits/${EDIT_ID}` });
 
+    const dialog = await screen.findByRole("dialog", { name: "Правка главы" });
+    expect(dialog).toHaveClass("sheet__panel", "theme-menu");
     expect(
-      await screen.findByRole("dialog", { name: "Предпросмотр правки" }),
+      within(dialog).getByRole("heading", { level: 2, name: "Правка главы" }),
     ).toBeInTheDocument();
-    const summaryHeading = await screen.findByRole("heading", {
-      level: 3,
-      name: "Что изменится",
-    });
-    expect(summaryHeading).toHaveClass("edit-preview__title");
-    expect(summaryHeading).toHaveAttribute("id", "edit-preview-summary");
-    const section = summaryHeading.closest("section");
-    expect(section).toHaveClass("edit-preview");
-    expect(section).toHaveAttribute("aria-labelledby", "edit-preview-summary");
-    expect(screen.getByText("Переставить финал в начало.")).toHaveClass(
-      "edit-preview__summary",
-    );
-    expect(screen.getByText("Абзац 2 · глава «Начало»")).toHaveClass(
-      "edit-preview__meta",
-    );
+    expect(
+      await within(dialog).findByText(
+        "Абзац 2 · Переставить финал в начало.",
+      ),
+    ).toHaveClass("edit-preview__summary", "theme-paper-ink-2");
 
-    const beforeHeading = screen.getByRole("heading", { level: 4, name: "ДО" });
-    const afterHeading = screen.getByRole("heading", { level: 4, name: "ПОСЛЕ" });
-    expect(beforeHeading).toHaveClass("edit-preview__fragment-title");
-    expect(afterHeading).toHaveClass("edit-preview__fragment-title");
-    expect(
-      beforeHeading.closest(".edit-preview__fragment-part"),
-    ).toHaveClass("edit-preview__fragment-part--before");
-    expect(
-      afterHeading.closest(".edit-preview__fragment-part"),
-    ).toHaveClass("edit-preview__fragment-part--after");
+    // Лишних заголовков и подписей сверх макета нет.
+    expect(screen.queryByText("Что изменится")).toBeNull();
+    expect(screen.queryByText(/глава «/u)).toBeNull();
+    expect(screen.queryByRole("heading", { name: "ДО" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "ПОСЛЕ" })).toBeNull();
+    expect(dialog.querySelector(".edit-preview")).not.toBeNull();
+
+    const beforeLabel = screen.getByText("ДО");
+    const afterLabel = screen.getByText("ПОСЛЕ");
+    expect(beforeLabel).toHaveClass(
+      "edit-preview__fragment-title",
+      "theme-paper-ink-2",
+    );
+    expect(afterLabel).toHaveClass(
+      "edit-preview__fragment-title",
+      "theme-status-success",
+    );
+    const beforeCard = beforeLabel.closest(".edit-preview__fragment-part");
+    const afterCard = afterLabel.closest(".edit-preview__fragment-part");
+    expect(beforeCard).toHaveClass(
+      "edit-preview__fragment-part--before",
+      "theme-paper-btn",
+    );
+    expect(afterCard).toHaveClass(
+      "edit-preview__fragment-part--after",
+      "theme-diff-after",
+    );
 
     const blocks = fragmentBlocks();
     expect(blocks).toHaveLength(2);
     expect(blocks[0]?.textContent).toBe(before);
     expect(blocks[0]?.textContent?.split("\n\n")).toHaveLength(300);
     expect(blocks[1]?.textContent).toBe("Короткий абзац.");
+    expect(blocks[0]).toHaveClass("theme-paper-ink");
+    expect(blocks[1]).toHaveClass("theme-paper-ink");
 
-    expect(screen.getByRole("button", { name: "Применить" })).toHaveClass(
-      "button",
-      "button--primary",
-      "button--full",
-    );
-    expect(screen.getByRole("button", { name: "Назад" })).toHaveClass(
+    const actions = screen
+      .getByRole("button", { name: "Назад" })
+      .closest(".edit-preview__actions");
+    expect(actions).not.toBeNull();
+    const actionButtons = within(actions as HTMLElement).getAllByRole("button");
+    expect(actionButtons.map((button) => button.textContent)).toEqual([
+      "Назад",
+      "Применить",
+    ]);
+    expect(actionButtons[0]).toHaveClass(
       "button",
       "button--secondary",
       "button--full",
+      "theme-paper-btn",
+    );
+    expect(actionButtons[1]).toHaveClass(
+      "button",
+      "button--primary",
+      "button--full",
+      "record-lit",
     );
   });
 
@@ -850,8 +916,10 @@ describe("шторка «Правка главы»: шаг предпросмо�
     rememberEditChapter(EDIT_ID, EDIT_CHAPTER_ID);
     renderSheet({ server, path: `/edits/${EDIT_ID}` });
 
-    expect(await screen.findByText("Переставить финал в начало.")).toBeInTheDocument();
-    expect(screen.getByText("Абзац 1 · глава «Начало»")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Абзац 1 · Переставить финал в начало."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Правка главы" })).toBeInTheDocument();
     const blocks = fragmentBlocks();
     expect(blocks[0]?.textContent).toBe(
       "Первый абзац главы.\n\nВторой абзац главы.",
@@ -861,7 +929,9 @@ describe("шторка «Правка главы»: шаг предпросмо�
 
     cleanup();
     renderSheet({ server, path: `/edits/${EDIT_ID}` });
-    expect(await screen.findByText("Переставить финал в начало.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Абзац 1 · Переставить финал в начало."),
+    ).toBeInTheDocument();
     expect(server.callsTo(`/api/edits/${EDIT_ID}`)).toHaveLength(2);
   });
 
@@ -893,7 +963,7 @@ describe("шторка «Правка главы»: шаг предпросмо�
     rememberEditChapter(EDIT_ID, EDIT_CHAPTER_ID);
     renderSheet({ server, path: `/edits/${EDIT_ID}` });
 
-    const dialog = screen.getByRole("dialog", { name: "Предпросмотр правки" });
+    const dialog = screen.getByRole("dialog", { name: "Правка главы" });
     expect(await within(dialog).findByText(NO_EDITS_MESSAGE)).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "Применить" })).toBeNull();
     expect(within(dialog).queryByRole("button", { name: "Назад" })).toBeNull();
@@ -918,13 +988,13 @@ describe("шторка «Правка главы»: шаг предпросмо�
     };
     renderSheet({ server, path: `/edits/${EDIT_ID}` });
 
-    const dialog = screen.getByRole("dialog", { name: "Предпросмотр правки" });
+    const dialog = screen.getByRole("dialog", { name: "Правка главы" });
     expect(
       await within(dialog).findByText("Сервис временно недоступен."),
     ).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Повторить" }));
     expect(
-      await screen.findByText("Сократить первый абзац главы."),
+      await screen.findByText("Абзац 1 · Сократить первый абзац главы."),
     ).toBeInTheDocument();
   });
 
@@ -953,7 +1023,7 @@ describe("шторка «Правка главы»: шаг предпросмо�
       path: `/edits/${EDIT_ID}`,
       structure,
     });
-    await screen.findByText("Сократить первый абзац главы.");
+    await screen.findByText("Абзац 1 · Сократить первый абзац главы.");
 
     await user.click(screen.getByRole("button", { name: "Применить" }));
 
@@ -996,9 +1066,11 @@ describe("шторка «Правка главы»: шаг предпросмо�
     );
     await user.click(screen.getByRole("button", { name: "Составить план" }));
     expect(
-      await screen.findByRole("dialog", { name: "Предпросмотр правки" }),
+      await screen.findByText("Абзац 1 · Сократить первый абзац главы."),
     ).toBeInTheDocument();
-    await screen.findByText("Сократить первый абзац главы.");
+    expect(
+      screen.getByRole("dialog", { name: "Правка абзаца 2" }),
+    ).toBeInTheDocument();
     const originalText = server.chapters[0]?.text;
 
     server.applyResponse = apiError(
@@ -1013,7 +1085,9 @@ describe("шторка «Правка главы»: шаг предпросмо�
         "Глава изменилась после предпросмотра. Постройте правку заново.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByText("Сократить первый абзац главы.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Абзац 1 · Сократить первый абзац главы."),
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Применить" })).toBeEnabled();
     expect(
       screen.getByRole("link", { name: "Построить правку заново" }),
@@ -1086,7 +1160,7 @@ describe("шторка «Правка главы»: шаг предпросмо�
         server.applyResponse = apiError(item.status, item.code, item.message);
       }
       renderSheet({ server, path: `/edits/${EDIT_ID}` });
-      await screen.findByText("Сократить первый абзац главы.");
+      await screen.findByText("Абзац 1 · Сократить первый абзац главы.");
       const originalText = server.chapters[0]?.text;
       await user.click(screen.getByRole("button", { name: "Применить" }));
 
@@ -1113,9 +1187,11 @@ describe("шторка «Правка главы»: шаг предпросмо�
     );
     await user.click(screen.getByRole("button", { name: "Составить план" }));
     expect(
-      await screen.findByRole("dialog", { name: "Предпросмотр правки" }),
+      await screen.findByText("Абзац 1 · Сократить первый абзац главы."),
     ).toBeInTheDocument();
-    await screen.findByText("Сократить первый абзац главы.");
+    expect(
+      screen.getByRole("dialog", { name: "Правка абзаца 2" }),
+    ).toBeInTheDocument();
     const originalText = server.chapters[0]?.text;
 
     // Перезагрузка `/edits/:editId`: предпросмотр снова из API, область — из подсказки.
@@ -1124,7 +1200,12 @@ describe("шторка «Правка главы»: шаг предпросмо�
       server,
       path: `/edits/${EDIT_ID}`,
     });
-    await screen.findByText("Сократить первый абзац главы.");
+    expect(
+      await screen.findByText("Абзац 1 · Сократить первый абзац главы."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("dialog", { name: "Правка абзаца 2" }),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Назад" }));
 
     await waitFor(() => {
@@ -1135,7 +1216,10 @@ describe("шторка «Правка главы»: шаг предпросмо�
     expect(router.state.location.search).toBe("?paragraph=1");
     expect(server.callsTo(`/api/edits/${EDIT_ID}/reject`)).toHaveLength(1);
     expect(server.chapters[0]?.text).toBe(originalText);
-    expect(await screen.findByText("Правка абзаца 2")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("dialog", { name: "Правка абзаца 2" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Текстом" })).toBeInTheDocument();
   });
 
   it("ошибка отказа показывает русский текст, оставляет предпросмотр и даёт повторить", async () => {
@@ -1149,13 +1233,15 @@ describe("шторка «Правка главы»: шаг предпросмо�
       "Решение по правке уже принято.",
     );
     const { router } = renderSheet({ server, path: `/edits/${EDIT_ID}` });
-    await screen.findByText("Сократить первый абзац главы.");
+    await screen.findByText("Абзац 1 · Сократить первый абзац главы.");
 
     await user.click(screen.getByRole("button", { name: "Назад" }));
     expect(
       await screen.findByText("Решение по правке уже принято."),
     ).toBeInTheDocument();
-    expect(screen.getByText("Сократить первый абзац главы.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Абзац 1 · Сократить первый абзац главы."),
+    ).toBeInTheDocument();
     expect(fragmentBlocks()).toHaveLength(2);
     expect(router.state.location.pathname).toBe(`/edits/${EDIT_ID}`);
 
@@ -1190,6 +1276,34 @@ describe("шторка «Правка главы»: фокус", () => {
     fireEvent.keyDown(close, { key: "Tab", shiftKey: true });
     expect(start).toHaveFocus();
   });
+
+  it("закрывает шторку кнопкой «Закрыть», Escape и фоном", async () => {
+    const server = createServer();
+    renderSheet({ server });
+    let dialog = await screen.findByRole("dialog", { name: "Правка главы" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Закрыть" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    cleanup();
+
+    renderSheet({ server });
+    dialog = await screen.findByRole("dialog", { name: "Правка главы" });
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    cleanup();
+
+    renderSheet({ server });
+    dialog = await screen.findByRole("dialog", { name: "Правка главы" });
+    const backdrop = dialog.parentElement?.querySelector(".sheet__backdrop");
+    expect(backdrop).not.toBeNull();
+    fireEvent.click(backdrop as Element);
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+  });
 });
 
 describe("шторка «Правка главы»: безопасность разметки", () => {
@@ -1209,7 +1323,7 @@ describe("шторка «Правка главы»: безопасность р�
     server.registerPreview(previewResponse());
     rememberEditChapter(EDIT_ID, EDIT_CHAPTER_ID);
     renderSheet({ server, path: `/edits/${EDIT_ID}` });
-    await screen.findByText("Сократить первый абзац главы.");
+    await screen.findByText("Абзац 1 · Сократить первый абзац главы.");
     expect(document.querySelector("[innerHTML]")).toBeNull();
     expect(document.querySelector(".edit-preview__fragment-text")?.textContent).toBe(
       "Первый абзац главы.\n\nВторой абзац главы.",

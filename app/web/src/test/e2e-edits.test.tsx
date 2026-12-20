@@ -92,10 +92,10 @@ describe("e2e TMA: правка главы", () => {
       await screen.findByRole("button", { name: "Остановить и отправить" }),
     );
 
-    const preview = await screen.findByRole("dialog", {
-      name: "Предпросмотр правки",
-    });
-    expect(await within(preview).findByText(EDIT_SUMMARY)).toBeInTheDocument();
+    const previewCaption = `Абзац 2 · ${EDIT_SUMMARY}`;
+    expect(await screen.findByText(previewCaption)).toBeInTheDocument();
+    const preview = screen.getByRole("dialog", { name: "Правка главы" });
+    expect(within(preview).getByText(previewCaption)).toBeInTheDocument();
     expect(within(preview).getByText("ДО")).toBeInTheDocument();
     expect(within(preview).getByText(SECOND_PARAGRAPH)).toBeInTheDocument();
     expect(within(preview).getByText("ПОСЛЕ")).toBeInTheDocument();
@@ -169,7 +169,7 @@ describe("e2e TMA: правка главы", () => {
     const rejected = await proposeEditViaApi(f.aliceClient, EDIT_INSTRUCTION);
     await view.router.navigate(PATHS.editPreview(rejected.editId));
     expect(
-      await screen.findByRole("dialog", { name: "Предпросмотр правки" }),
+      await screen.findByRole("dialog", { name: "Правка главы" }),
     ).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: "Назад" }));
     await waitFor(() => {
@@ -188,10 +188,9 @@ describe("e2e TMA: правка главы", () => {
     const staleText = (await chapterText(f.aliceClient, chapterId)).chapter.text;
     expect(occurrences(staleText, ADDITION)).toBe(1);
     await view.router.navigate(PATHS.editPreview(stale.editId));
-    const stalePreview = await screen.findByRole("dialog", {
-      name: "Предпросмотр правки",
-    });
-    await within(stalePreview).findByText(EDIT_SUMMARY);
+    const staleCaption = `Абзац 2 · ${EDIT_SUMMARY}`;
+    expect(await screen.findByText(staleCaption)).toBeInTheDocument();
+    const stalePreview = screen.getByRole("dialog", { name: "Правка главы" });
     // Фрагмент сохранённого плана не теряется и у устаревшей правки.
     expect(within(stalePreview).getByText("ДО")).toBeInTheDocument();
     expect(within(stalePreview).getByText(SECOND_PARAGRAPH)).toBeInTheDocument();
@@ -202,7 +201,7 @@ describe("e2e TMA: правка главы", () => {
         "Глава изменилась после предпросмотра. Постройте правку заново.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByText(EDIT_SUMMARY)).toBeInTheDocument();
+    expect(screen.getByText(staleCaption)).toBeInTheDocument();
     expect((await chapterText(f.aliceClient, chapterId)).chapter.text).toBe(
       staleText,
     );
@@ -218,12 +217,20 @@ describe("e2e TMA: правка главы", () => {
       "edit_already_decided",
     );
     await view.router.navigate(PATHS.editPreview(decided.editId));
-    await screen.findByText(EDIT_SUMMARY);
+    await waitFor(() => {
+      expect(
+        screen.queryByText(
+          "Глава изменилась после предпросмотра. Постройте правку заново.",
+        ),
+      ).toBeNull();
+    });
+    const decidedCaption = `Абзац 2 · ${EDIT_SUMMARY}`;
+    expect(await screen.findByText(decidedCaption)).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: "Применить" }));
     expect(
       await screen.findByText("Решение по правке уже принято."),
     ).toBeInTheDocument();
-    expect(screen.getByText(EDIT_SUMMARY)).toBeInTheDocument();
+    expect(screen.getByText(decidedCaption)).toBeInTheDocument();
     expect((await chapterText(f.aliceClient, chapterId)).chapter.text).toBe(
       afterDecision,
     );
@@ -280,12 +287,18 @@ describe("e2e TMA: правка главы", () => {
       );
       expect(view.router.state.location.search).toBe("?paragraph=1");
     });
-    const sheet = await screen.findByRole("dialog", { name: "Правка главы" });
+    const sheet = await screen.findByRole("dialog", {
+      name: "Правка абзаца 2",
+    });
     expect(
-      await within(sheet).findByText("Правка абзаца 2"),
+      await within(sheet).findByRole("heading", {
+        level: 2,
+        name: "Правка абзаца 2",
+      }),
     ).toBeInTheDocument();
-
-    await user.click(within(sheet).getByRole("tab", { name: "Текстом" }));
+    await user.click(
+      await within(sheet).findByRole("tab", { name: "Текстом" }),
+    );
     await user.type(
       within(sheet).getByRole("textbox", { name: "Что изменить в главе" }),
       SCOPE_INSTRUCTION,
@@ -294,13 +307,10 @@ describe("e2e TMA: правка главы", () => {
       within(sheet).getByRole("button", { name: "Составить план" }),
     );
 
-    const preview = await screen.findByRole("dialog", {
-      name: "Предпросмотр правки",
-    });
-    expect(await within(preview).findByText(EDIT_SUMMARY)).toBeInTheDocument();
-    expect(
-      within(preview).getByText("Абзац 2 · глава «Глава первая»"),
-    ).toBeInTheDocument();
+    const previewCaption = `Абзац 2 · ${EDIT_SUMMARY}`;
+    expect(await screen.findByText(previewCaption)).toBeInTheDocument();
+    const preview = screen.getByRole("dialog", { name: "Правка абзаца 2" });
+    expect(within(preview).getByText(previewCaption)).toBeInTheDocument();
     expect(within(preview).getByText(SECOND_PARAGRAPH)).toBeInTheDocument();
     expect(within(preview).getByText(EDITED_PARAGRAPH)).toBeInTheDocument();
     const editId = view.router.state.location.pathname.split("/").pop() ?? "";
@@ -316,13 +326,9 @@ describe("e2e TMA: правка главы", () => {
       fixture: f,
       initialEntries: [PATHS.editPreview(editId)],
     });
-    const restored = await screen.findByRole("dialog", {
-      name: "Предпросмотр правки",
-    });
-    expect(await within(restored).findByText(EDIT_SUMMARY)).toBeInTheDocument();
-    expect(
-      within(restored).getByText("Абзац 2 · глава «Глава первая»"),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(previewCaption)).toBeInTheDocument();
+    const restored = screen.getByRole("dialog", { name: "Правка абзаца 2" });
+    expect(within(restored).getByText(previewCaption)).toBeInTheDocument();
     expect(within(restored).getByText(EDITED_PARAGRAPH)).toBeInTheDocument();
 
     // «Назад» — отказ без изменения текста; возврат к шагу инструкции с
@@ -337,10 +343,10 @@ describe("e2e TMA: правка главы", () => {
       expect(reloaded.router.state.location.search).toBe("?paragraph=1");
     });
     const instructionSheet = await screen.findByRole("dialog", {
-      name: "Правка главы",
+      name: "Правка абзаца 2",
     });
     expect(
-      await within(instructionSheet).findByText("Правка абзаца 2"),
+      await within(instructionSheet).findByRole("tab", { name: "Текстом" }),
     ).toBeInTheDocument();
     expect((await chapterText(f.aliceClient, chapterId)).chapter.text).toBe(
       CHAPTER_TEXT,
@@ -373,13 +379,11 @@ describe("e2e TMA: правка главы", () => {
       initialEntries: [PATHS.editParagraph(chapterId, 99)],
     });
     const invalidSheet = await screen.findByRole("dialog", {
-      name: "Правка главы",
+      name: "Правка абзаца 100",
     });
-    expect(
-      await within(invalidSheet).findByText("Правка абзаца 100"),
-    ).toBeInTheDocument();
-
-    await user.click(within(invalidSheet).getByRole("tab", { name: "Текстом" }));
+    await user.click(
+      await within(invalidSheet).findByRole("tab", { name: "Текстом" }),
+    );
     const invalidInput = within(invalidSheet).getByRole("textbox", {
       name: "Что изменить в главе",
     });
@@ -408,11 +412,13 @@ describe("e2e TMA: правка главы", () => {
     await view.router.navigate(PATHS.editParagraph(chapterId, 1));
     await waitFor(() => {
       expect(
-        screen.getByRole("dialog", { name: "Правка главы" }),
-      ).toHaveTextContent("Правка абзаца 2");
+        screen.getByRole("dialog", { name: "Правка абзаца 2" }),
+      ).toBeInTheDocument();
     });
-    const scopeSheet = screen.getByRole("dialog", { name: "Правка главы" });
-    await user.click(within(scopeSheet).getByRole("tab", { name: "Текстом" }));
+    const scopeSheet = screen.getByRole("dialog", { name: "Правка абзаца 2" });
+    await user.click(
+      await within(scopeSheet).findByRole("tab", { name: "Текстом" }),
+    );
     const scopeInput = within(scopeSheet).getByRole("textbox", {
       name: "Что изменить в главе",
     });
@@ -424,9 +430,7 @@ describe("e2e TMA: правка главы", () => {
       await within(scopeSheet).findByText(EDIT_SCOPE_VIOLATION_MESSAGE),
     ).toBeInTheDocument();
     expect(scopeInput).toHaveValue(SCOPE_INSTRUCTION);
-    expect(
-      screen.queryByRole("dialog", { name: "Предпросмотр правки" }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Применить" })).toBeNull();
     expect((await chapterText(f.aliceClient, chapterId)).chapter.text).toBe(
       CHAPTER_TEXT,
     );
@@ -456,9 +460,12 @@ describe("e2e TMA: правка главы", () => {
       fixture: f,
       initialEntries: [PATHS.editParagraph(chapterId, 1)],
     });
-    const sheet = await screen.findByRole("dialog", { name: "Правка главы" });
-    await within(sheet).findByText("Правка абзаца 2");
-    await user.click(within(sheet).getByRole("tab", { name: "Текстом" }));
+    const sheet = await screen.findByRole("dialog", {
+      name: "Правка абзаца 2",
+    });
+    await user.click(
+      await within(sheet).findByRole("tab", { name: "Текстом" }),
+    );
     await user.type(
       within(sheet).getByRole("textbox", { name: "Что изменить в главе" }),
       EDIT_INSTRUCTION,
@@ -467,10 +474,10 @@ describe("e2e TMA: правка главы", () => {
     await user.click(
       within(sheet).getByRole("button", { name: "Составить план" }),
     );
-    const preview = await screen.findByRole("dialog", {
-      name: "Предпросмотр правки",
-    });
-    await within(preview).findByText(EDIT_SUMMARY);
+    const previewCaption = `Абзац 2 · ${EDIT_SUMMARY}`;
+    expect(await screen.findByText(previewCaption)).toBeInTheDocument();
+    const preview = screen.getByRole("dialog", { name: "Правка абзаца 2" });
+    expect(within(preview).getByText(previewCaption)).toBeInTheDocument();
     // Глава меняется после предпросмотра: применение даёт 409 edit_stale.
     await dictateTextViaApi(f.aliceClient, ADDITION);
     const staleText = (await chapterText(f.aliceClient, chapterId)).chapter.text;
@@ -480,7 +487,7 @@ describe("e2e TMA: правка главы", () => {
         "Глава изменилась после предпросмотра. Постройте правку заново.",
       ),
     ).toBeInTheDocument();
-    expect(within(preview).getByText(EDIT_SUMMARY)).toBeInTheDocument();
+    expect(within(preview).getByText(previewCaption)).toBeInTheDocument();
     expect(
       within(preview).getByRole("link", { name: "Построить правку заново" }),
     ).toHaveAttribute(
@@ -495,9 +502,9 @@ describe("e2e TMA: правка главы", () => {
     await user.click(
       within(preview).getByRole("link", { name: "Построить правку заново" }),
     );
-    const rebuild = await screen.findByRole("dialog", { name: "Правка главы" });
-    await within(rebuild).findByText("Правка абзаца 2");
-    await user.click(within(rebuild).getByRole("tab", { name: "Текстом" }));
+    const rebuildTab = await screen.findByRole("tab", { name: "Текстом" });
+    const rebuild = screen.getByRole("dialog", { name: "Правка абзаца 2" });
+    await user.click(rebuildTab);
     await user.type(
       within(rebuild).getByRole("textbox", { name: "Что изменить в главе" }),
       STALE_INSTRUCTION,
@@ -506,10 +513,11 @@ describe("e2e TMA: правка главы", () => {
     await user.click(
       within(rebuild).getByRole("button", { name: "Составить план" }),
     );
-    const retriedPreview = await screen.findByRole("dialog", {
-      name: "Предпросмотр правки",
+    expect(await screen.findByText(previewCaption)).toBeInTheDocument();
+    const retriedPreview = screen.getByRole("dialog", {
+      name: "Правка абзаца 2",
     });
-    await within(retriedPreview).findByText(EDIT_SUMMARY);
+    expect(within(retriedPreview).getByText(previewCaption)).toBeInTheDocument();
     await user.click(
       within(retriedPreview).getByRole("button", { name: "Применить" }),
     );

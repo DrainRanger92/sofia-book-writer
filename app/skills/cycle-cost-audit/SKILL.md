@@ -1436,3 +1436,41 @@ skipped), ревью `b3ef8313…` (1,93M / 24 шага / 40 инструмен�
 промахнулся в 6,0x, старая вилка «основной экран поверх готового API»
 9–10M — в 3,4–3,8x (факты `178`–`179`, ADR-088, скилы `mockup-parity`, `tma-screen`,
 `active-chapter-actions`, `context-budget`, `spec-planning`).
+
+## Цикл 41 (010 T-006: шторка «Правка главы» 1:1): 20,02M без LEARN
+
+20.12.2026, 13:51–14:13 +0700, база `12194ee`, две сессии в
+`~/.dsh/sessions/--home-friend-sofia-book-writer--/`: dev `66a5238d…` и ревью
+`0de8b4be…`; ANALYZE/PLAN и фикса нет (`APPROVE` с 0 замечаний с первого
+раунда). Dev — **18,50M / 69 шагов / 166 инструментов / 18,9 мин / 268k на
+шаг** (контекст 7k → 274k к шагу 27 → **361k**): 10 файлов `app/web/src/**`
+/ +387/−350 (продукт 3 файла +97/−156: `ChapterScreen.tsx` +62/−52 → 2 042
+строки, `components.css` +34/−103 → 3 687, `EditSheet.tsx` 1/1 — комментарий;
+тесты 7 файлов +290/−194: `EditSheet.test.tsx` +177/−63 → 1 332,
+`e2e-edits` +67/−59 → 552, `tokens.test.ts` +28/−56 → 2 419,
+`ChapterScreen.test.tsx` +5/−5 → 1 834, `e2e-main` +5/−5 → 490,
+`routes.test.tsx` +5/−3 → 454, `ui-gates` +3/−3 → 502), 0 untracked (`git
+add -N` не требовался); **59 `edit`** (24 в `EditSheet.test`, 15 в
+`e2e-edits`, 10 в `ChapterScreen`), 0 `write`, 0 python, 0 провалов
+`old_string`; 57 `read`, 11 `grep`, 3 `glob`, 34 `bash` (19 `grep`, 2 `sed`,
+0 `cat`, 2 `git`); 27 шагов разведки до первой правки (шаг 28) = **5,05M
+(27,3% dev)**; 10 команд гейтов (6 целевых `vitest`, 1 полный
+`SOFIA_TEST_BUILD=1 npm test`, 2 `lint`, 1 `build`), **3 красных** (шаг 48
+`EditSheet.test` 1 failed / 32 passed; шаг 56 6 файлов — `e2e-edits` 1 failed
+/ 91 passed; шаг 57 изолированный e2e 1 failed), финал — **1 552 passed / 14
+skipped** (117 файлов passed / 5 skipped), `lint`/`build` зелёные; последний
+`edit` (шаг 60) сделан до полного прогона (шаг 65). Ревью —
+**1,52M / 27 шагов / 46 инструментов / 3,6 мин / 56k на шаг** (контекст 5k →
+87k): 46 `bash` и 0 `read`/`grep`/`glob` tool-calls (23 `sed`, 24 `grep`,
+5 `git`, 1 `cat`), 0 правок, 0 `web_fetch`, 0 проб среды; `git status
+--short` + `git diff 12194ee` по путям первыми, diffstat полный; `tsc
+--noEmit` ×2 зелёные, `npm test` — `EACCES` (0 прогонов);
+**`APPROVE` с 0 замечаний** (счётчик `011` — 314/70, не изменился), 3,9k на
+вставку. Итого **20,02M / 96 шагов / 212 инструментов / ≈22,5 мин** без
+LEARN: dev 92,4%, ревью 7,6%; плюс `specs/010/tasks.md` +3/−3 оркестратора.
+Класс «шторка/срез 1:1 внутри разросшегося экрана (2 000+ строк) и больших
+тестов (1 000+ строк) без новых механик/API/файлов» — **17–19M dev / 65–75
+шагов + 1,3–1,8M ревью / 25–30 шагов = цикл 19–21M**; `M` (5,63M)
+промахнулся в 3,3x, «Ожидаемого объёма» нет 47 задач подряд (факты
+`180`–`181`, ADR-089, скилы `mockup-parity`, `tma-screen`,
+`css-contract-gates`, `context-budget`, `test-determinism`).

@@ -10,7 +10,7 @@
  *   принимает пустое `it("…", () => {})` или пропущенный `it.skip` за проверку;
  * - `initData` не попадает в DOM и консоль ни на одном маршруте, а также при
  *   открытом меню-переплёте и открытых шторках («Новая книга», «Просмотр
- *   черновика», «Правка главы», «Предпросмотр правки»).
+ *   черновика», «Правка главы»).
  *
  * Запрет `innerHTML`/Telegram SDK, границы адаптера и сканирование сборки —
  * один источник истины `test/web-build.test.ts` (проект `node`). Тема,
@@ -419,14 +419,14 @@ describe("initData не утекает в DOM и консоль", () => {
       name: "Правка абзаца",
       path: PATHS.editParagraph(CHAPTER_ID, 0),
       openSheet: async () => {
-        await screen.findByRole("dialog", { name: "Правка главы" });
+        await screen.findByRole("dialog", { name: "Правка абзаца 1" });
       },
     },
     {
       name: "Предпросмотр",
       path: PATHS.editPreview(EDIT_ID),
       openSheet: async () => {
-        await screen.findByRole("dialog", { name: "Предпросмотр правки" });
+        await screen.findByRole("dialog", { name: "Правка главы" });
       },
     },
     { name: "Экспорт", path: PATHS.export, openSheet: async () => undefined },

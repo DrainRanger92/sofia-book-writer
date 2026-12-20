@@ -272,15 +272,17 @@ describe("маршруты мини-приложения", () => {
   it("открывает шторку предпросмотра правки по editId", async () => {
     await open(PATHS.editPreview(EDIT_ID));
     const dialog = await screen.findByRole("dialog", {
-      name: "Предпросмотр правки",
+      name: "Правка главы",
     });
     expect(
       await within(dialog).findByRole("heading", {
         level: 2,
-        name: "Предпросмотр правки",
+        name: "Правка главы",
       }),
     ).toBeInTheDocument();
-    const summary = await within(dialog).findByText("Сократить первый абзац.");
+    const summary = await within(dialog).findByText(
+      "Абзац 1 · Сократить первый абзац.",
+    );
     expect(summary).toHaveClass("edit-preview__summary");
     expect(dialog.querySelector(".edit-preview")).not.toBeNull();
     expect(

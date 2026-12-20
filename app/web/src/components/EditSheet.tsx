@@ -10,7 +10,7 @@ import { useEffect, type ReactNode } from "react";
 import { BottomSheet } from "./BottomSheet";
 
 export interface EditSheetProps {
-  /** Заголовок шторки: «Правка главы» или «Предпросмотр правки». */
+  /** Заголовок шторки: «Правка главы» или «Правка абзаца N». */
   title?: string | undefined;
   /** Закрытие шторки: фон, Escape или кнопка «Закрыть». */
   onClose: () => void;

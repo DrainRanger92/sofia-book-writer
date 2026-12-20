@@ -1788,15 +1788,15 @@ describe("экран «Глава»: шторка действий главы", 
 
     renderWithQueryClient(server, { path: `/edits/${EDIT_ID}` });
     const dialog = await screen.findByRole("dialog", {
-      name: "Предпросмотр правки",
+      name: "Правка главы",
     });
-    expect(await within(dialog).findByText("Сократить.")).toBeInTheDocument();
+    expect(
+      await within(dialog).findByText("Абзац 1 · Сократить."),
+    ).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Применить" }));
 
     await waitFor(() => {
-      expect(
-        screen.queryByRole("dialog", { name: "Предпросмотр правки" }),
-      ).toBeNull();
+      expect(screen.queryByRole("dialog")).toBeNull();
     });
     expect(
       await screen.findByRole("heading", { level: 2, name: "Начало" }),

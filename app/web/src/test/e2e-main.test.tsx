@@ -298,11 +298,11 @@ describe("e2e TMA: основной путь автора через шесть 
     );
     await user.click(screen.getByRole("button", { name: "Составить план" }));
 
-    // --- Шторка «Правка главы», шаг предпросмотра: summary и «ДО»/«ПОСЛЕ».
-    const preview = await screen.findByRole("dialog", {
-      name: "Предпросмотр правки",
-    });
-    expect(await within(preview).findByText(EDIT_SUMMARY)).toBeInTheDocument();
+    // --- Шторка «Правка главы», шаг предпросмотра: подпись результата и «ДО»/«ПОСЛЕ».
+    const previewCaption = `Абзац 2 · ${EDIT_SUMMARY}`;
+    expect(await screen.findByText(previewCaption)).toBeInTheDocument();
+    const preview = screen.getByRole("dialog", { name: "Правка главы" });
+    expect(within(preview).getByText(previewCaption)).toBeInTheDocument();
     expect(within(preview).getByText("ДО")).toBeInTheDocument();
     expect(within(preview).getByText(TEXT_FORMATTED)).toBeInTheDocument();
     expect(within(preview).getByText("ПОСЛЕ")).toBeInTheDocument();
