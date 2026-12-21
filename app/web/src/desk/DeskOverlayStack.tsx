@@ -1,0 +1,533 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
+import { Icon } from "../components/Icon";
+import { useTelegram } from "../telegram/context";
+
+/**
+ * Стек оверлеев «Стола» (specs/011-sofia-desk/plan.md §2.3, T-017).
+ *
+ * - хранит стек открытых слоёв и отдаёт верхний (`top`);
+ * - поддерживает открытие, закрытие верхнего, замену и закрытие всех слоёв;
+ * - синхронизируется с историей браузера (`pushState`/`replaceState`/
+ *   `popstate`) и Telegram BackButton: BackButton, Escape, фон, «✕» и «‹»
+ *   закрывают только верхний оверлей, а при пустом стеке BackButton старых
+ *   экранов не перехватывается;
+ * - держит фокус-ловушку внутри верхнего диалога, скрывает фоновый контент от
+ *   скринридеров (`aria-hidden`) и возвращает фокус на триггер или доступный
+ *   fallback (например, если триггер исчез);
+ * - `role="dialog"`, `aria-modal="true"`, `aria-labelledby` — как у `Sheet` и
+ *   `BottomSheet`, поверхность и движение — на токенах «Рукописи».
+ */
+export type DeskOverlayCloseKind = "close" | "back" | "both";
+
+export interface DeskOverlayOpenOptions {
+  /** Заголовок диалога; по умолчанию — `id`. */
+  readonly title?: string | undefined;
+  /** Чем закрывается слой: «✕» справа, «‹» слева или оба. */
+  readonly closeKind?: DeskOverlayCloseKind | undefined;
+  /** Куда вернуть фокус после закрытия; по умолчанию — активный элемент. */
+  readonly returnFocus?: HTMLElement | null | undefined;
+  /** Доступный fallback, если триггер исчез из DOM. */
+  readonly fallbackFocus?: HTMLElement | null | undefined;
+  readonly className?: string | undefined;
+}
+
+export interface DeskOverlayEntry {
+  readonly id: string;
+  readonly title: string;
+  readonly closeKind: DeskOverlayCloseKind;
+  /** Глубина слоя, 1 — первый оверлей. */
+  readonly depth: number;
+  readonly className?: string | undefined;
+}
+
+export interface DeskOverlays {
+  readonly stack: readonly DeskOverlayEntry[];
+  readonly top: DeskOverlayEntry | null;
+  open(id: string, options?: DeskOverlayOpenOptions): void;
+  replace(id: string, options?: DeskOverlayOpenOptions): void;
+  closeTop(): void;
+  closeAll(): void;
+  isOpen(id: string): boolean;
+}
+
+export type DeskOverlayRenderer = (entry: DeskOverlayEntry) => ReactNode;
+
+export interface DeskOverlayStackProps {
+  children: ReactNode;
+  renderOverlay?: DeskOverlayRenderer | undefined;
+  className?: string | undefined;
+}
+
+interface InternalEntry extends DeskOverlayEntry {
+  readonly trigger: HTMLElement | null;
+  readonly fallback: HTMLElement | null;
+}
+
+interface FocusIntent {
+  readonly kind: "initial" | "restore";
+  readonly entry?: InternalEntry | undefined;
+}
+
+/**
+ * Маркер глубины слоя в `history.state`. Не заменяет поля роутера/приложения:
+ * существующий объект состояния копируется, а при возврате читается только
+ * наш числовой маркер.
+ */
+export const DESK_OVERLAY_HISTORY_KEY = "sofiaDeskOverlayDepth" as const;
+
+const FOCUSABLE_SELECTOR = [
+  "a[href]",
+  "button:not([disabled])",
+  "input:not([disabled])",
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  '[tabindex]:not([tabindex="-1"])',
+].join(", ");
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function readHistoryDepth(state: unknown): number {
+  if (!isRecord(state)) {
+    return 0;
+  }
+  const marker = state[DESK_OVERLAY_HISTORY_KEY];
+  return typeof marker === "number" && Number.isFinite(marker)
+    ? Math.max(0, Math.trunc(marker))
+    : 0;
+}
+
+function withHistoryDepth(state: unknown, depth: number): Record<string, unknown> {
+  const base = isRecord(state) ? { ...state } : {};
+  base[DESK_OVERLAY_HISTORY_KEY] = depth;
+  return base;
+}
+
+function focusableWithin(container: HTMLElement): HTMLElement[] {
+  return Array.from(
+    container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+  ).filter(
+    (element) =>
+      element.closest("[hidden]") === null &&
+      element.getAttribute("aria-hidden") !== "true",
+  );
+}
+
+function focusInitial(panel: HTMLElement): void {
+  const target = focusableWithin(panel)[0] ?? panel;
+  target.focus();
+}
+
+/** Доступный фокус, если триггер и явный fallback больше не в DOM. */
+function focusAvailableFallback(): void {
+  if (typeof document === "undefined") {
+    return;
+  }
+  const root =
+    document.querySelector<HTMLElement>("main, [role='main']") ?? document.body;
+  const candidate = Array.from(
+    root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+  ).find(
+    (element) =>
+      element.closest("[hidden]") === null &&
+      element.closest('[aria-hidden="true"]') === null,
+  );
+  if (candidate) {
+    candidate.focus();
+    return;
+  }
+  const heading = root.querySelector<HTMLElement>(
+    "h1, h2, h3, [role='heading']",
+  );
+  if (heading) {
+    if (!heading.hasAttribute("tabindex")) {
+      heading.setAttribute("tabindex", "-1");
+    }
+    heading.focus();
+  }
+}
+
+function restoreFocus(entry: InternalEntry, currentPanel: HTMLElement | null): void {
+  if (entry.trigger && entry.trigger.isConnected) {
+    entry.trigger.focus();
+    return;
+  }
+  if (entry.fallback && entry.fallback.isConnected) {
+    entry.fallback.focus();
+    return;
+  }
+  if (currentPanel) {
+    const target = focusableWithin(currentPanel)[0] ?? currentPanel;
+    target.focus();
+    return;
+  }
+  focusAvailableFallback();
+}
+
+const DeskOverlayContext = createContext<DeskOverlays | null>(null);
+
+export function useDeskOverlays(): DeskOverlays {
+  const value = useContext(DeskOverlayContext);
+  if (!value) {
+    throw new Error("useDeskOverlays используется вне DeskOverlayStack");
+  }
+  return value;
+}
+
+/** Псевдоним для кода зон «Стола», которым важна семантика стека. */
+export const useDeskOverlayStack = useDeskOverlays;
+
+export function DeskOverlayStack({
+  children,
+  renderOverlay,
+  className,
+}: DeskOverlayStackProps): ReactNode {
+  const telegram = useTelegram();
+  const headingBaseId = useId();
+  const [stack, setStack] = useState<InternalEntry[]>([]);
+  const stackRef = useRef<InternalEntry[]>([]);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const focusIntentRef = useRef<FocusIntent | null>(null);
+  const closeTopRef = useRef<() => void>(() => undefined);
+  const renderOverlayRef = useRef(renderOverlay);
+
+  useEffect(() => {
+    renderOverlayRef.current = renderOverlay;
+  }, [renderOverlay]);
+
+  const applyStack = useCallback((next: InternalEntry[]): void => {
+    stackRef.current = next;
+    setStack(next);
+  }, []);
+
+  const open = useCallback(
+    (id: string, options?: DeskOverlayOpenOptions): void => {
+      const trigger =
+        options?.returnFocus !== undefined
+          ? options.returnFocus
+          : typeof document !== "undefined" &&
+              document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null;
+      const current = stackRef.current;
+      const depth = current.length + 1;
+      const entry: InternalEntry = {
+        id,
+        title: options?.title ?? id,
+        closeKind: options?.closeKind ?? "close",
+        depth,
+        trigger,
+        fallback: options?.fallbackFocus ?? null,
+        className: options?.className,
+      };
+      const next = [...current, entry];
+      focusIntentRef.current = { kind: "initial" };
+      applyStack(next);
+      if (typeof window !== "undefined") {
+        try {
+          window.history.pushState(
+            withHistoryDepth(window.history.state, depth),
+            "",
+          );
+        } catch {
+          // История недоступна (ограничения WebView) — стек всё равно работает.
+        }
+      }
+    },
+    [applyStack],
+  );
+
+  const replace = useCallback(
+    (id: string, options?: DeskOverlayOpenOptions): void => {
+      const current = stackRef.current;
+      if (current.length === 0) {
+        open(id, options);
+        return;
+      }
+      const previous = current[current.length - 1]!;
+      const entry: InternalEntry = {
+        id,
+        title: options?.title ?? previous.title,
+        closeKind: options?.closeKind ?? previous.closeKind,
+        depth: previous.depth,
+        trigger:
+          options?.returnFocus !== undefined
+            ? options.returnFocus
+            : previous.trigger,
+        fallback: options?.fallbackFocus ?? previous.fallback,
+        className: options?.className ?? previous.className,
+      };
+      const next = [...current.slice(0, -1), entry];
+      focusIntentRef.current = { kind: "initial" };
+      applyStack(next);
+      if (typeof window !== "undefined") {
+        try {
+          window.history.replaceState(
+            withHistoryDepth(window.history.state, entry.depth),
+            "",
+          );
+        } catch {
+          // История недоступна — заменяем только слой стека.
+        }
+      }
+    },
+    [applyStack, open],
+  );
+
+  const closeTop = useCallback((): void => {
+    const current = stackRef.current;
+    if (current.length === 0) {
+      return;
+    }
+    const closed = current[current.length - 1]!;
+    const next = current.slice(0, -1);
+    focusIntentRef.current = { kind: "restore", entry: closed };
+    applyStack(next);
+    if (typeof window !== "undefined") {
+      const currentDepth = readHistoryDepth(window.history.state);
+      if (currentDepth >= closed.depth) {
+        try {
+          window.history.back();
+        } catch {
+          // Без истории закрытие слоя всё равно состоялось.
+        }
+      }
+    }
+  }, [applyStack]);
+
+  const closeAll = useCallback((): void => {
+    const current = stackRef.current;
+    if (current.length === 0) {
+      return;
+    }
+    const closed = current[current.length - 1]!;
+    focusIntentRef.current = { kind: "restore", entry: closed };
+    applyStack([]);
+    if (typeof window !== "undefined") {
+      const currentDepth = readHistoryDepth(window.history.state);
+      if (currentDepth > 0) {
+        try {
+          window.history.go(-Math.min(currentDepth, current.length));
+        } catch {
+          // История недоступна — все слои уже закрыты в состоянии.
+        }
+      }
+    }
+  }, [applyStack]);
+
+  closeTopRef.current = closeTop;
+
+  const isOpen = useCallback(
+    (id: string): boolean => stack.some((entry) => entry.id === id),
+    [stack],
+  );
+
+  const contextValue = useMemo<DeskOverlays>(
+    () => ({
+      stack,
+      top: stack.length > 0 ? stack[stack.length - 1]! : null,
+      open,
+      replace,
+      closeTop,
+      closeAll,
+      isOpen,
+    }),
+    [stack, open, replace, closeTop, closeAll, isOpen],
+  );
+
+  const top = contextValue.top;
+
+  // Синхронизация с кнопкой «назад» браузера: popstate уменьшает стек до
+  // глубины из history.state; при закрытии через UI popstate приходит уже
+  // после уменьшения стека и ничего не меняет повторно.
+  useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+    const handlePopState = (event: PopStateEvent): void => {
+      const targetDepth = readHistoryDepth(event.state);
+      const current = stackRef.current;
+      if (targetDepth >= current.length) {
+        return;
+      }
+      const closed = current.slice(targetDepth);
+      const topmostClosed = closed[closed.length - 1];
+      if (topmostClosed) {
+        focusIntentRef.current = { kind: "restore", entry: topmostClosed };
+      }
+      applyStack(current.slice(0, targetDepth));
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+    };
+  }, [applyStack]);
+
+  // Фокус: при открытии/замене — внутрь нового диалога, при закрытии — на
+  // триггер или доступный fallback. Эффект срабатывает после коммита DOM.
+  useEffect(() => {
+    const intent = focusIntentRef.current;
+    if (!intent) {
+      return;
+    }
+    focusIntentRef.current = null;
+    const panel = panelRef.current;
+    if (intent.kind === "initial") {
+      if (panel) {
+        focusInitial(panel);
+      }
+      return;
+    }
+    if (intent.entry) {
+      restoreFocus(intent.entry, panel);
+    }
+  }, [stack]);
+
+  // Telegram BackButton: подписываемся только пока стек не пуст, поэтому
+  // пустой «Стол» не трогает BackButton других экранов; после закрытия
+  // последнего слоя и размонтирования подписка и кнопка снимаются.
+  const hasOverlay = top !== null;
+  useEffect(() => {
+    if (!hasOverlay) {
+      return;
+    }
+    telegram.showBackButton(true);
+    const unsubscribe = telegram.onBackButton(() => {
+      closeTopRef.current();
+    });
+    return () => {
+      unsubscribe();
+      telegram.showBackButton(false);
+    };
+  }, [hasOverlay, telegram]);
+
+  // Escape и фокус-ловушка верхнего диалога.
+  useEffect(() => {
+    if (!hasOverlay || typeof document === "undefined") {
+      return;
+    }
+    const handleKeyDown = (event: globalThis.KeyboardEvent): void => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeTopRef.current();
+        return;
+      }
+      if (event.key !== "Tab") {
+        return;
+      }
+      const panel = panelRef.current;
+      if (!panel) {
+        return;
+      }
+      const focusable = focusableWithin(panel);
+      if (focusable.length === 0) {
+        event.preventDefault();
+        panel.focus();
+        return;
+      }
+      const first = focusable[0]!;
+      const last = focusable[focusable.length - 1]!;
+      const active = document.activeElement;
+      const inside = active instanceof Node && panel.contains(active);
+      if (event.shiftKey) {
+        if (active === first || active === panel || !inside) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !inside) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [hasOverlay]);
+
+  const wrapperClasses = ["desk-overlay-stack", className ?? ""]
+    .filter((value) => value !== "")
+    .join(" ");
+  const panelClasses = [
+    "desk-overlay__panel",
+    top?.className ?? "",
+  ]
+    .filter((value) => value !== "")
+    .join(" ");
+  const headingId = `${headingBaseId}-heading`;
+
+  return (
+    <DeskOverlayContext.Provider value={contextValue}>
+      <div className={wrapperClasses}>
+        <div
+          className="desk-overlay-stack__content"
+          aria-hidden={hasOverlay ? "true" : undefined}
+        >
+          {children}
+        </div>
+        {top
+          ? createPortal(
+              <div className="desk-overlay" data-overlay-id={top.id}>
+                <div
+                  className="desk-overlay__backdrop"
+                  aria-hidden="true"
+                  data-overlay-backdrop="true"
+                  onClick={closeTop}
+                />
+                <div
+                  ref={panelRef}
+                  className={panelClasses}
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby={headingId}
+                  tabIndex={-1}
+                >
+                  <div className="desk-overlay__header">
+                    {top.closeKind === "back" || top.closeKind === "both" ? (
+                      <button
+                        type="button"
+                        className="desk-overlay__back"
+                        aria-label="Назад"
+                        onClick={closeTop}
+                      >
+                        <Icon name="back" />
+                      </button>
+                    ) : null}
+                    <h2 className="desk-overlay__title" id={headingId}>
+                      {top.title}
+                    </h2>
+                    {top.closeKind === "close" || top.closeKind === "both" ? (
+                      <button
+                        type="button"
+                        className="desk-overlay__close"
+                        aria-label="Закрыть"
+                        onClick={closeTop}
+                      >
+                        <Icon name="close" />
+                      </button>
+                    ) : null}
+                  </div>
+                  <div className="desk-overlay__content">
+                    {renderOverlayRef.current?.(top) ?? null}
+                  </div>
+                </div>
+              </div>,
+              document.body,
+            )
+          : null}
+      </div>
+    </DeskOverlayContext.Provider>
+  );
+}

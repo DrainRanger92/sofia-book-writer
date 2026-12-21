@@ -5,6 +5,7 @@ import { useDictationTextsApi, useSessionApi } from "./api/context";
 import { dictationTextsQueryKey } from "./api/dictation-texts";
 import { queryKeys } from "./api/query";
 import { AppLayout } from "./components";
+import { DESK_PATH, DeskScreen } from "./desk";
 import { isUuid } from "./lib/uuid";
 import { FALLBACK_PATH, LEGACY_PATHS, PATHS } from "./paths";
 import { ChapterScreen } from "./screens/ChapterScreen";
@@ -89,6 +90,9 @@ function TmaLayoutRoute(): ReactNode {
 }
 
 export const routes: RouteObject[] = [
+  // Переходный маршрут «Стола» до cutover (T-033): старые экраны и `/` не
+  // меняются, а `/desk` открывает оболочку «Стола» вне старого `AppLayout`.
+  { path: DESK_PATH, element: <DeskScreen /> },
   {
     element: <TmaLayoutRoute />,
     children: [
