@@ -27,6 +27,12 @@ export interface SafeAreaInsets {
 /** Контракт адаптера: всё, что UI знает о Telegram. */
 export interface TelegramContext {
   readonly initData: string;
+  /**
+   * Непрозрачный отпечаток владельца для локальной офлайн-очереди: хэш от
+   * идентификатора пользователя Telegram и бота (specs/011-sofia-desk, T-014).
+   * `null` — идентификатор недоступен, очередь живёт только в памяти.
+   */
+  readonly ownerScope?: string | null;
   readonly colorScheme: TelegramColorScheme;
   readonly themeParams: Readonly<Record<string, string>>;
   readonly safeArea: SafeAreaInsets;
@@ -47,6 +53,9 @@ interface TelegramBackButtonLike {
 
 interface TelegramWebAppLike {
   initData?: string;
+  /** Нестандартные поля оболочки/тестовых хостов для отпечатка владельца. */
+  botId?: string | number;
+  botUsername?: string;
   colorScheme?: string;
   themeParams?: Record<string, string | undefined>;
   safeAreaInset?: Partial<SafeAreaInsets>;
@@ -64,6 +73,8 @@ interface TelegramWebAppLike {
  */
 export interface SofiaNativeBridge {
   initData?: string;
+  botId?: string | number;
+  botUsername?: string;
   colorScheme?: string;
   themeParams?: Record<string, string | undefined>;
   safeArea?: Partial<SafeAreaInsets>;
@@ -87,6 +98,100 @@ const noop = (): void => undefined;
 const noopUnsubscribe = (): void => undefined;
 const TELEGRAM_BOT_URL_PREFIX = "https://t.me/";
 const BOT_USERNAME_PATTERN = /^[A-Za-z][A-Za-z0-9_]{2,63}$/;
+
+/** Имя бота по умолчанию для отпечатка владельца, если хост его не передал. */
+const DEFAULT_OWNER_BOT = "sofia-book-writer";
+const OWNER_SCOPE_PREFIX = "v1-";
+const FNV_OFFSET_BASIS = 0xcbf29ce484222325n;
+const FNV_PRIME = 0x100000001b3n;
+const UINT64_MASK = 0xffffffffffffffffn;
+
+function parseInitDataFields(initData: string): Map<string, string> {
+  const fields = new Map<string, string>();
+  for (const pair of initData.split("&")) {
+    const separator = pair.indexOf("=");
+    if (separator <= 0) {
+      continue;
+    }
+    const key = pair.slice(0, separator);
+    const raw = pair.slice(separator + 1);
+    let value = raw;
+    try {
+      value = decodeURIComponent(raw);
+    } catch {
+      value = raw;
+    }
+    fields.set(key, value);
+  }
+  return fields;
+}
+
+function telegramUserId(fields: ReadonlyMap<string, string>): string | null {
+  const rawUser = fields.get("user");
+  if (!rawUser) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(rawUser);
+    if (typeof parsed !== "object" || parsed === null || !("id" in parsed)) {
+      return null;
+    }
+    const id = (parsed as { id?: unknown }).id;
+    if (typeof id === "number" && Number.isFinite(id)) {
+      return String(id);
+    }
+    if (typeof id === "string" && id.trim() !== "") {
+      return id.trim();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function asBotIdentity(value: unknown): string | null {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return `id:${value}`;
+  }
+  if (typeof value === "string" && value.trim() !== "") {
+    return value.trim();
+  }
+  return null;
+}
+
+function ownerFingerprint(bot: string, userId: string): string {
+  const source = `${OWNER_SCOPE_PREFIX}\u0000${bot}\u0000${userId}`;
+  let hash = FNV_OFFSET_BASIS;
+  for (let index = 0; index < source.length; index += 1) {
+    hash ^= BigInt(source.charCodeAt(index));
+    hash = (hash * FNV_PRIME) & UINT64_MASK;
+  }
+  return `${OWNER_SCOPE_PREFIX}${hash.toString(16).padStart(16, "0")}`;
+}
+
+/**
+ * Стабильный непрозрачный отпечаток владельца из `initData` и бота.
+ *
+ * Сырые идентификаторы пользователя и бота не выходят за пределы функции и не
+ * попадают в локальное хранилище. Без `user.id` возвращается `null`: очередь
+ * тогда работает только в памяти.
+ */
+export function computeOwnerScope(
+  initData: string,
+  botId?: string | number | null,
+): string | null {
+  const fields = parseInitDataFields(initData);
+  const userId = telegramUserId(fields);
+  if (userId === null) {
+    return null;
+  }
+  const bot =
+    asBotIdentity(botId) ??
+    asBotIdentity(fields.get("bot_id")) ??
+    asBotIdentity(fields.get("bot_username")) ??
+    DEFAULT_OWNER_BOT;
+  return ownerFingerprint(bot, userId);
+}
 
 function detectHost(): TelegramHost | undefined {
   if (typeof window === "undefined") {
@@ -193,8 +298,13 @@ function botUrl(username: string): string | null {
 function fromWebApp(webApp: TelegramWebAppLike, host: TelegramHost): TelegramContext {
   const backButton = webApp.BackButton;
   const themeParams = asThemeParams(webApp.themeParams);
+  const initData = asString(webApp.initData);
   return {
-    initData: asString(webApp.initData),
+    initData,
+    ownerScope: computeOwnerScope(
+      initData,
+      webApp.botId ?? webApp.botUsername ?? null,
+    ),
     colorScheme: resolveColorScheme(webApp.colorScheme, themeParams),
     themeParams,
     safeArea: asSafeArea(webApp.safeAreaInset, webApp.contentSafeAreaInset),
@@ -239,8 +349,13 @@ function fromWebApp(webApp: TelegramWebAppLike, host: TelegramHost): TelegramCon
 
 function fromBridge(bridge: SofiaNativeBridge): TelegramContext {
   const themeParams = asThemeParams(bridge.themeParams);
+  const initData = asString(bridge.initData);
   return {
-    initData: asString(bridge.initData),
+    initData,
+    ownerScope: computeOwnerScope(
+      initData,
+      bridge.botId ?? bridge.botUsername ?? null,
+    ),
     colorScheme: resolveColorScheme(bridge.colorScheme, themeParams),
     themeParams,
     safeArea: asSafeArea(bridge.safeArea),
@@ -272,6 +387,7 @@ function fromBridge(bridge: SofiaNativeBridge): TelegramContext {
 function browserStub(host: TelegramHost | undefined): TelegramContext {
   return {
     initData: "",
+    ownerScope: null,
     colorScheme: detectPreferredColorScheme(host),
     themeParams: {},
     safeArea: { top: 0, right: 0, bottom: 0, left: 0 },
