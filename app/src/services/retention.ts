@@ -3,25 +3,33 @@
  *
  * `cleanup()` удаляет с диска исходное аудио с истёкшим `expires_at` и только
  * после успешного удаления помечает запись `deleted_at`, а также удаляет
- * истёкшие ключи идемпотентности `api_requests`. Порядок важен: если файл
- * удалить не удалось, запись остаётся неотмеченной и следующий запуск повторит
- * попытку (отсутствующий файл для `AudioStoragePort.remove` — не ошибка).
- * Ошибка одной записи не прерывает очистку остальных.
+ * истёкшие ключи идемпотентности `api_requests`. Истёкшие сессии записи
+ * (T-013) финализируются без удаления листов: непустые открытые части
+ * ставятся в `FormattingQueue`, чанки и сессия очищаются. Порядок важен: если
+ * файл удалить не удалось, запись остаётся неотмеченной и следующий запуск
+ * повторит попытку (отсутствующий файл для `AudioStoragePort.remove` — не
+ * ошибка). Ошибка одной записи не прерывает очистку остальных.
  *
  * В логи попадают только число удалённых записей и статус; при сбое отдельной
  * записи — статус и описание ошибки без содержимого аудио, ключа и текста.
  * Таймер ставится `startRetentionScheduler`: первый запуск — при старте,
  * дальше раз в час, остановка — по SIGINT/SIGTERM через `shutdown`.
  */
-import type { AudioFile } from "../domain/audio.js";
+import { MAX_VOICE_DURATION_SEC, type AudioFile } from "../domain/audio.js";
+import { concatenateRecognizedTranscripts } from "../domain/dictation.js";
 import { describeError, type Logger } from "../logging.js";
 import type { AudioStoragePort } from "../ports/audio.js";
 import type {
   ApiRequestRecord,
   ApiRequestRepository,
   ApiRequestRetentionRepository,
+  DictationTextRepository,
+  RecordingChunk,
+  RecordingRetentionRepository,
+  RecordingSession,
   RetentionRepository,
 } from "../ports/repositories.js";
+import { recordingPartTitle } from "./recordings.js";
 
 /** Период часовой очистки. */
 export const RETENTION_INTERVAL_MS = 60 * 60 * 1000;
@@ -50,11 +58,164 @@ export interface RetentionServiceDeps {
   /** Ключи идемпотентности: истёкшие строки удаляются в том же проходе. */
   apiRequests?: ApiRequestRepository;
   apiRequestRetention?: ApiRequestRetentionRepository;
+  /** Истёкшие сессии записи и их чанки (T-013); без них шаг пропускается. */
+  recordingRetention?: RecordingRetentionRepository;
+  /** Листы частей записи: пересборка текста и постановка в форматирование. */
+  dictationTexts?: DictationTextRepository;
+  /** Уведомление `FormattingQueue` о поставленных в очередь листах. */
+  onFormatRequested?: () => void;
 }
 
 export function createRetentionService(deps: RetentionServiceDeps): RetentionService {
   const { retention, storage, logger } = deps;
   const now = deps.now ?? (() => new Date());
+
+  function notifyFormatQueue(): void {
+    if (deps.onFormatRequested === undefined) {
+      return;
+    }
+    try {
+      deps.onFormatRequested();
+    } catch (error) {
+      logger.warn("retention: не удалось уведомить очередь форматирования", {
+        status: "format_notify_failed",
+        reason: describeError(error),
+      });
+    }
+  }
+
+  /**
+   * Финализирует части истёкшей/брошенной сессии, не удаляя листы: непустой
+   * распознанный текст пересобирается из `recognized`-чанков, открытая часть
+   * переводится в черновик и ставится в `FormattingQueue`, затем чанки и сама
+   * сессия очищаются. Ошибка одной сессии не останавливает остальные и
+   * оставляет её для следующего прохода; текст и аудио в логи не попадают.
+   */
+  async function cleanupRecordings(at: Date): Promise<void> {
+    const { recordingRetention, dictationTexts } = deps;
+    if (recordingRetention === undefined || dictationTexts === undefined) {
+      return;
+    }
+    let expired: RecordingSession[];
+    try {
+      expired = await recordingRetention.listExpiredSessions(at);
+    } catch (error) {
+      logger.error("не удалось получить список истёкших сессий записи", {
+        status: "list-failed",
+        reason: describeError(error),
+      });
+      return;
+    }
+    if (expired.length === 0) {
+      return;
+    }
+    let cleaned = 0;
+    let failed = 0;
+    let finalized = 0;
+    for (const session of expired) {
+      try {
+        const parts = await recordingRetention.listChunksBySession(session.id);
+        const byPart = new Map<number, RecordingChunk[]>();
+        for (const chunk of parts) {
+          const list = byPart.get(chunk.partIndex);
+          if (list === undefined) {
+            byPart.set(chunk.partIndex, [chunk]);
+          } else {
+            list.push(chunk);
+          }
+        }
+        const partIndexes = [...byPart.keys()].sort((a, b) => a - b);
+        for (const partIndex of partIndexes) {
+          const partChunks = byPart.get(partIndex) ?? [];
+          const textId =
+            partChunks.find((chunk) => chunk.textId !== null)?.textId ?? null;
+          if (textId === null) {
+            continue;
+          }
+          let sheet = await dictationTexts.findById(session.ownerId, textId);
+          if (
+            sheet === null ||
+            sheet.deletedAt !== null ||
+            sheet.confirmedAt !== null ||
+            sheet.formatStatus !== "idle"
+          ) {
+            continue;
+          }
+          const rawText = concatenateRecognizedTranscripts(partChunks);
+          if (sheet.rawText !== rawText) {
+            const updated = await dictationTexts.updateRawText(
+              session.ownerId,
+              textId,
+              rawText,
+              at,
+            );
+            if (updated !== null) {
+              sheet = updated;
+            }
+          }
+          if (sheet.state !== "draft") {
+            const drafted = await dictationTexts.markDraft(
+              session.ownerId,
+              textId,
+              at,
+            );
+            if (drafted !== null) {
+              sheet = drafted;
+            }
+          }
+          if (sheet.rawText.trim() === "") {
+            continue;
+          }
+          const durationSec = partChunks.reduce(
+            (total, chunk) => total + chunk.durationSec,
+            0,
+          );
+          if (
+            durationSec >= MAX_VOICE_DURATION_SEC &&
+            sheet.title === null
+          ) {
+            const renamed = await dictationTexts.renameTitle(
+              session.ownerId,
+              textId,
+              recordingPartTitle(partIndex),
+              at,
+            );
+            if (renamed !== null) {
+              sheet = renamed;
+            }
+          }
+          const requested = await dictationTexts.requestFormat(
+            session.ownerId,
+            textId,
+            at,
+          );
+          if (requested !== null) {
+            finalized += 1;
+            if (requested.formatStatus === "queued") {
+              notifyFormatQueue();
+            }
+          }
+        }
+        await recordingRetention.markExpired(session.id, at);
+        await recordingRetention.deleteChunksBySession(session.id);
+        await recordingRetention.markDeleted(session.id, at);
+        cleaned += 1;
+      } catch (error) {
+        failed += 1;
+        logger.warn("не удалось финализировать/очистить истёкшую сессию записи", {
+          status: "session_failed",
+          sessionId: session.id,
+          reason: describeError(error),
+        });
+      }
+    }
+    logger.info("очистка истёкших сессий записи завершена", {
+      status: failed === 0 ? "ok" : "partial",
+      cleaned,
+      failed,
+      finalized,
+    });
+  }
 
   async function cleanupAudio(at: Date): Promise<RetentionResult> {
     // Сбой чтения не роняет бота и не мешает следующему часовому запуску.
@@ -158,7 +319,8 @@ export function createRetentionService(deps: RetentionServiceDeps): RetentionSer
   return {
     async cleanup(): Promise<RetentionResult> {
       const at = now();
-      // Обе очистки независимы: сбой одной не отменяет другую.
+      // Очистки независимы: сбой одной не отменяет другую.
+      await cleanupRecordings(at);
       const audio = await cleanupAudio(at);
       await cleanupApiRequests(at);
       return audio;

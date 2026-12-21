@@ -27,5 +27,12 @@ export function createMemoryAudioStorage(): MemoryAudioStorage {
       files.delete(path);
       removedPaths.push(path);
     },
+    async read(path): Promise<Uint8Array> {
+      const data = files.get(path);
+      if (data === undefined) {
+        throw Object.assign(new Error(`ENOENT: ${path}`), { code: "ENOENT" });
+      }
+      return data.slice();
+    },
   };
 }

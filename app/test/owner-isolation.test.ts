@@ -413,6 +413,7 @@ describe("аудит изоляции данных по владельцу (T-01
     exporter = createExportService({
       books: app.repositories.books,
       chapters: app.repositories.chapters,
+      texts: app.repositories.dictationTexts,
       storage: createFileExportStorage(exportDirectory),
       messaging,
       logger,

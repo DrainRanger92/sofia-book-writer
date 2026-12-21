@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { appendFragment } from "../src/domain/dictation.js";
+import {
+  appendFragment,
+  concatenateRecognizedTranscripts,
+} from "../src/domain/dictation.js";
 import { PlanningError, TranscriptionError } from "../src/domain/errors.js";
 import type { Author, Book, Chapter } from "../src/domain/types.js";
 import type { AsrPort } from "../src/ports/asr.js";
@@ -51,6 +54,19 @@ describe("диктовка: склейка фрагментов", () => {
     );
     // Пустой фрагмент ничего не меняет.
     expect(appendFragment("Текст.", "   ")).toBe("Текст.");
+  });
+
+  it("склеивает recognized-чанки в порядке chunk_index без пустых и failed", () => {
+    expect(
+      concatenateRecognizedTranscripts([
+        { chunkIndex: 2, status: "recognized", transcript: "  третий  " },
+        { chunkIndex: 0, status: "recognized", transcript: "первый" },
+        { chunkIndex: 1, status: "failed", transcript: "не должен попасть" },
+        { chunkIndex: 3, status: "recognized", transcript: "   " },
+        { chunkIndex: 4, status: "recognized", transcript: null },
+        { chunkIndex: 5, status: "recognized", transcript: "шестой" },
+      ]),
+    ).toBe("первый третий шестой");
   });
 });
 

@@ -2,6 +2,7 @@ import { pathToFileURL } from "node:url";
 import type { Pool } from "pg";
 import { createTelegramBot, type TelegramBotHandle } from "./adapters/telegram/bot.js";
 import { createAsrAdapter } from "./adapters/asr.js";
+import { createEmbeddingsAdapter } from "./adapters/embeddings.js";
 import { createFileAudioStorage } from "./adapters/audio/store.js";
 import { createFileExportStorage } from "./adapters/export/store.js";
 import { createLlmAdapter } from "./adapters/llm.js";
@@ -34,7 +35,13 @@ import {
   startRetentionScheduler,
   type RetentionScheduler,
 } from "./services/retention.js";
+import { createRecordingService } from "./services/recordings.js";
 import { createRouter } from "./services/router.js";
+import { createSearchService } from "./services/search.js";
+import {
+  createSemanticIndexQueue,
+  withSemanticIndexing,
+} from "./services/semantic-index.js";
 import { createSessionService } from "./services/session.js";
 import { shutdown, type ShutdownTarget } from "./shutdown.js";
 import { planStartup } from "./startup.js";
@@ -98,8 +105,35 @@ export async function main(): Promise<void> {
 
   // Репозитории и хранилище аудио нужны боту, HTTP API и часовой очистке по
   // TTL: создаём их один раз, если база с применёнными миграциями есть.
-  const repositories = pool === undefined ? undefined : createRepositories(pool);
-  const transactions = pool === undefined ? undefined : createTransactionRunner(pool);
+  const baseRepositories = pool === undefined ? undefined : createRepositories(pool);
+  const baseTransactions = pool === undefined ? undefined : createTransactionRunner(pool);
+  // Семантический слой поиска (T-011): провайдер опционален и по умолчанию
+  // выключен. Порт эмбеддингов и очередь индексации создаются только при
+  // `EMBEDDINGS_PROVIDER=openai-compatible`; без них поиск остаётся прямым.
+  const embeddingsPort =
+    config.embeddingsProvider === "openai-compatible"
+      ? createEmbeddingsAdapter({ config, fetch: globalThis.fetch, logger })
+      : undefined;
+  const semanticIndexQueue =
+    baseRepositories === undefined || embeddingsPort === undefined
+      ? undefined
+      : createSemanticIndexQueue({
+          books: baseRepositories.books,
+          chapters: baseRepositories.chapters,
+          texts: baseRepositories.dictationTexts,
+          embeddings: baseRepositories.semanticEmbeddings,
+          recovery: baseRepositories.semanticIndexQueue,
+          provider: embeddingsPort,
+          logger,
+        });
+  // Изменяющие методы репозиториев ставят ссылки в очередь после успешного
+  // коммита; без очереди возвращаются исходные репозитории и транзакции.
+  const semanticWiring =
+    baseRepositories === undefined || baseTransactions === undefined
+      ? undefined
+      : withSemanticIndexing(baseRepositories, baseTransactions, semanticIndexQueue);
+  const repositories = semanticWiring?.repositories ?? baseRepositories;
+  const transactions = semanticWiring?.transactions ?? baseTransactions;
   const audioStorage =
     repositories === undefined ? undefined : createFileAudioStorage(config.audioDir);
   const authors = repositories === undefined ? undefined : createAuthorService(repositories.authors);
@@ -188,6 +222,34 @@ export async function main(): Promise<void> {
           inFlight: dictationInFlight,
           logger,
         });
+  // Чанковая запись, живая расшифровка и заметки (спека 011, T-012): те же
+  // аудиослой, ASR и репозитории; непустые закрытые части ставятся в ту же
+  // `FormattingQueue`.
+  const apiRecordings =
+    repositories === undefined ||
+    audioStorage === undefined ||
+    audio === undefined
+      ? undefined
+      : createRecordingService({
+          sessions: repositories.recordingSessions,
+          chunks: repositories.recordingChunks,
+          texts: repositories.dictationTexts,
+          intake: createIntakeService({
+            audioFiles: repositories.audioFiles,
+            storage: audioStorage,
+            logger,
+            audioTtlHours: config.audioTtlHours,
+          }),
+          audio,
+          storage: audioStorage,
+          audioFiles: repositories.audioFiles,
+          asr,
+          logger,
+          audioTtlHours: config.audioTtlHours,
+          ...(formattingQueue === undefined
+            ? {}
+            : { onFormatRequested: () => formattingQueue.wake() }),
+        });
   // Правки TMA (T-011): тот же сценарий и те же порты; вход — текст
   // инструкции или сырое аудио из WebView.
   const apiEdits =
@@ -228,6 +290,26 @@ export async function main(): Promise<void> {
           transactions,
           logger,
         });
+  // Прямой поиск «Стола» (спека 011, T-010): те же репозитории книг, глав и
+  // листов, без LLM/ASR; без базы сервис не создаётся и маршрут отвечает 503.
+  const apiSearch =
+    repositories === undefined
+      ? undefined
+      : createSearchService({
+          books: repositories.books,
+          chapters: repositories.chapters,
+          texts: repositories.dictationTexts,
+          logger,
+          ...(embeddingsPort === undefined
+            ? {}
+            : {
+                semantic: {
+                  embeddings: repositories.semanticEmbeddings,
+                  provider: embeddingsPort,
+                  timeoutMs: config.embeddingsTimeoutMs,
+                },
+              }),
+        });
   const readiness =
     pool === undefined ? createUnavailableReadiness() : createDatabaseReadiness(pool);
   // Экспорт TMA (T-013): отдельный `ExportService` с доставкой в личный чат
@@ -243,6 +325,7 @@ export async function main(): Promise<void> {
       : createExportService({
           books: repositories.books,
           chapters: repositories.chapters,
+          texts: repositories.dictationTexts,
           storage: createFileExportStorage(config.exportDir),
           messaging: apiMessaging,
           logger,
@@ -265,6 +348,8 @@ export async function main(): Promise<void> {
       ...(apiEdits === undefined ? {} : { edits: apiEdits }),
       ...(apiExporter === undefined ? {} : { exporter: apiExporter }),
       ...(attachments === undefined ? {} : { attachments }),
+      ...(apiSearch === undefined ? {} : { search: apiSearch }),
+      ...(apiRecordings === undefined ? {} : { recordings: apiRecordings }),
       ...(repositories === undefined ? {} : { apiRequests: repositories.apiRequests }),
     });
   } catch (error) {
@@ -288,6 +373,11 @@ export async function main(): Promise<void> {
         storage: audioStorage,
         apiRequests: repositories.apiRequests,
         apiRequestRetention: repositories.apiRequestRetention,
+        recordingRetention: repositories.recordingRetention,
+        dictationTexts: repositories.dictationTexts,
+        ...(formattingQueue === undefined
+          ? {}
+          : { onFormatRequested: () => formattingQueue.wake() }),
         logger,
       }),
       logger,
@@ -298,6 +388,11 @@ export async function main(): Promise<void> {
   // `stop()` входит в `shutdown` до закрытия пула.
   if (formattingQueue !== undefined) {
     await formattingQueue.start();
+  }
+  // Семантическая индексация тоже стартует после сервера: восстановление
+  // очереди и фоновые задачи не задерживают ответы API.
+  if (semanticIndexQueue !== undefined) {
+    await semanticIndexQueue.start();
   }
 
   // Long polling запускается только когда есть и токен, и база с применёнными
@@ -337,6 +432,7 @@ export async function main(): Promise<void> {
     ...(bot === undefined ? {} : { bot }),
     ...(retention === undefined ? {} : { retention }),
     ...(formattingQueue === undefined ? {} : { formattingQueue }),
+    ...(semanticIndexQueue === undefined ? {} : { semanticQueue: semanticIndexQueue }),
   };
 
   process.once("SIGTERM", () => shutdown(target, logger, "SIGTERM"));

@@ -3,7 +3,7 @@
  *
  * Правило повторяет серверный `exportFileName` из
  * `src/adapters/export/common.ts`: транслит кириллицы, слаг из латинских букв
- * и цифр длиной до 60 символов, фолбэк `book`/`chapter`, дата UTC
+ * и цифр длиной до 60 символов, фолбэк `book`/`chapter`/`sheet`, дата UTC
  * `YYYY-MM-DD` и расширение формата. Модуль чистый и не импортирует серверный
  * код, `zod`, UI-библиотеку и сеть — паритет с сервером проверяет
  * `test/export-filename-parity.test.ts`.
@@ -54,7 +54,7 @@ const TRANSLITERATION: Readonly<Record<string, string>> = {
 };
 
 /** Куда падает имя файла, если в названии нет ни букв, ни цифр. */
-export type ExportFileNameFallback = "book" | "chapter";
+export type ExportFileNameFallback = "book" | "chapter" | "sheet";
 
 /** Расширение формата экспорта: совпадает с рендерерами сервера. */
 export type ExportFileExtension = "md" | "docx";
@@ -90,8 +90,8 @@ export function exportDate(date: Date): string {
 }
 
 /**
- * Имя отправляемого файла: слаг названия книги/главы, дата UTC и расширение.
- * Пример: `moya-kniga-2026-02-14.docx`.
+ * Имя отправляемого файла: слаг названия книги/главы/листа, дата UTC и
+ * расширение. Пример: `moya-kniga-2026-02-14.docx`.
  */
 export function exportFileName(
   title: string,

@@ -89,6 +89,38 @@ export async function readJsonBody(
   }
 }
 
+
+/**
+ * Читает необязательное JSON-тело: пустое тело (в том числе уже прочитанное
+ * до вызова) возвращает `undefined`, невалидный JSON — `BodyReadError`.
+ * Нужно для действий, у которых тело опционально (например, закрытие части
+ * записи без `durationSec`).
+ */
+export async function readOptionalJsonBody(
+  request: IncomingMessage,
+  options: ReadJsonBodyOptions,
+): Promise<unknown | undefined> {
+  const buffer = await readBody(
+    request,
+    options.maxBytes,
+    options.timeoutMs ?? JSON_BODY_TIMEOUT_MS,
+  );
+  if (buffer.byteLength === 0) {
+    return undefined;
+  }
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+  } catch {
+    throw new BodyReadError("invalid_json");
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new BodyReadError("invalid_json");
+  }
+}
+
 /**
  * Читает сырое тело (аудио) потоковым счётчиком. Буфер не превышает
  * `maxBytes`: как только счётчик больше лимита, чтение останавливается.

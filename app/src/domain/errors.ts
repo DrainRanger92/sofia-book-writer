@@ -4,12 +4,13 @@
  * поэтому по нему нельзя узнать о существовании чужих данных.
  */
 
-export type ResourceKind = "author" | "book" | "chapter";
+export type ResourceKind = "author" | "book" | "chapter" | "sheet";
 
 const RESOURCE_LABELS: Record<ResourceKind, string> = {
-  author: "автор",
-  book: "книга",
-  chapter: "глава",
+  author: "автор не найден",
+  book: "книга не найдена",
+  chapter: "глава не найдена",
+  sheet: "лист не найден",
 };
 
 /** Объект не найден или принадлежит другому автору. */
@@ -20,7 +21,7 @@ export class NotFoundError extends Error {
     readonly resource: ResourceKind,
     readonly resourceId: string,
   ) {
-    super(`${RESOURCE_LABELS[resource]} не найдена`);
+    super(RESOURCE_LABELS[resource]);
   }
 }
 

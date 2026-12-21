@@ -1,6 +1,6 @@
 /**
- * Экспорт книги и главы: формат, цель и результат — один доменный контракт для
- * HTTP API (T-013) и реестра рендереров (T-012).
+ * Экспорт книги, главы и листа: формат, цель и результат — один доменный
+ * контракт для HTTP API (T-013, 011/T-009) и реестра рендереров (T-012).
  *
  * Здесь нет ни Telegram, ни файловой системы, ни HTTP: только значения, которые
  * делят слои. Список форматов — источник схемы API, поэтому новый формат нельзя
@@ -14,11 +14,46 @@ export const EXPORT_FORMATS = ["markdown", "docx"] as const;
 /** Формат файла экспорта. */
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 
-/** Что экспортируем: всю книгу или одну главу. */
-export const EXPORT_SCOPES = ["book", "chapter"] as const;
+/** Что экспортируем: всю книгу, одну главу или один лист. */
+export const EXPORT_SCOPES = ["book", "chapter", "sheet"] as const;
 
-/** Цель экспорта: книга или глава. */
+/** Цель экспорта: книга, глава или лист. */
 export type ExportScope = (typeof EXPORT_SCOPES)[number];
+
+/** Заголовок листа без названия; тот же текст получает документ листа. */
+export const SHEET_DEFAULT_TITLE = "Лист";
+
+/** Поля листа, которые нужны экспорту: название, сырой и готовый текст. */
+export interface ExportSheetContent {
+  title: string | null;
+  rawText: string;
+  formattedText: string | null;
+}
+
+/**
+ * Заголовок листа: `title ?? "Лист"`. Пустое название не приходит из домена
+ * (`normalizeDictationTitle` даёт `null`), но и для него остаётся «Лист».
+ */
+export function exportSheetTitle(
+  sheet: Pick<ExportSheetContent, "title">,
+): string {
+  if (sheet.title === null || sheet.title.trim() === "") {
+    return SHEET_DEFAULT_TITLE;
+  }
+  return sheet.title;
+}
+
+/**
+ * Текст листа для экспорта: `formatted_text`, если он непустой, иначе
+ * `raw_text`. Пробельный `formatted_text` считается пустым — тогда документ
+ * получает исходный текст, а не пустой раздел.
+ */
+export function exportSheetText(
+  sheet: Pick<ExportSheetContent, "formattedText" | "rawText">,
+): string {
+  const formatted = sheet.formattedText;
+  return formatted !== null && formatted.trim() !== "" ? formatted : sheet.rawText;
+}
 
 /**
  * Проверка формата из недоверенного источника (тело HTTP-запроса). Список

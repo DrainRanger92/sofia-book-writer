@@ -15,6 +15,11 @@ import type {
   DictationTextState,
   DictationTextVariant,
 } from "../../domain/dictation-texts.js";
+import {
+  SEARCH_ORDER_BY,
+  SEARCH_ORDER_DIRECTION,
+  containsSearchQuery,
+} from "../../domain/search.js";
 import type {
   DictationTextQueueRepository,
   DictationTextRepository,
@@ -60,6 +65,25 @@ const FORMAT_STATUSES: readonly DictationFormatStatus[] = [
   "failed",
 ];
 const VARIANTS: readonly DictationTextVariant[] = ["raw", "formatted"];
+
+/**
+ * SQL-условие видимости листа в активной ленте, поиске и семантической
+ * индексации: лист не является незакрытой частью записи (`format_status =
+ * 'idle'` и на него ссылаются `recording_chunks`). Незакрытая часть доступна
+ * только через `GET /api/dictation/recordings/:id`. `ownerParam` — плейсхолдер
+ * владельца в запросе (`$1`); `null` — системная выборка по всем владельцам
+ * (`text_id` глобально уникален и ссылается на конкретный лист).
+ * `pg-mem` не разбирает коррелированные подзапросы с алиасом, поэтому условие
+ * строится через `not in` и владельца-параметр.
+ */
+export function visibleDictationTextSql(ownerParam: string | null = "$1"): string {
+  const ownerFilter =
+    ownerParam === null ? "" : ` and rc.owner_id = ${ownerParam}`;
+  return `(format_status <> 'idle' or id not in (
+    select rc.text_id from recording_chunks rc
+    where rc.text_id is not null${ownerFilter}
+  ))`;
+}
 
 function parseValue<T extends string>(
   value: string,
@@ -152,6 +176,7 @@ export function createDictationTextRepository(
         `select ${DICTATION_TEXT_COLUMNS}
          from dictation_texts
          where owner_id = $1 and deleted_at is null and confirmed_at is null
+           and ${visibleDictationTextSql()}
          order by created_at desc, id desc`,
         [ownerId],
       );
@@ -233,6 +258,36 @@ export function createDictationTextRepository(
       return row === undefined ? null : toDictationText(row);
     },
 
+    async updateRawText(ownerId, textId, rawText, updatedAt) {
+      const result = await db.query<DictationTextRow>(
+        `update dictation_texts
+         set raw_text = $3, updated_at = $4
+         where id = $1 and owner_id = $2
+           and deleted_at is null and confirmed_at is null
+         returning ${DICTATION_TEXT_COLUMNS}`,
+        [textId, ownerId, rawText, updatedAt],
+      );
+      const row = result.rows[0];
+      return row === undefined ? null : toDictationText(row);
+    },
+
+    async isOpenRecordingPart(ownerId, textId, executor = db) {
+      const result = await executorOf(executor).query<{ id: string }>(
+        `select id
+         from dictation_texts
+         where id = $2 and owner_id = $1
+           and deleted_at is null and confirmed_at is null
+           and format_status = 'idle'
+           and id in (
+             select rc.text_id from recording_chunks rc
+             where rc.owner_id = $1 and rc.text_id is not null
+           )
+         limit 1`,
+        [ownerId, textId],
+      );
+      return result.rows.length > 0;
+    },
+
     async searchActive(ownerId, query) {
       const pattern = `%${query.toLowerCase()}%`;
       const result = await db.query<DictationTextRow>(
@@ -242,10 +297,42 @@ export function createDictationTextRepository(
            and deleted_at is null and confirmed_at is null
            and (lower(coalesce(title, '')) like $2
              or lower(raw_text) like $2)
+           and ${visibleDictationTextSql()}
          order by created_at desc, id desc`,
         [ownerId, pattern],
       );
       return result.rows.map((row) => toDictationText(row));
+    },
+
+    async searchActiveForSearch(ownerId, query, limit) {
+      const pattern = `%${query.toLowerCase()}%`;
+      // `like` в pg-mem не матчит многострочный текст, поэтому строки с `\n`
+      // дополнительно попадают кандидатами через `not like '%'`; точное
+      // вхождение без учёта регистра проверяется `containsSearchQuery`.
+      const result = await db.query<DictationTextRow>(
+        `select ${DICTATION_TEXT_COLUMNS}
+         from dictation_texts
+         where owner_id = $1
+           and deleted_at is null and confirmed_at is null
+           and ${visibleDictationTextSql()}
+           and (lower(coalesce(title, '')) like $2
+             or lower(raw_text) like $2
+             or lower(coalesce(formatted_text, '')) like $2
+             or raw_text not like '%'
+             or coalesce(formatted_text, '') not like '%'
+             or coalesce(title, '') not like '%')
+         order by ${SEARCH_ORDER_BY} ${SEARCH_ORDER_DIRECTION}, id ${SEARCH_ORDER_DIRECTION}`,
+        [ownerId, pattern],
+      );
+      return result.rows
+        .map((row) => toDictationText(row))
+        .filter(
+          (text) =>
+            containsSearchQuery(text.title ?? "", query) ||
+            containsSearchQuery(text.rawText, query) ||
+            containsSearchQuery(text.formattedText ?? "", query),
+        )
+        .slice(0, limit);
     },
 
     async markDraft(ownerId, textId, updatedAt) {

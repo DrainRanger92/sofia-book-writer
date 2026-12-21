@@ -427,12 +427,20 @@ export function createDictationTextService(
     return activeDictationTexts(await texts.listActive(ownerId));
   }
 
+  /** Незакрытая часть записи доступна только через `GET .../recordings/:id`. */
+  async function hiddenOpenPart(ownerId: string, textId: string): Promise<boolean> {
+    return texts.isOpenRecordingPart(ownerId, textId);
+  }
+
   async function get(
     ownerId: string,
     textId: string,
   ): Promise<DictationText | null> {
     const text = await texts.findById(ownerId, textId);
     if (text === null || !isActiveDictationText(text)) {
+      return null;
+    }
+    if (await hiddenOpenPart(ownerId, textId)) {
       return null;
     }
     return text;
@@ -443,6 +451,9 @@ export function createDictationTextService(
     textId: string,
     rawTitle: string | null,
   ): Promise<DictationText | null> {
+    if (await hiddenOpenPart(ownerId, textId)) {
+      return null;
+    }
     const title = normalizeDictationTitle(rawTitle);
     const renamed = await texts.renameTitle(ownerId, textId, title, now());
     if (renamed === null) {
@@ -464,7 +475,11 @@ export function createDictationTextService(
     // Владелец и активность записи проверяются до любых правил текста: чужая,
     // удалённая и подтверждённая запись неотличимы от несуществующей.
     const current = await texts.findById(ownerId, textId);
-    if (current === null || !isActiveDictationText(current)) {
+    if (
+      current === null ||
+      !isActiveDictationText(current) ||
+      (await hiddenOpenPart(ownerId, textId))
+    ) {
       return { kind: "not-found" };
     }
     if (input.text.trim() === "") {
@@ -529,6 +544,9 @@ export function createDictationTextService(
     ownerId: string,
     textId: string,
   ): Promise<DictationText | null> {
+    if (await hiddenOpenPart(ownerId, textId)) {
+      return null;
+    }
     const draft = await texts.markDraft(ownerId, textId, now());
     if (draft === null) {
       return null;
@@ -544,6 +562,9 @@ export function createDictationTextService(
     ownerId: string,
     textId: string,
   ): Promise<DictationText | null> {
+    if (await hiddenOpenPart(ownerId, textId)) {
+      return null;
+    }
     const requested = await texts.requestFormat(ownerId, textId, now());
     if (requested === null) {
       return null;
@@ -566,7 +587,11 @@ export function createDictationTextService(
   ): Promise<DictationConfirmOutcome> {
     const key = `${ownerId}:${textId}`;
     const text = await texts.findById(ownerId, textId);
-    if (text === null || text.deletedAt !== null) {
+    if (
+      text === null ||
+      text.deletedAt !== null ||
+      (await hiddenOpenPart(ownerId, textId))
+    ) {
       logger.warn("подтверждение текста: запись не найдена", {
         status: "not_found",
       });
@@ -649,6 +674,9 @@ export function createDictationTextService(
   }
 
   async function remove(ownerId: string, textId: string): Promise<boolean> {
+    if (await hiddenOpenPart(ownerId, textId)) {
+      return false;
+    }
     const removed = await texts.softDelete(ownerId, textId, now());
     if (removed) {
       logger.info("текст диктовки удалён", {

@@ -304,6 +304,7 @@ async function createFixture(): Promise<Fixture> {
   const exporter = createExportService({
     books: app.repositories.books,
     chapters: app.repositories.chapters,
+    texts: app.repositories.dictationTexts,
     storage: createFileExportStorage(exportDirectory),
     messaging,
     logger,

@@ -201,6 +201,7 @@ describe("вход аудио и текста (T-006, T-010, 007/T-007)", () => 
         throw new Error("база недоступна");
       },
       findById: async () => null,
+      deleteUnused: async () => false,
     };
     const intake = buildDictation(failingRepository, storage).intake;
 

@@ -235,6 +235,35 @@ describe("shutdown", () => {
     expect(order.indexOf("queue")).toBeLessThan(order.indexOf("pool"));
   });
 
+  it("останавливает семантическую индексацию до закрытия пула", async () => {
+    const exits: number[] = [];
+    const order: string[] = [];
+    const stop = vi.fn(async () => {
+      order.push("semantic");
+    });
+
+    shutdown(
+      { server: {} as Server, pool: {} as Pool, semanticQueue: { stop } },
+      fakeLogger(),
+      "SIGTERM",
+      {
+        exit: (code) => exits.push(code),
+        closeServer: async () => {
+          order.push("server");
+        },
+        closePool: async () => {
+          order.push("pool");
+        },
+      },
+    );
+
+    await vi.waitFor(() => {
+      expect(exits).toEqual([0]);
+    });
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(order.indexOf("semantic")).toBeLessThan(order.indexOf("pool"));
+  });
+
   it("ошибка закрытия пула даёт код 1", async () => {
     const exits: number[] = [];
     const logger = fakeLogger();

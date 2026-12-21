@@ -488,6 +488,7 @@ export async function startIsolationHarness(options: {
   const exporter = createExportService({
     books: app.repositories.books,
     chapters: app.repositories.chapters,
+    texts: app.repositories.dictationTexts,
     storage: createFileExportStorage(dirs.exportDir),
     messaging,
     logger: logs,

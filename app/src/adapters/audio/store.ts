@@ -7,7 +7,7 @@
  * регистрировал недокачанный/несохранённый файл.
  */
 import { randomUUID } from "node:crypto";
-import { chmod, mkdir, unlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { AudioStoragePort, StoredAudio } from "../../ports/audio.js";
 
@@ -71,6 +71,11 @@ export function createFileAudioStorage(
           throw error;
         }
       }
+    },
+
+    async read(path): Promise<Uint8Array> {
+      const data = await readFile(path);
+      return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
     },
   };
 }

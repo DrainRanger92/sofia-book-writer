@@ -62,6 +62,14 @@ export const IDEMPOTENT_ROUTES: readonly IdempotentRoute[] = [
   { method: "POST", pattern: "/api/dictation/texts/:textId/format" },
   { method: "POST", pattern: "/api/dictation/texts/:textId/draft" },
   { method: "POST", pattern: "/api/dictation/texts/:textId/confirm" },
+  { method: "POST", pattern: "/api/dictation/recordings" },
+  { method: "POST", pattern: "/api/dictation/recordings/:id/chunks" },
+  {
+    method: "POST",
+    pattern:
+      "/api/dictation/recordings/:id/parts/:partIndex/chunks/:chunkIndex/retry",
+  },
+  { method: "POST", pattern: "/api/dictation/notes" },
   { method: "POST", pattern: "/api/attachments" },
   { method: "POST", pattern: "/api/operations/:operationId/undo" },
   { method: "POST", pattern: "/api/edits/text" },

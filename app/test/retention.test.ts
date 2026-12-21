@@ -21,6 +21,8 @@ import {
   createCapturingLogger,
   type CapturingLogger,
 } from "./helpers/messaging.js";
+import { createFakeAsr } from "./helpers/dictation.js";
+import { createTestRecordings } from "./helpers/recordings.js";
 import { createAuthor, createTestApp, type TestApp } from "./helpers/services.js";
 
 const AUDIO_TTL_HOURS = 24;
@@ -49,6 +51,7 @@ function createTrackingStorage(
     removed,
     port: {
       save: (input) => inner.save(input),
+      read: (path) => inner.read(path),
       async remove(path) {
         removed.push(path);
         if (path === failPath) {
@@ -117,12 +120,18 @@ describe("очистка аудио по TTL (T-018)", () => {
   function retentionService(
     targetStorage: AudioStoragePort = storage,
     apiRequests: ApiRequestRepository = app.repositories.apiRequests,
+    options: { onFormatRequested?: () => void } = {},
   ): RetentionService {
     return createRetentionService({
       retention: app.repositories.retention,
       storage: targetStorage,
       apiRequests,
       apiRequestRetention: app.repositories.apiRequestRetention,
+      recordingRetention: app.repositories.recordingRetention,
+      dictationTexts: app.repositories.dictationTexts,
+      ...(options.onFormatRequested === undefined
+        ? {}
+        : { onFormatRequested: options.onFormatRequested }),
       logger,
       now: clock,
     });
@@ -317,6 +326,221 @@ describe("очистка аудио по TTL (T-018)", () => {
       expect(result.rows[0]?.n, table).toBe(1);
     }
     expect(JSON.stringify(logger.entries)).not.toContain("бессрочный черновик");
+  });
+
+  it("финализирует непустые части истёкших сессий записи и очищает чанки/аудио, сохраняя листы, книги и главы", async () => {
+    const author = await createAuthor(app, 930_010);
+    const book = await app.books.createBook(author.id, "Книга до очистки");
+    const added = await app.chapters.addChapter(author.id, { title: "Глава" });
+    if (added.kind !== "created") {
+      throw new Error(`глава не создана: ${added.kind}`);
+    }
+    const recordingLogs = createCapturingLogger();
+    const wake = vi.fn();
+    const fake = createTestRecordings({
+      app,
+      logger: recordingLogs,
+      storage,
+      now: clock,
+      onFormatRequested: wake,
+      asr: createFakeAsr(async (input) => {
+        const marker = Buffer.from(input.data).toString("utf8");
+        if (marker === "ASR-FAIL-SECRET") {
+          throw new Error("провайдер ASR недоступен");
+        }
+        return { text: `распознано ${marker}`, model: "fake-asr" };
+      }),
+    });
+
+    const upload = (sessionId: string, options: {
+      partIndex: number;
+      chunkIndex: number;
+      durationSec: number;
+      marker: string;
+    }) =>
+      fake.service.uploadChunk(author.id, sessionId, {
+        partIndex: options.partIndex,
+        chunkIndex: options.chunkIndex,
+        durationSec: options.durationSec,
+        upload: {
+          data: new TextEncoder().encode(options.marker),
+          mimeType: "audio/webm",
+          durationSec: options.durationSec,
+          uploadMs: 5,
+        },
+      });
+    const requireTextId = (outcome: Awaited<ReturnType<typeof upload>>): string => {
+      if (outcome.kind !== "ok") {
+        throw new Error(`ожидался ok, получено ${outcome.kind}`);
+      }
+      return outcome.text.id;
+    };
+
+    // Сессия A: частично распознанная часть (второй чанк failed).
+    const sessionA = await fake.service.createSession(author.id);
+    const part1Chunk0 = await upload(sessionA.id, {
+      partIndex: 1,
+      chunkIndex: 0,
+      durationSec: 60,
+      marker: "PART-ONE",
+    });
+    const part1TextId = requireTextId(part1Chunk0);
+    const part1Failed = await upload(sessionA.id, {
+      partIndex: 1,
+      chunkIndex: 1,
+      durationSec: 30,
+      marker: "ASR-FAIL-SECRET",
+    });
+    expect(part1Failed.kind).toBe("transcription-failed");
+
+    // Сессия B: часть уже закрыта и поставлена в очередь до истечения.
+    const sessionB = await fake.service.createSession(author.id);
+    const closedChunk = await upload(sessionB.id, {
+      partIndex: 1,
+      chunkIndex: 0,
+      durationSec: 20,
+      marker: "ALREADY-CLOSED",
+    });
+    const closedTextId = requireTextId(closedChunk);
+    const closed = await fake.service.finishPart(author.id, sessionB.id, 1);
+    expect(closed.kind).toBe("ok");
+    const finishedB = await fake.service.finishSession(author.id, sessionB.id);
+    expect(finishedB.kind).toBe("ok");
+    expect(wake).toHaveBeenCalledTimes(1);
+
+    // Сессия C: ещё одна незакрытая непустая часть.
+    const sessionC = await fake.service.createSession(author.id);
+    const part2Chunk0 = await upload(sessionC.id, {
+      partIndex: 1,
+      chunkIndex: 0,
+      durationSec: 50,
+      marker: "PART-TWO",
+    });
+    const part2TextId = requireTextId(part2Chunk0);
+
+    const before = await app.repositories.recordingSessions.findById(
+      author.id,
+      sessionA.id,
+    );
+    expect(before?.expiresAt.getTime()).toBe(
+      current.getTime() + AUDIO_TTL_HOURS * 60 * 60 * 1000,
+    );
+
+    // Прошло больше 24 ч: сессии, чанки и TTL аудио истекли.
+    current = new Date(
+      current.getTime() + AUDIO_TTL_HOURS * 60 * 60 * 1000 + 1000,
+    );
+    const result = await retentionService(storage, app.repositories.apiRequests, {
+      onFormatRequested: wake,
+    }).cleanup();
+
+    // Четыре файла чанков (включая failed) удалены по TTL аудио.
+    expect(result).toEqual({ deleted: 4, failed: 0 });
+    expect(wake).toHaveBeenCalledTimes(3);
+    for (const sessionId of [sessionA.id, sessionB.id, sessionC.id]) {
+      expect(
+        await app.repositories.recordingSessions.findById(author.id, sessionId),
+      ).toBeNull();
+      const chunks = await app.database.pool.query<{ n: number }>(
+        "select count(*)::int as n from recording_chunks where session_id = $1",
+        [sessionId],
+      );
+      expect(chunks.rows[0]?.n).toBe(0);
+      const sessions = await app.database.pool.query<{
+        status: string;
+        deleted_at: Date | string | null;
+      }>(
+        "select status, deleted_at from recording_sessions where id = $1",
+        [sessionId],
+      );
+      expect(sessions.rows[0]?.deleted_at).not.toBeNull();
+      expect(sessions.rows[0]?.status).toBe(
+        sessionId === sessionB.id ? "finished" : "expired",
+      );
+    }
+    const liveAudio = await app.database.pool.query<{ n: number }>(
+      "select count(*)::int as n from audio_files where deleted_at is null",
+    );
+    expect(liveAudio.rows[0]?.n).toBe(0);
+
+    // Листы сохранены: частично распознанный текст не потерян и в очереди.
+    const part1Sheet = await app.repositories.dictationTexts.findById(
+      author.id,
+      part1TextId,
+    );
+    expect(part1Sheet).toMatchObject({
+      id: part1TextId,
+      rawText: "распознано PART-ONE",
+      state: "draft",
+      formatStatus: "queued",
+      title: null,
+      deletedAt: null,
+    });
+    const part2Sheet = await app.repositories.dictationTexts.findById(
+      author.id,
+      part2TextId,
+    );
+    expect(part2Sheet).toMatchObject({
+      rawText: "распознано PART-TWO",
+      state: "draft",
+      formatStatus: "queued",
+      title: null,
+      deletedAt: null,
+    });
+    const closedSheet = await app.repositories.dictationTexts.findById(
+      author.id,
+      closedTextId,
+    );
+    expect(closedSheet).toMatchObject({
+      rawText: "распознано ALREADY-CLOSED",
+      formatStatus: "queued",
+      deletedAt: null,
+    });
+    const active = await app.repositories.dictationTexts.listActive(author.id);
+    expect(active.map((sheet) => sheet.id)).toEqual(
+      expect.arrayContaining([part1TextId, part2TextId, closedTextId]),
+    );
+
+    // Книга и глава не тронуты очисткой сессий записи.
+    expect(
+      await app.repositories.books.findById(author.id, book.id),
+    ).toMatchObject({ id: book.id, title: "Книга до очистки" });
+    expect(
+      await app.repositories.chapters.findById(author.id, added.chapter.id),
+    ).toMatchObject({ id: added.chapter.id, title: "Глава" });
+
+    // Повторный проход безопасен: тексты, статусы и очередь не меняются.
+    expect(
+      await retentionService(storage, app.repositories.apiRequests, {
+        onFormatRequested: wake,
+      }).cleanup(),
+    ).toEqual({ deleted: 0, failed: 0 });
+    expect(wake).toHaveBeenCalledTimes(3);
+    const activeAgain = await app.repositories.dictationTexts.listActive(
+      author.id,
+    );
+    expect(activeAgain.map((sheet) => sheet.id).sort()).toEqual(
+      active.map((sheet) => sheet.id).sort(),
+    );
+    const part1Again = await app.repositories.dictationTexts.findById(
+      author.id,
+      part1TextId,
+    );
+    expect(part1Again).toEqual(part1Sheet);
+
+    const serialized = JSON.stringify([
+      logger.entries,
+      recordingLogs.entries,
+    ]);
+    for (const forbidden of [
+      "PART-ONE",
+      "PART-TWO",
+      "ALREADY-CLOSED",
+      "ASR-FAIL-SECRET",
+      "распознано",
+    ]) {
+      expect(serialized).not.toContain(forbidden);
+    }
   });
 
   it("ошибка удаления одного ключа не останавливает остальные и не логирует ключ", async () => {

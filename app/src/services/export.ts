@@ -1,13 +1,15 @@
 /**
- * Экспорт книги или главы в Markdown/DOCX (T-012, T-013, specs/002-mvp/plan.md §5.5).
+ * Экспорт книги, главы и листа в Markdown/DOCX (T-012, T-013, 011/T-009,
+ * specs/002-mvp/plan.md §5.5).
  *
  * Сценарий: прочитать только данные владельца, отрендерить выбранный формат,
  * записать временный файл, отправить его через `MessagingPort.sendDocument` с
  * MIME формата и удалить файл в `finally` — в том числе если отправка упала.
  *
  * Пустая книга (нет глав) — не файл с заголовком, а понятное сообщение: автору
- * не нужен пустой документ. Чужая или несуществующая книга/глава даёт
- * `NotFoundError` до чтения содержимого и до создания файла.
+ * не нужен пустой документ. Чужая, удалённая или несуществующая книга/глава/
+ * лист даёт `NotFoundError` до чтения содержимого и до создания файла; пустой
+ * лист — `ValidationError`, а не пустой файл.
  */
 import { sanitizeHeading } from "../adapters/export/common.js";
 import {
@@ -15,9 +17,11 @@ import {
   isExportFormat,
   type ExportRenderer,
 } from "../adapters/export/renderers.js";
+import { isActiveDictationText } from "../domain/dictation-texts.js";
 import { ExportDeliveryError, NotFoundError, ValidationError } from "../domain/errors.js";
 import {
   exportEmptyBookText,
+  exportSheetText,
   type ExportFormat,
   type ExportResult,
   type ExportScope,
@@ -25,7 +29,11 @@ import {
 import type { Logger } from "../logging.js";
 import type { ExportStoragePort } from "../ports/export.js";
 import type { MessagingPort } from "../ports/messaging.js";
-import type { BookRepository, ChapterRepository } from "../ports/repositories.js";
+import type {
+  BookRepository,
+  ChapterRepository,
+  DictationTextRepository,
+} from "../ports/repositories.js";
 
 /** Формат экспорта по умолчанию, если вызывающая сторона его не передала. */
 export const DEFAULT_EXPORT_FORMAT: ExportFormat = "markdown";
@@ -53,6 +61,11 @@ export type { ExportFormat, ExportResult, ExportScope } from "../domain/export.j
 export interface ExportServiceDeps {
   books: BookRepository;
   chapters: ChapterRepository;
+  /**
+   * Листы владельца (`dictation_texts`). Без репозитория книга и глава
+   * экспортируются как раньше, а `scope: "sheet"` отвечает `NotFoundError`.
+   */
+  texts?: DictationTextRepository;
   storage: ExportStoragePort;
   messaging: MessagingPort;
   logger: Logger;
@@ -75,11 +88,19 @@ export interface ExportService {
     chapterId: string,
     format?: ExportFormat,
   ): Promise<ExportResult>;
+  /** Экспортирует один активный лист владельца как документ верхнего уровня. */
+  exportSheet(
+    ownerId: string,
+    chatId: number,
+    sheetId: string,
+    format?: ExportFormat,
+  ): Promise<ExportResult>;
 }
 
 export function createExportService({
   books,
   chapters,
+  texts,
   storage,
   messaging,
   logger,
@@ -169,6 +190,47 @@ export function createExportService({
       const data = await renderer.renderChapter(chapter);
       const filename = renderer.fileName(chapter.title, now(), "chapter");
       await sendExport(renderer, chatId, "chapter", filename, data, 1);
+      return {
+        kind: "sent",
+        format: renderer.format,
+        filename,
+        mimeType: renderer.mimeType,
+        data,
+      };
+    },
+
+    async exportSheet(ownerId, chatId, sheetId, format = DEFAULT_EXPORT_FORMAT) {
+      const sheet =
+        texts === undefined ? null : await texts.findById(ownerId, sheetId);
+      // Чужой, удалённый, подтверждённый, незакрытая часть записи и
+      // несуществующий лист неотличимы: одинаковый `NotFoundError` до рендера и
+      // без названия/текста.
+      if (
+        sheet === null ||
+        !isActiveDictationText(sheet) ||
+        (texts !== undefined &&
+          (await texts.isOpenRecordingPart(ownerId, sheetId)))
+      ) {
+        throw new NotFoundError("sheet", sheetId);
+      }
+
+      const renderer = resolveRenderer(format);
+      // Пустой лист не превращается в файл из одного заголовка: это ошибка
+      // запроса, как пустой текст при ручной правке листа.
+      if (exportSheetText(sheet).trim() === "") {
+        throw new ValidationError("лист пуст");
+      }
+      const data = await renderer.renderSheet(sheet);
+      // Заголовок документа — `title ?? "Лист"`, а слаг имени файла строится
+      // из названия; без названия срабатывает общий fallback `sheet`.
+      const filename = renderer.fileName(sheet.title ?? "", now(), "sheet");
+      await sendExport(renderer, chatId, "sheet", filename, data, 1);
+      logger.info("лист экспортирован", {
+        scope: "sheet",
+        format: renderer.format,
+        hasTitle: sheet.title !== null,
+        chars: exportSheetText(sheet).length,
+      });
       return {
         kind: "sent",
         format: renderer.format,

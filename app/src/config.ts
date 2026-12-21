@@ -5,11 +5,12 @@ export type NodeEnv = "development" | "test" | "production";
 export type DatabaseSsl = "disable" | "require";
 export type AsrProvider = "groq" | "gemini";
 export type LlmProvider = "opencode-go" | "gemini";
+export type EmbeddingsProvider = "disabled" | "openai-compatible";
 
 /**
  * Типизированный конфиг приложения. Секреты (`telegramBotToken`,
  * `geminiApiKey`, `databaseUrl`, `groqApiKey`, `opencodeGoApiKey`,
- * `opencodeGoSession`, `testDatabaseUrl`) хранятся только в памяти процесса:
+ * `opencodeGoSession`, `embeddingsApiKey`, `testDatabaseUrl`) хранятся только в памяти процесса:
  * ни `loadConfig`, ни сообщения об ошибках не печатают их значения.
  *
  * TMA-поля (спека 003, plan §9) описывают публичный origin мини-приложения,
@@ -33,6 +34,11 @@ export interface Config {
   opencodeGoModel: string;
   asrTimeoutMs: number;
   llmTimeoutMs: number;
+  embeddingsProvider: EmbeddingsProvider;
+  embeddingsBaseUrl: string | undefined;
+  embeddingsApiKey: string | undefined;
+  embeddingsModel: string | undefined;
+  embeddingsTimeoutMs: number;
   audioDir: string;
   exportDir: string;
   audioTtlHours: number;
@@ -197,6 +203,18 @@ const baseEnvSchema = z.object({
   ),
   ASR_TIMEOUT_MS: positiveInt(40_000, 600_000),
   LLM_TIMEOUT_MS: positiveInt(12_000, 600_000),
+  EMBEDDINGS_PROVIDER: z.preprocess(
+    emptyToUndefined,
+    z
+      .enum(["disabled", "openai-compatible"], {
+        message: "допустимые значения: disabled, openai-compatible",
+      })
+      .default("disabled"),
+  ),
+  EMBEDDINGS_BASE_URL: optionalString,
+  EMBEDDINGS_API_KEY: optionalString,
+  EMBEDDINGS_MODEL: optionalString,
+  EMBEDDINGS_TIMEOUT_MS: positiveInt(10_000, 600_000),
   AUDIO_DIR: z.preprocess(
     emptyToUndefined,
     z.string().min(1, "не может быть пустым").default("./data/audio"),
@@ -249,12 +267,41 @@ const baseEnvSchema = z.object({
  * `NODE_ENV`. Сообщение называет правило, но не значение.
  */
 const envSchema = baseEnvSchema.superRefine((data, ctx) => {
-  if (data.TMA_PUBLIC_URL === undefined) {
-    return;
+  if (data.TMA_PUBLIC_URL !== undefined) {
+    const issue = tmaPublicUrlIssue(data.TMA_PUBLIC_URL, data.NODE_ENV);
+    if (issue !== null) {
+      ctx.addIssue({ code: "custom", path: ["TMA_PUBLIC_URL"], message: issue });
+    }
   }
-  const issue = tmaPublicUrlIssue(data.TMA_PUBLIC_URL, data.NODE_ENV);
-  if (issue !== null) {
-    ctx.addIssue({ code: "custom", path: ["TMA_PUBLIC_URL"], message: issue });
+  if (
+    data.EMBEDDINGS_PROVIDER === "openai-compatible" &&
+    data.EMBEDDINGS_BASE_URL === undefined
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["EMBEDDINGS_BASE_URL"],
+      message: "обязателен при EMBEDDINGS_PROVIDER=openai-compatible",
+    });
+  }
+  if (
+    data.EMBEDDINGS_PROVIDER === "openai-compatible" &&
+    data.EMBEDDINGS_MODEL === undefined
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["EMBEDDINGS_MODEL"],
+      message: "обязателен при EMBEDDINGS_PROVIDER=openai-compatible",
+    });
+  }
+  if (data.EMBEDDINGS_BASE_URL !== undefined) {
+    const issue = embeddingsBaseUrlIssue(data.EMBEDDINGS_BASE_URL, data.NODE_ENV);
+    if (issue !== null) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["EMBEDDINGS_BASE_URL"],
+        message: issue,
+      });
+    }
   }
 });
 
@@ -278,6 +325,11 @@ const ENV_KEYS = [
   "GEMINI_LLM_MODEL",
   "ASR_TIMEOUT_MS",
   "LLM_TIMEOUT_MS",
+  "EMBEDDINGS_PROVIDER",
+  "EMBEDDINGS_BASE_URL",
+  "EMBEDDINGS_API_KEY",
+  "EMBEDDINGS_MODEL",
+  "EMBEDDINGS_TIMEOUT_MS",
   "AUDIO_DIR",
   "EXPORT_DIR",
   "AUDIO_TTL_HOURS",
@@ -340,6 +392,39 @@ function tmaPublicUrlIssue(value: string, nodeEnv: NodeEnv): string | null {
 }
 
 /**
+ * Правило базового URL OpenAI-совместимого провайдера эмбеддингов: http(s),
+ * без учётных данных, query и fragment (путь до `/v1` допустим). В production —
+ * только https; в development/test http разрешён только для localhost.
+ */
+function embeddingsBaseUrlIssue(value: string, nodeEnv: NodeEnv): string | null {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return "должен быть корректным URL";
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    return "должен начинаться с https:// или http://";
+  }
+  if (url.username !== "" || url.password !== "") {
+    return "не должен содержать учётные данные";
+  }
+  if (url.search !== "") {
+    return "не должен содержать параметры";
+  }
+  if (url.hash !== "") {
+    return "не должен содержать фрагмент";
+  }
+  if (nodeEnv === "production" && url.protocol !== "https:") {
+    return "в production требуется https";
+  }
+  if (url.protocol === "http:" && !LOCAL_HOSTNAMES.has(url.hostname)) {
+    return "http разрешён только для localhost";
+  }
+  return null;
+}
+
+/**
  * Читает и валидирует окружение. Приоритет порта: `APP_PORT`, затем `PORT`,
  * затем 3000. Пустые значения считаются незаданными.
  *
@@ -378,6 +463,11 @@ export function loadConfig(env: EnvInput = process.env): Config {
     opencodeGoModel: data.OPENCODE_GO_MODEL,
     asrTimeoutMs: data.ASR_TIMEOUT_MS,
     llmTimeoutMs: data.LLM_TIMEOUT_MS,
+    embeddingsProvider: data.EMBEDDINGS_PROVIDER,
+    embeddingsBaseUrl: data.EMBEDDINGS_BASE_URL,
+    embeddingsApiKey: data.EMBEDDINGS_API_KEY,
+    embeddingsModel: data.EMBEDDINGS_MODEL,
+    embeddingsTimeoutMs: data.EMBEDDINGS_TIMEOUT_MS,
     audioDir: data.AUDIO_DIR,
     exportDir: data.EXPORT_DIR,
     audioTtlHours: data.AUDIO_TTL_HOURS,
@@ -429,6 +519,11 @@ export function describeConfig(config: Config): Record<string, unknown> {
     opencodeGoModel: config.opencodeGoModel,
     asrTimeoutMs: config.asrTimeoutMs,
     llmTimeoutMs: config.llmTimeoutMs,
+    embeddingsProvider: config.embeddingsProvider,
+    embeddingsBaseUrl: config.embeddingsBaseUrl === undefined ? "unset" : "set",
+    embeddingsApiKey: config.embeddingsApiKey === undefined ? "unset" : "set",
+    embeddingsModel: config.embeddingsModel ?? "unset",
+    embeddingsTimeoutMs: config.embeddingsTimeoutMs,
     audioDir: config.audioDir,
     exportDir: config.exportDir,
     audioTtlHours: config.audioTtlHours,

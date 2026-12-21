@@ -153,3 +153,41 @@ description: Как проверить, что новый сервис, порт
 - Забывать, что после переименования/нового маршрута обновляются не только
   `PATHS`/редиректы, но и карта активного раздела меню: в T-014
   `BindingDrawer.activeSectionForPath` остался на `/dictate` (факт `161`).
+
+## Сквозной предикат видимости и обёртки инвариантов (цикл 48, 011 T-011/T-012)
+
+- **«Видно только через X» — общий предикат, а не проверка в одном списке.**
+  Открытая часть записи (`state='draft'`, `format_status='idle'`, есть
+  `recording_chunks`) должна была быть доступна только через `GET
+  /api/dictation/recordings/:id`, но T-012 скрыл её лишь в ленте/поиске/
+  `dictation/texts/*`; ревью №1 нашло её в `POST /api/attachments` (можно
+  прикрепить `raw` → `completeConfirmation` очищает текст, `finishPart`
+  теряет часть/`404`), `POST /api/export` (`scope: "sheet"` отправлял
+  незавершённый текст в чат) и семантическом слое (`listIndexableRefs`/
+  `loadContent`/`buildSemanticAdditions` — после рестарта открытая часть
+  попадала в `GET /api/search` как `semantic: true`). Фикс 17,78M ввёл общий
+  `visibleDictationTextSql`/`isOpenRecordingPart(executor)` и переиспользовал
+  его во всех читателях/писателях; цена ошибки — 47,08M ревью-стека (39,5%
+  цикла). Перед реализацией выписывай **всех** читателей/писателей сущности
+  (`grep` по имени таблицы/репозитория/сервиса) и на каждого — тест «не
+  видно/нельзя изменить»; на ревью — тот же `grep` и сверка с критерием
+  (факт `203`, ADR-100).
+- **Новый write-метод индексируемой сущности обязан быть в обёртке.** T-011
+  добавил `DictationTextRepository.updateRawText` (пересборка `raw_text`
+  части из `recordings`/`retention`), но не обернул в `withSemanticIndexing`:
+  `finishFormatReady` маскировал разрыв, пока retry/подтверждение не
+  расходили текст и эмбеддинг. Правило: `grep` по каждому мутирующему методу
+  репозитория и по имени обёртки (`withSemanticIndexing`, транзакционный
+  `executor`, CAS), тест «после изменения задача/эмбеддинг обновлены»;
+  ревьюер сверяет сигнатуру/тело, а не только критерии (факт `204`, ADR-099).
+- **I/O — только через порт, правило — один доменный хелпер.** `readFile` из
+  `node:fs/promises` в `services/recordings.ts` обходил `AudioStoragePort`
+  (сделали `read` обязательным); `recognizedText` в `retention.ts` дублировал
+  склейку — вынесли `concatenateRecognizedTranscripts` в `domain/dictation.ts`;
+  `NotFoundError("chapter")` для листа заменили `ResourceKind "sheet"`.
+  Компенсация гонки дубля чанка должна удалять и файл, и строку `audio_files`
+  (`AudioFileRepository.deleteUnused`), иначе сирота до TTL.
+- **Проверка ревьюера:** `grep` всех вызовов `dictationTexts`/`isActiveSheet`/
+  `listIndexableRefs`/`resolveSheetAppendText`/`readFile`, сверка каждого с
+  предикатом/портом/обёрткой; отчёт обязан фиксировать `EACCES` и 0
+  запущенных гейтов (факты `203`–`205`).

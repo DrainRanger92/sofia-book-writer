@@ -104,6 +104,27 @@ describe("порты репозиториев", () => {
     );
   });
 
+  it("у эмбеддингов ownerId — первый аргумент, системное восстановление без владельца", () => {
+    const methods = interfaceMethods("SemanticEmbeddingRepository");
+    expect(methods.length).toBeGreaterThan(0);
+    for (const { method, firstParameter } of methods) {
+      expect(
+        firstParameter,
+        `SemanticEmbeddingRepository.${method}: первым аргументом должен быть ownerId`,
+      ).toMatch(/^ownerId: string/);
+    }
+    expect(methods.map((entry) => entry.method)).toEqual(
+      expect.arrayContaining(["listByOwner", "findById", "upsert", "delete"]),
+    );
+    const recovery = interfaceMethods("SemanticIndexQueueRepository");
+    expect(recovery.map((entry) => entry.method)).toEqual(
+      expect.arrayContaining(["listIndexableRefs", "listEmbeddingRefs"]),
+    );
+    for (const { firstParameter } of recovery) {
+      expect(firstParameter).not.toMatch(/ownerId/);
+    }
+  });
+
   it("системная очередь форматирования не требует владельца", () => {
     const methods = interfaceMethods("DictationTextQueueRepository");
     expect(methods.map((entry) => entry.method)).toEqual(

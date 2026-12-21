@@ -26,6 +26,8 @@ import type { DictationTextService } from "../services/dictation-texts.js";
 import type { EditService } from "../services/edits.js";
 import type { ExportService } from "../services/export.js";
 import type { FormattingQueue } from "../services/formatting-queue.js";
+import type { RecordingService } from "../services/recordings.js";
+import type { SearchService } from "../services/search.js";
 import type { SessionService } from "../services/session.js";
 import {
   METHOD_NOT_ALLOWED_MESSAGE,
@@ -61,6 +63,10 @@ export interface AppServerDependencies {
   exporter?: ExportService;
   /** Прикрепление листа и откат операций «Стола» (спека 011, T-007). */
   attachments?: AttachmentService;
+  /** Прямой поиск «Стола» по листам, главам и книгам (спека 011, T-010). */
+  search?: SearchService;
+  /** Чанковая запись, расшифровка и заметки (спека 011, T-012). */
+  recordings?: RecordingService;
   /** Хранилище ключей идемпотентности; без базы отсутствует. */
   apiRequests?: ApiRequestRepository;
   /**
@@ -199,6 +205,8 @@ function toApiDependencies(deps: AppServerDependencies): {
   edits?: EditService;
   exporter?: ExportService;
   attachments?: AttachmentService;
+  search?: SearchService;
+  recordings?: RecordingService;
   apiRequests?: ApiRequestRepository;
   logger: Logger;
   uploadTmpDir: string;
@@ -231,6 +239,8 @@ function toApiDependencies(deps: AppServerDependencies): {
     ...(deps.edits === undefined ? {} : { edits: deps.edits }),
     ...(deps.exporter === undefined ? {} : { exporter: deps.exporter }),
     ...(deps.attachments === undefined ? {} : { attachments: deps.attachments }),
+    ...(deps.search === undefined ? {} : { search: deps.search }),
+    ...(deps.recordings === undefined ? {} : { recordings: deps.recordings }),
     ...(deps.apiRequests === undefined ? {} : { apiRequests: deps.apiRequests }),
     uploadTmpDir: deps.uploadTmpDir ?? join(deps.config.audioDir, "incoming"),
     ...(deps.audioBodyTimeoutMs === undefined

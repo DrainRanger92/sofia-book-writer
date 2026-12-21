@@ -12,7 +12,12 @@ import type {
   EditRepository,
   FragmentRepository,
   PendingDictationRepository,
+  RecordingChunkRepository,
+  RecordingRetentionRepository,
+  RecordingSessionRepository,
   RetentionRepository,
+  SemanticEmbeddingRepository,
+  SemanticIndexQueueRepository,
 } from "../../ports/repositories.js";
 import type { Queryable } from "../query.js";
 import {
@@ -37,6 +42,15 @@ import {
   createDictationTextRepository,
 } from "./dictation-texts.js";
 import { createPendingDictationRepository } from "./pending-dictations.js";
+import {
+  createRecordingChunkRepository,
+  createRecordingRetentionRepository,
+  createRecordingSessionRepository,
+} from "./recordings.js";
+import {
+  createSemanticEmbeddingRepository,
+  createSemanticIndexQueueRepository,
+} from "./semantic-embeddings.js";
 
 export interface Repositories {
   authors: AuthorRepository;
@@ -50,9 +64,14 @@ export interface Repositories {
   dictationTextQueue: DictationTextQueueRepository;
   edits: EditRepository;
   contentOperations: ContentOperationRepository;
+  recordingSessions: RecordingSessionRepository;
+  recordingChunks: RecordingChunkRepository;
+  recordingRetention: RecordingRetentionRepository;
   retention: RetentionRepository;
   apiRequests: ApiRequestRepository;
   apiRequestRetention: ApiRequestRetentionRepository;
+  semanticEmbeddings: SemanticEmbeddingRepository;
+  semanticIndexQueue: SemanticIndexQueueRepository;
 }
 
 /** Собирает Postgres-репозитории поверх пула (`pg` или `pg-mem` в тестах). */
@@ -69,8 +88,13 @@ export function createRepositories(db: Queryable): Repositories {
     dictationTextQueue: createDictationTextQueueRepository(db),
     edits: createEditRepository(db),
     contentOperations: createContentOperationRepository(db),
+    recordingSessions: createRecordingSessionRepository(db),
+    recordingChunks: createRecordingChunkRepository(db),
+    recordingRetention: createRecordingRetentionRepository(db),
     retention: createRetentionRepository(db),
     apiRequests: createApiRequestRepository(db),
     apiRequestRetention: createApiRequestRetentionRepository(db),
+    semanticEmbeddings: createSemanticEmbeddingRepository(db),
+    semanticIndexQueue: createSemanticIndexQueueRepository(db),
   };
 }

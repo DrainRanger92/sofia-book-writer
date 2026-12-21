@@ -1173,10 +1173,23 @@ describe("шторка «Правка главы»: шаг предпросмо�
     expect(router.state.location.search).toBe("?paragraph=1");
     expect(server.callsTo(`/api/edits/${EDIT_ID}/reject`)).toHaveLength(1);
     expect(server.chapters[0]?.text).toBe(originalText);
+
+    // Заголовок «Правка абзаца 2» совпадает у предпросмотра и шага инструкции,
+    // поэтому сначала дожидаемся вкладки шага инструкции и исчезновения
+    // предпросмотра: иначе проверки могли выполниться на ещё не размонтированной
+    // шторке предпросмотра до отрисовки шага инструкции.
     expect(
-      await screen.findByRole("dialog", { name: "Правка абзаца 2" }),
+      await screen.findByRole("tab", { name: "Текстом" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Текстом" })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        screen.queryByText("Абзац 1 · Сократить первый абзац главы."),
+      ).toBeNull();
+    });
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(
+      screen.getByRole("dialog", { name: "Правка абзаца 2" }),
+    ).toBeInTheDocument();
   });
 
   it("«Назад» без подсказки о главе возвращает в «Оглавление» и не меняет текст", async () => {

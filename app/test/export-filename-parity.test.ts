@@ -42,7 +42,7 @@ const TITLES = [
   LONG_TITLE,
 ] as const;
 
-const FALLBACKS: readonly ExportFileNameFallback[] = ["book", "chapter"];
+const FALLBACKS: readonly ExportFileNameFallback[] = ["book", "chapter", "sheet"];
 
 /** Даты по обе стороны полуночи UTC: имя меняется вместе с календарным днём. */
 const DATES = [
@@ -122,6 +122,13 @@ describe("имя файла экспорта: UI-правило совпадае
     );
     expect(exportFileName("   !!!   ", beforeMidnight, "book", "docx")).toBe(
       "book-2026-02-14.docx",
+    );
+    // Лист без названия получает слаг-фолбэк `sheet` в обоих форматах.
+    expect(exportFileName("", beforeMidnight, "sheet", "md")).toBe(
+      "sheet-2026-02-14.md",
+    );
+    expect(exportFileName("   !!!   ", afterMidnight, "sheet", "docx")).toBe(
+      "sheet-2026-02-15.docx",
     );
     expect(exportFileName(LONG_TITLE, afterMidnight, "chapter", "md")).toMatch(
       /^[a-z0-9-]+-2026-02-15\.md$/u,

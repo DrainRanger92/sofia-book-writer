@@ -23,6 +23,8 @@ import type { DictationTextService } from "../../src/services/dictation-texts.js
 import type { EditService } from "../../src/services/edits.js";
 import type { ExportService } from "../../src/services/export.js";
 import type { FormattingQueue } from "../../src/services/formatting-queue.js";
+import type { RecordingService } from "../../src/services/recordings.js";
+import type { SearchService } from "../../src/services/search.js";
 import { createSessionService, type SessionService } from "../../src/services/session.js";
 import { TEST_BOT_TOKEN, TEST_PUBLIC_URL } from "./init-data.js";
 import type { TestApp } from "./services.js";
@@ -105,6 +107,10 @@ export interface TestServerOptions {
   exporter?: ExportService;
   /** Прикрепление листа и откат операций «Стола» (011/T-007). */
   attachments?: AttachmentService;
+  /** Прямой поиск «Стола» (011/T-010). */
+  search?: SearchService;
+  /** Чанковая запись, расшифровка и заметки (011/T-012). */
+  recordings?: RecordingService;
   /** Каталог временных загрузок аудио: тест проверяет его пустоту. */
   uploadTmpDir?: string;
   /** Короткий таймаут загрузки для проверки `408` без ожидания 180 с. */
@@ -162,6 +168,10 @@ export async function startTestServer(
       ...(options.attachments === undefined
         ? {}
         : { attachments: options.attachments }),
+      ...(options.search === undefined ? {} : { search: options.search }),
+      ...(options.recordings === undefined
+        ? {}
+        : { recordings: options.recordings }),
       ...(options.uploadTmpDir === undefined ? {} : { uploadTmpDir: options.uploadTmpDir }),
       ...(options.audioBodyTimeoutMs === undefined
         ? {}

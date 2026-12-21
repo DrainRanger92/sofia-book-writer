@@ -7,13 +7,14 @@
  * асинхронные, потому что `Packer.toBuffer` у `docx` асинхронный.
  */
 import type { ExportFormat, ExportScope } from "../../domain/export.js";
-import type { RenderableChapter } from "./common.js";
+import type { RenderableChapter, RenderableSheet } from "./common.js";
 import {
   DOCX_EXTENSION,
   DOCX_MIME_TYPE,
   docxFileName,
   renderBookDocx,
   renderChapterDocx,
+  renderSheetDocx,
 } from "./docx.js";
 import {
   MARKDOWN_EXTENSION,
@@ -21,6 +22,7 @@ import {
   markdownFileName,
   renderBookMarkdown,
   renderChapterMarkdown,
+  renderSheetMarkdown,
 } from "./markdown.js";
 
 /** Формат файла в сервисе экспорта и HTTP-контракте (T-013). */
@@ -37,6 +39,7 @@ export interface ExportRenderer {
   readonly extension: string;
   renderBook(bookTitle: string, chapters: readonly RenderableChapter[]): Promise<Uint8Array>;
   renderChapter(chapter: RenderableChapter): Promise<Uint8Array>;
+  renderSheet(sheet: RenderableSheet): Promise<Uint8Array>;
   fileName(title: string, date: Date, fallback: ExportScope): string;
 }
 
@@ -52,6 +55,9 @@ const markdownRenderer: ExportRenderer = {
   async renderChapter(chapter) {
     return encoder.encode(renderChapterMarkdown(chapter));
   },
+  async renderSheet(sheet) {
+    return encoder.encode(renderSheetMarkdown(sheet));
+  },
   fileName: markdownFileName,
 };
 
@@ -61,6 +67,7 @@ const docxRenderer: ExportRenderer = {
   extension: DOCX_EXTENSION,
   renderBook: renderBookDocx,
   renderChapter: renderChapterDocx,
+  renderSheet: renderSheetDocx,
   fileName: docxFileName,
 };
 

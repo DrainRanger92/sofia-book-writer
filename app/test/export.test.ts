@@ -158,6 +158,7 @@ describe("ExportService (T-012)", () => {
     service = createExportService({
       books: app.repositories.books,
       chapters: app.repositories.chapters,
+      texts: app.repositories.dictationTexts,
       storage: createFileExportStorage(directory),
       messaging,
       logger: createSilentLogger(),

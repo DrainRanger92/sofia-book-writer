@@ -16,6 +16,7 @@ export function createFakeExportService(
   return {
     exportBook: async () => notConfigured(),
     exportChapter: async () => notConfigured(),
+    exportSheet: async () => notConfigured(),
     ...overrides,
   };
 }

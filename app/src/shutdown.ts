@@ -17,6 +17,8 @@ export interface ShutdownTarget {
   retention?: { stop(): void };
   /** Фоновая очередь форматирования; без базы/LLM очереди нет. */
   formattingQueue?: { stop(): void | Promise<void> };
+  /** Фоновая семантическая индексация; без провайдера очереди нет. */
+  semanticQueue?: { stop(): void | Promise<void> };
 }
 
 export interface ShutdownOptions {
@@ -83,17 +85,37 @@ export function shutdown(
     }
   }
 
+  let stopSemantic: Promise<void> = Promise.resolve();
+  if (target.semanticQueue !== undefined) {
+    try {
+      stopSemantic = Promise.resolve(target.semanticQueue.stop()).catch(
+        (error: unknown) => {
+          logger.warn("не удалось остановить семантическую индексацию", {
+            status: "semantic-queue-stop-failed",
+            reason: describeError(error),
+          });
+        },
+      );
+    } catch (error) {
+      logger.warn("не удалось остановить семантическую индексацию", {
+        status: "semantic-queue-stop-failed",
+        reason: describeError(error),
+      });
+    }
+  }
+
   const pool = target.pool;
   const closeDatabase =
     pool === undefined
       ? Promise.resolve()
-      : stopFormatting.then(() => closePoolImpl(pool));
+      : Promise.all([stopFormatting, stopSemantic]).then(() => closePoolImpl(pool));
   const stopBot = target.bot === undefined ? Promise.resolve() : target.bot.stop();
   void Promise.allSettled([
     closeServerImpl(target.server),
     closeDatabase,
     stopBot,
     stopFormatting,
+    stopSemantic,
   ]).then((results) => {
     clearTimeout(forceExit);
     const failure = results.find((result) => result.status === "rejected");

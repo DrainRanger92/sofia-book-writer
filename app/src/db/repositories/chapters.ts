@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { appendFragment } from "../../domain/dictation.js";
 import { ChapterBusyError } from "../../domain/errors.js";
+import {
+  SEARCH_ORDER_BY,
+  SEARCH_ORDER_DIRECTION,
+  containsSearchQuery,
+} from "../../domain/search.js";
 import type { Chapter } from "../../domain/types.js";
 import {
   ChapterPositionTakenError,
@@ -101,6 +106,35 @@ export function createChapterRepository(db: Queryable): ChapterRepository {
       [bookId, ownerId],
     );
     return result.rows.map(toChapter);
+  }
+
+  async function searchByText(
+    ownerId: string,
+    query: string,
+    limit: number,
+  ): Promise<Chapter[]> {
+    const pattern = `%${query.toLowerCase()}%`;
+    // Многострочные главы: `like` в pg-mem не проходит через `\n`, поэтому
+    // такие строки попадают кандидатами через `not like '%'`, а точное
+    // вхождение проверяется после чтения; на Postgres `not like '%'` ложно и
+    // фильтрует только `like`.
+    const result = await db.query<ChapterRow>(
+      `select ${CHAPTER_COLUMNS}
+       from chapters c join books b on b.id = c.book_id
+       where b.owner_id = $1
+         and (lower(c.title) like $2 or lower(c.text) like $2
+           or c.text not like '%' or c.title not like '%')
+       order by c.${SEARCH_ORDER_BY} ${SEARCH_ORDER_DIRECTION}, c.id ${SEARCH_ORDER_DIRECTION}`,
+      [ownerId, pattern],
+    );
+    return result.rows
+      .map(toChapter)
+      .filter(
+        (chapter) =>
+          containsSearchQuery(chapter.title, query) ||
+          containsSearchQuery(chapter.text, query),
+      )
+      .slice(0, limit);
   }
 
   async function findById(
@@ -216,6 +250,7 @@ export function createChapterRepository(db: Queryable): ChapterRepository {
 
     lockBook,
     listByBook,
+    searchByText,
     findById,
 
     async rename(ownerId, chapterId, title) {

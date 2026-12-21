@@ -26,6 +26,7 @@ import {
   type ExportFormat,
   type ExportScope,
 } from "../domain/export.js";
+import { SEARCH_QUERY_MAX_LENGTH } from "../domain/search.js";
 import { TITLE_MAX_LENGTH } from "../domain/title.js";
 
 /** Предел названия книги/главы — тот же, что у схемы БД (`char_length(btrim(...))`). */
@@ -615,17 +616,19 @@ export type EditUndoResponse = z.output<typeof editUndoResponseSchema>;
 /**
  * Экспорт TMA (T-013): `POST /api/export` отправляет файл в личный чат автора.
  *
- * TMA выбирает только цель и формат: `scope: "book"|"chapter"`, `targetId` и
- * `format: "markdown"|"docx"`. Владелец берётся из проверенной подписи, поэтому
- * `ownerId` в теле нет. Успех возвращает имя файла и формат, но не содержимое:
- * файл приходит в чат бота, и мини-приложение его не скачивает. Пустая книга —
- * отдельный результат с готовым сообщением для UI, без пустого файла.
+ * TMA выбирает только цель и формат: `scope: "book"|"chapter"|"sheet"`,
+ * `targetId` и `format: "markdown"|"docx"`. Владелец берётся из проверенной
+ * подписи, поэтому `ownerId` в теле нет. Успех возвращает имя файла и формат,
+ * но не содержимое: файл приходит в чат бота, и мини-приложение его не
+ * скачивает. Пустая книга — отдельный результат с готовым сообщением для UI,
+ * без пустого файла.
  */
-export const EXPORT_SCOPE_MESSAGE = "Выберите, что экспортировать: книгу или главу.";
-export const EXPORT_TARGET_MESSAGE = "Выберите книгу или главу.";
+export const EXPORT_SCOPE_MESSAGE =
+  "Выберите, что экспортировать: книгу, главу или лист.";
+export const EXPORT_TARGET_MESSAGE = "Выберите книгу, главу или лист.";
 export const EXPORT_FORMAT_MESSAGE = "Выберите формат: Markdown или DOCX.";
 
-/** Что экспортируем: всю книгу или одну главу. */
+/** Что экспортируем: всю книгу, одну главу или один лист. */
 export const exportScopeSchema = z.enum(EXPORT_SCOPES, {
   error: EXPORT_SCOPE_MESSAGE,
 });
@@ -1211,3 +1214,358 @@ export const chapterToSheetResponseSchema = z.object({
 export type ChapterToSheetResponse = z.output<
   typeof chapterToSheetResponseSchema
 >;
+
+/**
+ * Прямой поиск «Стола» (specs/011-sofia-desk, T-010): `GET /api/search?q=…`.
+ *
+ * `q` — строка до 200 code points после `trim`; пустой/пробельный запрос не
+ * ошибка и возвращает пустые группы. Запрос длиннее лимита — `400
+ * validation_error` с русским сообщением. Владелец берётся только из
+ * проверенной подписи `initData`, `ownerId` в ответе и запросе отсутствует.
+ * `SearchItem` содержит `kind`, `id`, `title`, `snippet` (до 2 строк/~200
+ * символов), `semantic` (`false` у прямого поиска) и `meta` по типу: у листа —
+ * дата/время и целевые книга/глава, у главы — книга и время изменения, у
+ * книги — число глав и объём в словах. Служебные поля БД не выходят наружу.
+ */
+export { SEARCH_QUERY_MAX_LENGTH };
+
+export const SEARCH_QUERY_TYPE_MESSAGE = "Строка поиска должна быть строкой.";
+export const SEARCH_QUERY_TOO_LONG_MESSAGE = `Строка поиска не длиннее ${SEARCH_QUERY_MAX_LENGTH} символов.`;
+
+/**
+ * Query `GET /api/search`: `q` необязателен, обрезается по краям, пустой
+ * допустим (возвращает пустые группы). Длиннее 200 code points после `trim` —
+ * `400 validation_error` с русским сообщением.
+ */
+export const searchQuerySchema = z.object(
+  {
+    q: z
+      .string({ error: SEARCH_QUERY_TYPE_MESSAGE })
+      .trim()
+      .refine(
+        (query) => [...query].length <= SEARCH_QUERY_MAX_LENGTH,
+        SEARCH_QUERY_TOO_LONG_MESSAGE,
+      )
+      .optional(),
+  },
+  { error: INVALID_REQUEST_MESSAGE },
+);
+
+export type SearchQuery = z.output<typeof searchQuerySchema>;
+
+/** Мета листа в выдаче поиска: дата/время и доступные владельцу книга/глава. */
+export const searchSheetMetaSchema = z.object({
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  bookId: z.string().uuid().nullable(),
+  bookTitle: z.string().min(1).nullable(),
+  chapterId: z.string().uuid().nullable(),
+  chapterTitle: z.string().min(1).nullable(),
+});
+
+export type SearchSheetMeta = z.output<typeof searchSheetMetaSchema>;
+
+/** Мета главы в выдаче поиска: книга и время последнего изменения. */
+export const searchChapterMetaSchema = z.object({
+  bookId: z.string().uuid(),
+  bookTitle: z.string().min(1),
+  updatedAt: z.string(),
+});
+
+export type SearchChapterMeta = z.output<typeof searchChapterMetaSchema>;
+
+/** Мета книги в выдаче поиска: число глав и суммарный объём в словах. */
+export const searchBookMetaSchema = z.object({
+  chaptersCount: z.number().int().nonnegative(),
+  wordsCount: z.number().int().nonnegative(),
+});
+
+export type SearchBookMeta = z.output<typeof searchBookMetaSchema>;
+
+/** Лист в выдаче поиска: название может отсутствовать (фолбэк — в UI). */
+export const searchSheetItemSchema = z.object({
+  kind: z.literal("sheet"),
+  id: z.string().uuid(),
+  title: z.string().nullable(),
+  snippet: z.string(),
+  semantic: z.boolean(),
+  meta: searchSheetMetaSchema,
+});
+
+export type SearchSheetItem = z.output<typeof searchSheetItemSchema>;
+
+/** Глава в выдаче поиска. */
+export const searchChapterItemSchema = z.object({
+  kind: z.literal("chapter"),
+  id: z.string().uuid(),
+  title: z.string().min(1),
+  snippet: z.string(),
+  semantic: z.boolean(),
+  meta: searchChapterMetaSchema,
+});
+
+export type SearchChapterItem = z.output<typeof searchChapterItemSchema>;
+
+/** Книга в выдаче поиска. */
+export const searchBookItemSchema = z.object({
+  kind: z.literal("book"),
+  id: z.string().uuid(),
+  title: z.string().min(1),
+  snippet: z.string(),
+  semantic: z.boolean(),
+  meta: searchBookMetaSchema,
+});
+
+export type SearchBookItem = z.output<typeof searchBookItemSchema>;
+
+/** Любой элемент выдачи поиска: вид задаёт форму `meta`. */
+export const searchItemSchema = z.discriminatedUnion("kind", [
+  searchSheetItemSchema,
+  searchChapterItemSchema,
+  searchBookItemSchema,
+]);
+
+export type SearchItem = z.output<typeof searchItemSchema>;
+
+/** Группы выдачи поиска в фиксированном порядке. */
+export const searchGroupsSchema = z.object({
+  sheets: z.array(searchSheetItemSchema),
+  chapters: z.array(searchChapterItemSchema),
+  books: z.array(searchBookItemSchema),
+});
+
+export type SearchGroups = z.output<typeof searchGroupsSchema>;
+
+/** Ответ `GET /api/search`: нормализованный запрос и три группы результатов. */
+export const searchResponseSchema = z.object({
+  query: z.string(),
+  groups: searchGroupsSchema,
+});
+
+export type SearchResponse = z.output<typeof searchResponseSchema>;
+
+/**
+ * Чанковая запись и живая расшифровка (specs/011-sofia-desk, T-012).
+ *
+ * Сессия записи создаёт части-листы в `dictation_texts` (`state='draft'`,
+ * `format_status='idle'`) и самостоятельные чанки-аудио. Заголовки загрузки
+ * проверяются до чтения тела: `X-Recording-Part` (1…96),
+ * `X-Chunk-Index` (≥ 0), `X-Chunk-Duration-Sec` (1…120). Тело — сырое аудио
+ * (webm/mp4/ogg), как у существующей диктовки.
+ */
+export const RECORDING_PART_HEADER = "x-recording-part";
+export const RECORDING_CHUNK_INDEX_HEADER = "x-chunk-index";
+export const RECORDING_CHUNK_DURATION_HEADER = "x-chunk-duration-sec";
+
+export const RECORDING_MAX_PART_INDEX = 96;
+export const RECORDING_CHUNK_MIN_DURATION_SEC = 1;
+export const RECORDING_CHUNK_MAX_DURATION_SEC = 120;
+
+export const RECORDING_PART_MESSAGE = `Номер части записи — целое число от 1 до ${RECORDING_MAX_PART_INDEX}.`;
+export const RECORDING_CHUNK_INDEX_MESSAGE =
+  "Номер чанка должен быть целым числом от 0.";
+export const RECORDING_CHUNK_DURATION_MESSAGE = `Длительность чанка — от ${RECORDING_CHUNK_MIN_DURATION_SEC} до ${RECORDING_CHUNK_MAX_DURATION_SEC} секунд.`;
+export const RECORDING_ID_MESSAGE = "Некорректный идентификатор записи.";
+export const RECORDING_TRANSCRIPTION_FAILED_MESSAGE =
+  "Не удалось расшифровать аудио.";
+export const RECORDING_PART_TOO_LONG_MESSAGE =
+  "Часть записи не может быть длиннее 3600 секунд.";
+export const RECORDING_PART_DURATION_MESSAGE =
+  "Длительность части должна быть целым числом секунд.";
+export const RECORDING_NOT_FOUND_MESSAGE = "Запись не найдена.";
+export const NOTE_TEXT_REQUIRED_MESSAGE = "Напишите текст";
+
+const decimalHeaderSchema = (message: string) =>
+  z
+    .string({ error: message })
+    .trim()
+    .regex(/^[0-9]+$/u, message)
+    .transform((value) => Number(value))
+    .refine((value) => Number.isSafeInteger(value), message);
+
+export const recordingPartHeaderSchema = decimalHeaderSchema(
+  RECORDING_PART_MESSAGE,
+).refine(
+  (value) => value >= 1 && value <= RECORDING_MAX_PART_INDEX,
+  RECORDING_PART_MESSAGE,
+);
+
+export const recordingChunkIndexHeaderSchema =
+  decimalHeaderSchema(RECORDING_CHUNK_INDEX_MESSAGE);
+
+export const recordingChunkDurationHeaderSchema = decimalHeaderSchema(
+  RECORDING_CHUNK_DURATION_MESSAGE,
+).refine(
+  (value) =>
+    value >= RECORDING_CHUNK_MIN_DURATION_SEC &&
+    value <= RECORDING_CHUNK_MAX_DURATION_SEC,
+  RECORDING_CHUNK_DURATION_MESSAGE,
+);
+
+/** Параметр пути `:id` записи; невалидный UUID даёт тот же `404`. */
+export const recordingIdParamSchema = z
+  .string({ error: RECORDING_ID_MESSAGE })
+  .uuid(RECORDING_ID_MESSAGE);
+
+/** Параметр пути `:partIndex` (1…96). */
+export const recordingPartIndexParamSchema = z
+  .string({ error: RECORDING_PART_MESSAGE })
+  .regex(/^[0-9]+$/u, RECORDING_PART_MESSAGE)
+  .transform((value) => Number(value))
+  .refine(
+    (value) =>
+      Number.isSafeInteger(value) &&
+      value >= 1 &&
+      value <= RECORDING_MAX_PART_INDEX,
+    RECORDING_PART_MESSAGE,
+  );
+
+/** Параметр пути `:chunkIndex` (целое ≥ 0). */
+export const recordingChunkIndexParamSchema = z
+  .string({ error: RECORDING_CHUNK_INDEX_MESSAGE })
+  .regex(/^[0-9]+$/u, RECORDING_CHUNK_INDEX_MESSAGE)
+  .transform((value) => Number(value))
+  .refine(
+    (value) => Number.isSafeInteger(value) && value >= 0,
+    RECORDING_CHUNK_INDEX_MESSAGE,
+  );
+
+export const recordingChunkStatusSchema = z.enum([
+  "uploaded",
+  "recognized",
+  "failed",
+]);
+
+export type ApiRecordingChunkStatus = z.output<
+  typeof recordingChunkStatusSchema
+>;
+
+export const recordingChunkSchema = z.object({
+  id: z.string().uuid(),
+  partIndex: z.number().int().min(1).max(RECORDING_MAX_PART_INDEX),
+  chunkIndex: z.number().int().nonnegative(),
+  durationSec: z.number().int().min(1).max(RECORDING_CHUNK_MAX_DURATION_SEC),
+  status: recordingChunkStatusSchema,
+  transcript: z.string().nullable(),
+  errorCode: z.string().nullable(),
+});
+
+export type ApiRecordingChunk = z.output<typeof recordingChunkSchema>;
+
+export const recordingPartSchema = z.object({
+  partIndex: z.number().int().min(1).max(RECORDING_MAX_PART_INDEX),
+  textId: z.string().uuid(),
+  title: z.string().nullable(),
+  rawText: z.string(),
+  durationSec: z.number().int().nonnegative(),
+  closed: z.boolean(),
+  chunks: z.array(recordingChunkSchema).optional(),
+});
+
+export type ApiRecordingPart = z.output<typeof recordingPartSchema>;
+
+export const recordingSessionStatusSchema = z.enum([
+  "recording",
+  "finished",
+  "expired",
+]);
+
+export type ApiRecordingStatus = z.output<
+  typeof recordingSessionStatusSchema
+>;
+
+export const recordingSchema = z.object({
+  id: z.string().uuid(),
+  status: recordingSessionStatusSchema,
+  partIndex: z.number().int().min(1).max(RECORDING_MAX_PART_INDEX),
+  parts: z.array(recordingPartSchema),
+  chunks: z.array(recordingChunkSchema).optional(),
+});
+
+export type ApiRecording = z.output<typeof recordingSchema>;
+
+/** `POST /api/dictation/recordings`: новая сессия владельца. */
+export const recordingResponseSchema = z.object({
+  recording: recordingSchema,
+});
+
+export type RecordingResponse = z.output<typeof recordingResponseSchema>;
+
+/** `POST .../chunks` и `.../retry`: чанк, часть и обновлённый лист. */
+export const recordingChunkResponseSchema = z.object({
+  chunk: recordingChunkSchema,
+  part: recordingPartSchema,
+  text: dictationTextDetailSchema,
+});
+
+export type RecordingChunkResponse = z.output<
+  typeof recordingChunkResponseSchema
+>;
+
+/**
+ * `POST .../parts/:partIndex/finish`: необязательная суммарная длительность
+ * части (1…3600 с). Пустое тело допустимо: длительность считается по чанкам.
+ */
+export const recordingPartFinishRequestSchema = z.object(
+  {
+    durationSec: z
+      .number({ error: RECORDING_PART_DURATION_MESSAGE })
+      .int(RECORDING_PART_DURATION_MESSAGE)
+      .min(1, RECORDING_PART_DURATION_MESSAGE)
+      .optional(),
+  },
+  { error: INVALID_REQUEST_MESSAGE },
+);
+
+export type RecordingPartFinishRequest = z.output<
+  typeof recordingPartFinishRequestSchema
+>;
+
+export const recordingPartFinishResponseSchema = z.object({
+  part: recordingPartSchema,
+  text: dictationTextDetailSchema,
+  recording: recordingSchema,
+});
+
+export type RecordingPartFinishResponse = z.output<
+  typeof recordingPartFinishResponseSchema
+>;
+
+export const recordingFinishResponseSchema = recordingResponseSchema;
+export type RecordingFinishResponse = RecordingResponse;
+
+/** `POST /api/dictation/notes`: текстовый лист без ИИ. */
+export const noteRequestSchema = z.object(
+  {
+    text: z
+      .string({ error: NOTE_TEXT_REQUIRED_MESSAGE })
+      .refine(
+        (value) => value.trim() !== "",
+        NOTE_TEXT_REQUIRED_MESSAGE,
+      ),
+  },
+  { error: NOTE_TEXT_REQUIRED_MESSAGE },
+);
+
+export type NoteRequest = z.output<typeof noteRequestSchema>;
+
+export const noteResponseSchema = z.object({
+  text: dictationTextDetailSchema,
+});
+
+export type NoteResponse = z.output<typeof noteResponseSchema>;
+
+/** Машинные коды ошибок маршрутов записи и заметок. */
+export const recordingErrorCodeSchema = z.enum([
+  "validation_error",
+  "not_found",
+  "transcription_failed",
+  "part_too_long",
+  "audio_unavailable",
+  "payload_too_large",
+  "request_timeout",
+  "tma_unavailable",
+  "internal_error",
+]);
+
+export type RecordingErrorCode = z.output<typeof recordingErrorCodeSchema>;

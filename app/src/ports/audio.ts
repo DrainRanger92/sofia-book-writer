@@ -22,4 +22,9 @@ export interface AudioStoragePort {
   save(input: SaveAudioInput): Promise<StoredAudio>;
   /** Удаляет файл; отсутствующий файл — не ошибка (повторная очистка). */
   remove(path: string): Promise<void>;
+  /**
+   * Читает сохранённое аудио для повтора ASR. Файловый ввод-вывод остаётся в
+   * адаптере: сервис получает байты только через этот метод порта.
+   */
+  read(path: string): Promise<Uint8Array>;
 }

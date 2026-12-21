@@ -4,9 +4,10 @@
  * TMA присылает только цель (`scope` + `targetId`) и формат; владелец берётся
  * из проверенной подписи `initData`, поэтому `ownerId` и `chatId` в теле нет.
  * Сценарий выполняет общий `ExportService` (в composition root — отдельный
- * экземпляр и `MessagingPort` без long polling): сервис читает книгу или главу
- * с `ownerId`, рендерит формат MVP и отправляет файл в личный чат автора
- * (`chatId = author.telegramId`).
+ * экземпляр и `MessagingPort` без long polling): сервис читает книгу, главу
+ * или лист с `ownerId`, рендерит формат MVP и отправляет файл в личный чат
+ * автора (`chatId = author.telegramId`). Для `scope: "sheet"` пустой лист —
+ * `400 validation_error`, чужой/удалённый — общий `404 not_found`.
  *
  * TMA не получает содержимое файла: `summarizeExport` отбрасывает байты до
  * HTTP-слоя, в успешном ответе только `filename` и `format`. Пустая книга
@@ -93,12 +94,19 @@ async function exportHandler(
     const result =
       input.scope === "book"
         ? await exporter.exportBook(author.id, chatId, target.data, input.format)
-        : await exporter.exportChapter(
-            author.id,
-            chatId,
-            target.data,
-            input.format,
-          );
+        : input.scope === "chapter"
+          ? await exporter.exportChapter(
+              author.id,
+              chatId,
+              target.data,
+              input.format,
+            )
+          : await exporter.exportSheet(
+              author.id,
+              chatId,
+              target.data,
+              input.format,
+            );
 
     // Байты файла не проходят через HTTP-слой даже транзитом.
     const summary = summarizeExport(result);

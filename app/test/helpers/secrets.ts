@@ -20,6 +20,7 @@ export const SECRET_ENV_NAMES = [
   "GEMINI_API_KEY",
   "GROQ_API_KEY",
   "OPENCODE_GO_API_KEY",
+  "EMBEDDINGS_API_KEY",
   "DATABASE_URL",
 ] as const;
 
@@ -34,6 +35,7 @@ export const SECRET_VALUE_PATTERNS: Readonly<Record<SecretEnvName, RegExp>> = {
   GEMINI_API_KEY: /AIza[0-9A-Za-z_-]{30,}/u,
   GROQ_API_KEY: /gsk_[A-Za-z0-9]{20,}/u,
   OPENCODE_GO_API_KEY: /oc_sk_[A-Za-z0-9_-]{16,}/u,
+  EMBEDDINGS_API_KEY: /sk-(?:proj-)?[A-Za-z0-9]{32,}/u,
   DATABASE_URL: /postgres(?:ql)?:\/\/[^\s"'<>:]+:[^\s"'<>@]+@/u,
 };
 
@@ -42,6 +44,7 @@ export const SECRET_PATTERNS: ReadonlyArray<{ name: string; pattern: RegExp }> =
   { name: "ключ Google/Gemini", pattern: SECRET_VALUE_PATTERNS.GEMINI_API_KEY },
   { name: "ключ Groq", pattern: SECRET_VALUE_PATTERNS.GROQ_API_KEY },
   { name: "ключ opencode-go", pattern: SECRET_VALUE_PATTERNS.OPENCODE_GO_API_KEY },
+  { name: "ключ провайдера эмбеддингов", pattern: SECRET_VALUE_PATTERNS.EMBEDDINGS_API_KEY },
   {
     name: "строка подключения Postgres с учётными данными",
     pattern: SECRET_VALUE_PATTERNS.DATABASE_URL,
@@ -49,7 +52,7 @@ export const SECRET_PATTERNS: ReadonlyArray<{ name: string; pattern: RegExp }> =
   {
     name: "непустое значение секретной переменной",
     pattern:
-      /^[ \t]*(?:TELEGRAM_BOT_TOKEN|GEMINI_API_KEY|GROQ_API_KEY|OPENCODE_GO_API_KEY|OPENCODE_GO_SESSION|DATABASE_URL|TEST_DATABASE_URL|POSTGRES_DB|POSTGRES_USER|POSTGRES_PASSWORD)=.+$/mu,
+      /^[ \t]*(?:TELEGRAM_BOT_TOKEN|GEMINI_API_KEY|GROQ_API_KEY|OPENCODE_GO_API_KEY|EMBEDDINGS_API_KEY|OPENCODE_GO_SESSION|DATABASE_URL|TEST_DATABASE_URL|POSTGRES_DB|POSTGRES_USER|POSTGRES_PASSWORD)=.+$/mu,
   },
   {
     name: "секрет литералом в compose",

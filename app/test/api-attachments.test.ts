@@ -666,6 +666,67 @@ describe("TMA: прикрепление листа и откат операци�
     expect(await countRows(app, "api_requests")).toBe(1);
   });
 
+  it("не прикрепляет незакрытую часть записи: 404 без изменений главы и операции", async () => {
+    const book = await seedBook(app, aliceId, "Роман");
+    const chapter = await addChapter(
+      app,
+      aliceId,
+      book.id,
+      "Глава 1",
+      "Исходный текст главы.",
+    );
+    const sheet = await seedSheet(app, aliceId, {
+      rawText: "Текст незакрытой части.",
+      state: "draft",
+    });
+    const session = await app.repositories.recordingSessions.create(aliceId, {
+      createdAt: new Date(NOW_MS),
+      expiresAt: new Date(NOW_MS + 24 * 60 * 60 * 1000),
+    });
+    await app.repositories.recordingChunks.create(aliceId, {
+      sessionId: session.id,
+      partIndex: 1,
+      chunkIndex: 0,
+      durationSec: 20,
+      audioFileId: null,
+      textId: sheet.id,
+      status: "recognized",
+      transcript: "Текст незакрытой части.",
+      createdAt: new Date(NOW_MS),
+      updatedAt: new Date(NOW_MS),
+    });
+    expect(await activeTexts(currentServer())).toEqual([]);
+
+    const response = await attach(
+      currentServer(),
+      {
+        textId: sheet.id,
+        variant: "raw",
+        target: { kind: "chapter", chapterId: chapter.id },
+      },
+      { key: randomUUID() },
+    );
+    expect(response.status).toBe(404);
+    expect(errorOf(await jsonOf(response))).toEqual({
+      code: "not_found",
+      message: "Не найдено.",
+    });
+    expect(await chapterText(app, aliceId, chapter.id)).toBe(
+      "Исходный текст главы.",
+    );
+    const stored = await app.repositories.dictationTexts.findById(
+      aliceId,
+      sheet.id,
+    );
+    expect(stored).toMatchObject({
+      rawText: "Текст незакрытой части.",
+      confirmedAt: null,
+      confirmedVariant: null,
+    });
+    expect(await countRows(app, "content_operations")).toBe(0);
+    expect(await activeTexts(currentServer())).toEqual([]);
+  });
+
   it("newChapter: название листа, явный title с приоритетом и «Глава N»", async () => {
     const book = await seedBook(app, aliceId, "Книга");
     const first = await addChapter(app, aliceId, book.id, "Первая", "Первый текст.");

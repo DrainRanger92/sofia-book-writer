@@ -40,8 +40,10 @@ import { createExportService } from "../src/services/export.js";
 import { buildSignedInitData, TEST_PUBLIC_URL } from "./helpers/init-data.js";
 import { startTestServer, type TestServer } from "./helpers/http.js";
 import {
+  createCapturingLogger,
   createFakeMessagingPort,
   createSilentLogger,
+  type CapturingLogger,
   type FakeMessagingPort,
 } from "./helpers/messaging.js";
 import { createTestApp, type TestApp } from "./helpers/services.js";
@@ -122,6 +124,7 @@ describe("TMA: API экспорта (T-013)", () => {
   let alice: Author;
   let bob: Author;
   let messaging: FakeMessagingPort;
+  let exportLogger: CapturingLogger;
   let directory: string;
   let server: TestServer;
 
@@ -138,6 +141,7 @@ describe("TMA: API экспорта (T-013)", () => {
       firstName: "Другой",
     });
     messaging = createFakeMessagingPort();
+    exportLogger = createCapturingLogger();
     directory = await mkdtemp(join(tmpdir(), "sofia-api-export-"));
     server = await startTestServer({
       app,
@@ -145,9 +149,10 @@ describe("TMA: API экспорта (T-013)", () => {
       exporter: createExportService({
         books: app.repositories.books,
         chapters: app.repositories.chapters,
+        texts: app.repositories.dictationTexts,
         storage: createFileExportStorage(directory),
         messaging,
-        logger: createSilentLogger(),
+        logger: exportLogger,
         now: () => FIXED_NOW,
       }),
     });
@@ -190,6 +195,29 @@ describe("TMA: API экспорта (T-013)", () => {
 
   function expectNoTemporaryFiles(): Promise<void> {
     return expect(readdir(directory)).resolves.toEqual([]);
+  }
+
+  async function seedSheet(
+    owner: Author,
+    overrides: {
+      title?: string | null;
+      rawText?: string;
+      formattedText?: string | null;
+    } = {},
+  ): Promise<string> {
+    const sheet = await app.repositories.dictationTexts.create(owner.id, {
+      title: overrides.title === undefined ? "Лист путешествия" : overrides.title,
+      rawText: overrides.rawText ?? "Сырой текст листа.",
+      formattedText:
+        overrides.formattedText === undefined
+          ? "Готовый текст листа."
+          : overrides.formattedText,
+      targetBookId: null,
+      targetChapterId: null,
+      state: "draft",
+      formatStatus: "ready",
+    });
+    return sheet.id;
   }
 
   it("контракт экспорта использует доменные форматы и цели", () => {
@@ -317,6 +345,178 @@ describe("TMA: API экспорта (T-013)", () => {
     expect(paragraphs).toContainEqual({ style: "Heading1", text: "Вторая" });
     expect(paragraphs.map((paragraph) => paragraph.text)).toContain("Текст второй.");
     expect(paragraphs.map((paragraph) => paragraph.text)).not.toContain("Текст первой.");
+    await expectNoTemporaryFiles();
+  });
+
+  it("отправляет лист в Markdown и DOCX: заголовок, текст и имя с fallback sheet", async () => {
+    const formatted = await seedSheet(alice, {
+      title: "Лист путешествия",
+      rawText: "Сырой текст листа.",
+      formattedText: "Готовый текст листа.\n\nВторой абзац.",
+    });
+
+    const markdownResponse = await postExport(server, {
+      scope: "sheet",
+      targetId: formatted,
+      format: "markdown",
+    });
+    expect(markdownResponse.status).toBe(200);
+    expect(await readContract(markdownResponse)).toEqual({
+      kind: "sent",
+      filename: `list-puteshestviya-${DATE}.md`,
+      format: "markdown",
+    });
+    const markdown = messaging.documents[0];
+    expect(markdown?.chatId).toBe(ALICE);
+    expect(markdown?.document.mimeType).toBe(MARKDOWN_MIME_TYPE);
+    expect(decode(markdown?.document.data ?? new Uint8Array())).toBe(
+      "# Лист путешествия\n\nГотовый текст листа.\n\nВторой абзац.\n",
+    );
+    await expectNoTemporaryFiles();
+
+    const docxResponse = await postExport(server, {
+      scope: "sheet",
+      targetId: formatted,
+      format: "docx",
+    });
+    expect(docxResponse.status).toBe(200);
+    expect(await readContract(docxResponse)).toEqual({
+      kind: "sent",
+      filename: `list-puteshestviya-${DATE}.docx`,
+      format: "docx",
+    });
+    const docx = messaging.documents[1];
+    expect(docx?.chatId).toBe(ALICE);
+    expect(docx?.document.mimeType).toBe(DOCX_MIME_TYPE);
+    expect(docxParagraphs(readZipText(docx?.document.data ?? new Uint8Array(), "word/document.xml"))).toEqual([
+      { style: "Heading1", text: "Лист путешествия" },
+      { style: null, text: "Готовый текст листа." },
+      { style: null, text: "Второй абзац." },
+    ]);
+    await expectNoTemporaryFiles();
+
+    // Лист только с raw_text и без названия: заголовок «Лист», слаг `sheet`.
+    const rawOnly = await seedSheet(alice, {
+      title: null,
+      rawText: "Только сырой текст.",
+      formattedText: null,
+    });
+    const rawResponse = await postExport(server, {
+      scope: "sheet",
+      targetId: rawOnly,
+      format: "markdown",
+    });
+    expect(rawResponse.status).toBe(200);
+    expect(await readContract(rawResponse)).toEqual({
+      kind: "sent",
+      filename: `sheet-${DATE}.md`,
+      format: "markdown",
+    });
+    expect(decode(messaging.documents[2]?.document.data ?? new Uint8Array())).toBe(
+      "# Лист\n\nТолько сырой текст.\n",
+    );
+    await expectNoTemporaryFiles();
+  });
+
+  it("лист: повтор Idempotency-Key не дублирует файл, в логах нет названия и текста", async () => {
+    const sheetId = await seedSheet(alice, {
+      title: "Секретный лист",
+      rawText: "Секретный сырой текст.",
+      formattedText: "Секретный готовый текст.",
+    });
+    const key = randomUUID();
+    const request = {
+      scope: "sheet",
+      targetId: sheetId,
+      format: "docx",
+    };
+
+    const first = await postExport(server, request, { key });
+    expect(first.status).toBe(200);
+    const firstBody = await readContract(first);
+    const second = await postExport(server, request, { key });
+    expect(second.status).toBe(200);
+    expect(await readContract(second)).toEqual(firstBody);
+    expect(messaging.documents).toHaveLength(1);
+    await expectNoTemporaryFiles();
+
+    const allLogs = JSON.stringify([...server.logs, ...exportLogger.entries]);
+    expect(allLogs).not.toContain("Секретный лист");
+    expect(allLogs).not.toContain("Секретный сырой текст.");
+    expect(allLogs).not.toContain("Секретный готовый текст.");
+  });
+
+  it("лист: чужой, удалённый и пустой — 404/400 без файла и утечек", async () => {
+    const own = await seedSheet(alice, {
+      title: "Свой лист",
+      rawText: "Свой текст.",
+    });
+    const foreign = await seedSheet(bob, {
+      title: "Чужой лист",
+      rawText: "Чужой секретный текст.",
+    });
+    const deleted = await seedSheet(alice, {
+      title: "Удалённый лист",
+      rawText: "Удалённый секретный текст.",
+    });
+    await app.repositories.dictationTexts.softDelete(
+      alice.id,
+      deleted,
+      FIXED_NOW,
+    );
+    const empty = await seedSheet(alice, {
+      title: "Пустой лист",
+      rawText: "  \n ",
+      formattedText: null,
+    });
+
+    const notFoundBodies: string[] = [];
+    for (const targetId of [foreign, deleted, randomUUID()]) {
+      const response = await postExport(server, {
+        scope: "sheet",
+        targetId,
+        format: "markdown",
+      });
+      expect(response.status).toBe(404);
+      const raw = await response.text();
+      notFoundBodies.push(raw);
+      expect(errorOf(JSON.parse(raw) as Record<string, unknown>)).toEqual({
+        code: "not_found",
+        message: "Не найдено.",
+      });
+      expect(raw).not.toContain("Чужой лист");
+      expect(raw).not.toContain("Чужой секретный текст.");
+      expect(raw).not.toContain(targetId);
+    }
+    expect(new Set(notFoundBodies).size).toBe(1);
+
+    const emptyResponse = await postExport(server, {
+      scope: "sheet",
+      targetId: empty,
+      format: "docx",
+    });
+    expect(emptyResponse.status).toBe(400);
+    const emptyBody = await jsonOf(emptyResponse);
+    expect(errorOf(emptyBody)).toEqual({
+      code: "validation_error",
+      message: "Некорректный запрос.",
+    });
+    expect(JSON.stringify(emptyBody)).not.toContain("Пустой лист");
+    expect(messaging.documents).toHaveLength(0);
+    expect(messaging.sent).toHaveLength(0);
+    await expectNoTemporaryFiles();
+
+    const ownResponse = await postExport(server, {
+      scope: "sheet",
+      targetId: own,
+      format: "markdown",
+    });
+    expect(ownResponse.status).toBe(200);
+    expect(messaging.documents).toHaveLength(1);
+    const logs = JSON.stringify([...server.logs, ...exportLogger.entries]);
+    expect(logs).not.toContain("Свой лист");
+    expect(logs).not.toContain("Свой текст.");
+    expect(logs).not.toContain("Чужой секретный текст.");
     await expectNoTemporaryFiles();
   });
 
@@ -561,6 +761,7 @@ describe("TMA: API экспорта (T-013)", () => {
       exporter: createExportService({
         books: app.repositories.books,
         chapters: app.repositories.chapters,
+        texts: app.repositories.dictationTexts,
         storage: {
           async save() {
             throw new Error("диск недоступен");

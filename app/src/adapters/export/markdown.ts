@@ -6,16 +6,21 @@
  * используется и сервисом экспорта, и будущими форматами.
  *
  * Структура книги: `# Книга`, затем `## Глава` и текст в порядке `position`.
- * Одна глава — верхний уровень `# Глава` и текст. Заголовки очищаются от
- * переводов строк, иначе название вида «Книга\n## подделка» создало бы
- * поддельный заголовок и сломало структуру Markdown.
+ * Одна глава или лист — верхний уровень `# Заголовок` и текст. Заголовки
+ * очищаются от переводов строк, иначе название вида «Книга\n## подделка»
+ * создало бы поддельный заголовок и сломало структуру Markdown.
  */
+import {
+  exportSheetText,
+  exportSheetTitle,
+} from "../../domain/export.js";
 import {
   exportFileName,
   normalizeBody,
   sanitizeHeading,
   type FileNameFallback,
   type RenderableChapter,
+  type RenderableSheet,
 } from "./common.js";
 
 export {
@@ -24,6 +29,7 @@ export {
   transliterateToSlug,
   type FileNameFallback,
   type RenderableChapter,
+  type RenderableSheet,
 } from "./common.js";
 
 /** MIME Markdown-файла в `MessagingPort.sendDocument`. */
@@ -33,7 +39,7 @@ export const MARKDOWN_MIME_TYPE = "text/markdown";
 export const MARKDOWN_EXTENSION = "md";
 
 /**
- * Имя отправляемого файла: слаг названия книги/главы и дата.
+ * Имя отправляемого файла: слаг названия книги/главы/листа и дата.
  * Пример: `moya-kniga-2026-02-14.md`.
  */
 export function markdownFileName(
@@ -70,4 +76,14 @@ export function renderBookMarkdown(
 /** Одна глава: верхний уровень заголовка и текст без остальных глав книги. */
 export function renderChapterMarkdown(chapter: RenderableChapter): string {
   return `${chapterSection(chapter, 1)}\n`;
+}
+
+/**
+ * Лист: один раздел верхнего уровня. Заголовок — `title ?? "Лист"`, текст —
+ * `formatted_text`, если он непустой, иначе `raw_text`; абзацы сохраняются.
+ */
+export function renderSheetMarkdown(sheet: RenderableSheet): string {
+  const heading = `# ${sanitizeHeading(exportSheetTitle(sheet))}`;
+  const body = normalizeBody(exportSheetText(sheet));
+  return `${body === "" ? heading : `${heading}\n\n${body}`}\n`;
 }

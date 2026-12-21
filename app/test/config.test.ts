@@ -40,6 +40,11 @@ describe("loadConfig: значения по умолчанию", () => {
     expect(config.opencodeGoApiKey).toBeUndefined();
     expect(config.opencodeGoSession).toBeUndefined();
     expect(config.testDatabaseUrl).toBeUndefined();
+    expect(config.embeddingsProvider).toBe("disabled");
+    expect(config.embeddingsBaseUrl).toBeUndefined();
+    expect(config.embeddingsApiKey).toBeUndefined();
+    expect(config.embeddingsModel).toBeUndefined();
+    expect(config.embeddingsTimeoutMs).toBe(10_000);
   });
 
   it("пустые значения считаются незаданными (как в .env.example)", () => {
@@ -60,6 +65,11 @@ describe("loadConfig: значения по умолчанию", () => {
       TMA_STATIC_DIR: "   ",
       HOST: "",
       TELEGRAM_BOT_USERNAME: "",
+      EMBEDDINGS_PROVIDER: "",
+      EMBEDDINGS_BASE_URL: "",
+      EMBEDDINGS_API_KEY: "   ",
+      EMBEDDINGS_MODEL: "",
+      EMBEDDINGS_TIMEOUT_MS: "",
     });
 
     expect(config.port).toBe(3000);
@@ -78,6 +88,89 @@ describe("loadConfig: значения по умолчанию", () => {
     expect(config.tmaStaticDir).toBe("./web/dist");
     expect(config.host).toBe("127.0.0.1");
     expect(config.telegramBotUsername).toBeUndefined();
+    expect(config.embeddingsProvider).toBe("disabled");
+    expect(config.embeddingsBaseUrl).toBeUndefined();
+    expect(config.embeddingsApiKey).toBeUndefined();
+    expect(config.embeddingsModel).toBeUndefined();
+    expect(config.embeddingsTimeoutMs).toBe(10_000);
+  });
+});
+
+describe("loadConfig: эмбеддинги", () => {
+  it("по умолчанию выключены, наличие ключа провайдера не включает слой", () => {
+    expect(loadConfig({}).embeddingsProvider).toBe("disabled");
+    const withKey = loadConfig({
+      EMBEDDINGS_API_KEY: "unit-test-embeddings-key",
+      EMBEDDINGS_BASE_URL: "https://embeddings.example/v1",
+      EMBEDDINGS_MODEL: "test-model",
+    });
+    expect(withKey.embeddingsProvider).toBe("disabled");
+  });
+
+  it("openai-compatible принимает URL/модель/таймаут и ключ, не печатая значения", () => {
+    const config = loadConfig({
+      EMBEDDINGS_PROVIDER: "openai-compatible",
+      EMBEDDINGS_BASE_URL: "https://embeddings.example/v1",
+      EMBEDDINGS_API_KEY: "unit-test-embeddings-value",
+      EMBEDDINGS_MODEL: "test-embed-model",
+      EMBEDDINGS_TIMEOUT_MS: "2500",
+    });
+    expect(config.embeddingsProvider).toBe("openai-compatible");
+    expect(config.embeddingsBaseUrl).toBe("https://embeddings.example/v1");
+    expect(config.embeddingsApiKey).toBe("unit-test-embeddings-value");
+    expect(config.embeddingsModel).toBe("test-embed-model");
+    expect(config.embeddingsTimeoutMs).toBe(2_500);
+  });
+
+  it("требует BASE_URL и MODEL для openai-compatible, называя переменные без значений", () => {
+    for (const env of [
+      { EMBEDDINGS_PROVIDER: "openai-compatible", EMBEDDINGS_MODEL: "unit-test-model" },
+      { EMBEDDINGS_PROVIDER: "openai-compatible", EMBEDDINGS_BASE_URL: "https://embeddings.example/v1" },
+    ]) {
+      let caught: unknown;
+      try {
+        loadConfig(env);
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(ConfigError);
+      const message = (caught as Error).message;
+      expect(message).toContain("EMBEDDINGS_");
+      expect(message).toContain("обязателен");
+      expect(message).not.toContain("unit-test-model");
+      expect(message).not.toContain("embeddings.example");
+    }
+  });
+
+  it("отклоняет неизвестного провайдера и небезопасный URL без значений", () => {
+    let providerCaught: unknown;
+    try {
+      loadConfig({ EMBEDDINGS_PROVIDER: "local-secret-provider" });
+    } catch (error) {
+      providerCaught = error;
+    }
+    expect(providerCaught).toBeInstanceOf(ConfigError);
+    expect((providerCaught as Error).message).toContain("EMBEDDINGS_PROVIDER");
+    expect((providerCaught as Error).message).toContain("disabled, openai-compatible");
+    expect((providerCaught as Error).message).not.toContain("local-secret-provider");
+
+    let urlCaught: unknown;
+    try {
+      loadConfig({
+        EMBEDDINGS_PROVIDER: "openai-compatible",
+        EMBEDDINGS_BASE_URL: "http://user:secret-pass@example.com/v1?token=hidden",
+        EMBEDDINGS_MODEL: "model",
+        NODE_ENV: "production",
+      });
+    } catch (error) {
+      urlCaught = error;
+    }
+    expect(urlCaught).toBeInstanceOf(ConfigError);
+    const message = (urlCaught as Error).message;
+    expect(message).toContain("EMBEDDINGS_BASE_URL");
+    expect(message).not.toContain("secret-pass");
+    expect(message).not.toContain("hidden");
+    expect(message).not.toContain("example.com");
   });
 });
 
@@ -399,6 +492,10 @@ describe("describeConfig", () => {
       OPENCODE_GO_SESSION: "unit-test-session-value",
       TMA_PUBLIC_URL: "https://sofia.example.com",
       TELEGRAM_BOT_USERNAME: "sofia_bot",
+      EMBEDDINGS_PROVIDER: "openai-compatible",
+      EMBEDDINGS_BASE_URL: "https://embeddings-unit-test.invalid/v1",
+      EMBEDDINGS_API_KEY: "unit-test-embeddings-secret",
+      EMBEDDINGS_MODEL: "unit-test-embed-model",
     });
 
     const serialized = JSON.stringify(describeConfig(config));
@@ -414,6 +511,13 @@ describe("describeConfig", () => {
     expect(serialized).toContain('"tmaPublicUrl":"https://sofia.example.com"');
     expect(serialized).toContain('"tmaStaticDir":"./web/dist"');
     expect(serialized).toContain('"telegramBotUsername":"sofia_bot"');
+    expect(serialized).toContain('"embeddingsProvider":"openai-compatible"');
+    expect(serialized).toContain('"embeddingsBaseUrl":"set"');
+    expect(serialized).toContain('"embeddingsApiKey":"set"');
+    expect(serialized).toContain('"embeddingsModel":"unit-test-embed-model"');
+    expect(serialized).toContain('"embeddingsTimeoutMs":10000');
+    expect(serialized).not.toContain("unit-test-embeddings-secret");
+    expect(serialized).not.toContain("embeddings-unit-test.invalid");
     expect(serialized).not.toContain("unit-test-telegram-value");
     expect(serialized).not.toContain("unit-test-gemini-value");
     expect(serialized).not.toContain("unit-test-sentinel");

@@ -22,6 +22,8 @@ import type { EditService } from "../../services/edits.js";
 import type { ExportService } from "../../services/export.js";
 import type { FormattingQueue } from "../../services/formatting-queue.js";
 import { createIdempotencyService } from "../../services/idempotency.js";
+import type { RecordingService } from "../../services/recordings.js";
+import type { SearchService } from "../../services/search.js";
 import type { SessionService } from "../../services/session.js";
 import {
   INIT_DATA_HEADER,
@@ -35,6 +37,7 @@ import {
   BodyReadError,
   readAudioBody,
   readJsonBody,
+  readOptionalJsonBody,
   type AudioBody,
 } from "./body.js";
 import {
@@ -59,6 +62,8 @@ import { createDictationRoutes } from "./handlers/dictation.js";
 import { createDictationTextRoutes } from "./handlers/dictation-texts.js";
 import { createEditRoutes } from "./handlers/edits.js";
 import { createExportRoutes } from "./handlers/export.js";
+import { createRecordingRoutes } from "./handlers/recordings.js";
+import { createSearchRoutes } from "./handlers/search.js";
 import { createSessionHandler } from "./handlers/session.js";
 import {
   handleIdempotentRequest,
@@ -100,6 +105,10 @@ export interface ApiDependencies {
   exporter?: ExportService;
   /** Прикрепление листа и откат операций (спека 011, T-007). */
   attachments?: AttachmentService;
+  /** Прямой поиск по листам, главам и книгам (спека 011, T-010). */
+  search?: SearchService;
+  /** Чанковая запись, живая расшифровка и заметки (спека 011, T-012). */
+  recordings?: RecordingService;
   /** Структурный логгер: причина внутреннего сбоя обработчика, без данных автора. */
   logger: Logger;
   /** Хранилище ключей; без него создающие операции отвечают 503. */
@@ -143,6 +152,11 @@ export interface ApiRequestContext {
    * `413`/`408`/обрыв приходят как `BodyReadError` уже после уборки.
    */
   audioBody(): Promise<AudioBody>;
+  /**
+   * Необязательное JSON-тело: пустое тело возвращает `undefined`, невалидный
+   * JSON — `BodyReadError`. Нужно для `finish` части с опциональным телом.
+   */
+  optionalJsonBody(): Promise<unknown | undefined>;
 }
 
 export interface ApiResponse {
@@ -199,6 +213,8 @@ function createRoutes(deps: ApiDependencies): ApiRoute[] {
     }),
     ...createEditRoutes({ edits: deps.edits }),
     ...createExportRoutes({ exporter: deps.exporter, logger: deps.logger }),
+    ...createSearchRoutes({ search: deps.search }),
+    ...createRecordingRoutes({ recordings: deps.recordings }),
   ];
 }
 
@@ -382,6 +398,10 @@ function createContext(
         maxBytes: deps.config.tmaAudioMaxBytes,
         tempDir: deps.uploadTmpDir,
         timeoutMs: deps.audioBodyTimeoutMs ?? AUDIO_BODY_TIMEOUT_MS,
+      }),
+    optionalJsonBody: () =>
+      readOptionalJsonBody(request, {
+        maxBytes: deps.config.tmaJsonMaxBytes,
       }),
   };
 }

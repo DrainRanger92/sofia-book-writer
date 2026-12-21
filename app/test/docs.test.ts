@@ -1431,6 +1431,36 @@ describe("спека 009: TMA-прототип, лампа, поиск/назв�
   });
 });
 
+describe("спека 011: гибридный поиск и семантический слой (T-011)", () => {
+  it("README описывает эмбеддинги, semantic: true и деградацию без секретов", () => {
+    for (const marker of [
+      "EMBEDDINGS_PROVIDER",
+      "EMBEDDINGS_BASE_URL",
+      "EMBEDDINGS_API_KEY",
+      "EMBEDDINGS_MODEL",
+      "EMBEDDINGS_TIMEOUT_MS",
+      "disabled",
+      "openai-compatible",
+      "/api/search",
+      "semantic: true",
+      "по смыслу",
+      "semantic_embeddings",
+      "010_semantic_embeddings.sql",
+      "деград",
+      "src/adapters/embeddings.ts",
+      "src/domain/search.ts",
+    ]) {
+      expect(README, marker).toContain(marker);
+    }
+    expect(ENV_EXAMPLE).toMatch(/^EMBEDDINGS_PROVIDER=$/mu);
+    expect(ENV_EXAMPLE).toMatch(/^EMBEDDINGS_API_KEY=$/mu);
+    expect(PHONE_ENV_EXAMPLE).toMatch(/^EMBEDDINGS_PROVIDER=$/mu);
+    for (const doc of [README, ENV_EXAMPLE, PHONE_ENV_EXAMPLE]) {
+      expect(doc).not.toMatch(/EMBEDDINGS_API_KEY=.+/u);
+    }
+  });
+});
+
 describe("ручной чек-лист владельца с чекбоксами", () => {
   it("сохранён без изменений (US-1…US-7 и откат)", () => {
     expect(README).toContain("## Пилотный чек-лист US-1…US-7");

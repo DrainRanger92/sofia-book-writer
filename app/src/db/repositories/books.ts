@@ -1,4 +1,9 @@
 import { randomUUID } from "node:crypto";
+import {
+  SEARCH_ORDER_BY,
+  SEARCH_ORDER_DIRECTION,
+  containsSearchQuery,
+} from "../../domain/search.js";
 import type { Book } from "../../domain/types.js";
 import type { BookRepository } from "../../ports/repositories.js";
 import type { SqlExecutor } from "../../ports/transaction.js";
@@ -75,6 +80,25 @@ export function createBookRepository(db: Queryable): BookRepository {
     },
 
     findById,
+
+    async searchByTitle(ownerId, query, limit) {
+      const pattern = `%${query.toLowerCase()}%`;
+      // `like` в pg-mem не матчит строки с переводом строки (`.` в regex не
+      // захватывает `\n`), поэтому многострочные названия дополнительно
+      // попадают кандидатами через `not like '%'`, а точное вхождение
+      // проверяется общим правилом `containsSearchQuery` после чтения.
+      const result = await db.query<BookRow>(
+        `select ${BOOK_COLUMNS} from books
+         where owner_id = $1
+           and (lower(title) like $2 or title not like '%')
+         order by ${SEARCH_ORDER_BY} ${SEARCH_ORDER_DIRECTION}, id ${SEARCH_ORDER_DIRECTION}`,
+        [ownerId, pattern],
+      );
+      return result.rows
+        .map(toBook)
+        .filter((book) => containsSearchQuery(book.title, query))
+        .slice(0, limit);
+    },
 
     async updateTitle(ownerId, bookId, title) {
       const result = await db.query<BookRow>(

@@ -5,6 +5,8 @@
  * конец существующей главы, создаёт новую главу в конце книги или новую книгу
  * с первой главой, подтверждает лист (он исчезает из активной ленты) и пишет
  * снимок `before/after` в `content_operations` со сроком отката 24 часа.
+ * Незакрытая часть записи (видимая только через сессию записи) неотличима от
+ * отсутствующего листа и даёт `DictationTextNotFoundError` без изменений.
  *
  * `undo` откатывает только свою операцию владельца по CAS: глава, созданные
  * сущности и лист должны остаться ровно такими, какими их оставила операция
@@ -543,7 +545,11 @@ export function createAttachmentService(deps: AttachmentServiceDeps): Attachment
   ): Promise<AttachSheetResult> {
     return transactions.transaction(async (tx) => {
       const sheetBefore = await texts.findById(ownerId, input.textId, tx);
-      if (sheetBefore === null || sheetBefore.deletedAt !== null) {
+      if (
+        sheetBefore === null ||
+        sheetBefore.deletedAt !== null ||
+        (await texts.isOpenRecordingPart(ownerId, input.textId, tx))
+      ) {
         logger.warn("прикрепление листа: запись не найдена", { status: "not_found" });
         throw new DictationTextNotFoundError();
       }

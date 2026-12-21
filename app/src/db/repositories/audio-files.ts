@@ -86,6 +86,23 @@ export function createAudioFileRepository(db: Queryable): AudioFileRepository {
       const row = result.rows[0];
       return row === undefined ? null : toAudioFile(row);
     },
+
+    async deleteUnused(ownerId, audioFileId) {
+      // Чужое аудио и строки, уже привязанные к чанку, не удаляются: условие
+      // проверяет владельца и отсутствие ссылок в recording_chunks (`pg-mem`
+      // не разбирает коррелированные подзапросы).
+      const result = await db.query<{ id: string }>(
+        `delete from audio_files
+         where author_id = $1 and id = $2
+           and id not in (
+             select rc.audio_file_id from recording_chunks rc
+             where rc.audio_file_id is not null
+           )
+         returning id`,
+        [ownerId, audioFileId],
+      );
+      return result.rows.length > 0;
+    },
   };
 }
 

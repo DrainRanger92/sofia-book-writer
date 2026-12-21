@@ -26,6 +26,7 @@ import type {
   DictationTextVariant,
   NewDictationText,
 } from "../domain/dictation-texts.js";
+import type { SemanticEntityType } from "../domain/search.js";
 import type { Author, AuthorProfile, Book, Chapter, Edit, EditPlan } from "../domain/types.js";
 import type { SqlExecutor } from "./transaction.js";
 
@@ -55,6 +56,13 @@ export interface BookRepository {
    * или не найдена: чужие данные не читаются и не меняются.
    */
   updateTitle(ownerId: string, bookId: string, title: string): Promise<Book | null>;
+  /**
+   * Книги владельца, в названии которых есть `query` без учёта регистра.
+   * Не больше `limit`, порядок `SEARCH_ORDER_BY`/`SEARCH_ORDER_DIRECTION`
+   * (`created_at desc, id desc`): новые первыми, id — tie-breaker. Чужие
+   * книги не читаются.
+   */
+  searchByTitle(ownerId: string, query: string, limit: number): Promise<Book[]>;
   /**
    * Удаляет книгу владельца. `executor` — соединение транзакции, в которой
    * откат операции удаляет созданную книгу вместе с главой. `true` — книга
@@ -96,6 +104,12 @@ export interface AudioFileRepository {
   create(ownerId: string, input: NewAudioFile): Promise<AudioFile>;
   /** Аудио автора по id; `null` — файла нет или он чужой, без раскрытия деталей. */
   findById(ownerId: string, audioFileId: string): Promise<AudioFile | null>;
+  /**
+   * Удаляет строку аудио владельца, на которую не ссылается ни один чанк
+   * записи (откат неудавшейся загрузки чанка): `true` — строка удалена,
+   * `false` — аудио чужое/отсутствует или уже используется.
+   */
+  deleteUnused(ownerId: string, audioFileId: string): Promise<boolean>;
 }
 
 /**
@@ -161,6 +175,13 @@ export interface ChapterRepository {
   ): Promise<Chapter | null>;
   /** Главы книги в порядке `position`, с текстом; чужая книга даёт `[]`. */
   listByBook(ownerId: string, bookId: string, executor?: SqlExecutor): Promise<Chapter[]>;
+  /**
+   * Главы владельца, где `query` встречается в названии или тексте без учёта
+   * регистра. Не больше `limit`, порядок `SEARCH_ORDER_BY`/
+   * `SEARCH_ORDER_DIRECTION` (`created_at desc, id desc`). Главы чужих книг не
+   * читаются: владелец проверяется через join с `books`.
+   */
+  searchByText(ownerId: string, query: string, limit: number): Promise<Chapter[]>;
   findById(
     ownerId: string,
     chapterId: string,
@@ -578,6 +599,18 @@ export interface DictationTextRepository {
    */
   searchActive(ownerId: string, query: string): Promise<DictationText[]>;
   /**
+   * Активные (не подтверждённые и не удалённые) листы владельца, где `query`
+   * встречается без учёта регистра в названии, сыром или отформатированном
+   * тексте. Не больше `limit`, порядок `SEARCH_ORDER_BY`/
+   * `SEARCH_ORDER_DIRECTION` (`created_at desc, id desc`). Подтверждённые,
+   * удалённые и чужие листы не читаются.
+   */
+  searchActiveForSearch(
+    ownerId: string,
+    query: string,
+    limit: number,
+  ): Promise<DictationText[]>;
+  /**
    * Переводит активную запись в `draft`, не сбрасывая `formatted_text` и этап
    * форматирования. `null` — записи нет, она чужая, подтверждена или удалена.
    */
@@ -680,6 +713,29 @@ export interface DictationTextRepository {
     executor?: SqlExecutor,
   ): Promise<DictationText | null>;
   /**
+   * Обновляет `raw_text` части записи при пересборке текста из распознанных
+   * чанков. Условие активности то же: удалённая/подтверждённая чужая строка
+   * не меняется. `state`, `format_status` и `formatted_text` сохраняются.
+   */
+  updateRawText(
+    ownerId: string,
+    textId: string,
+    rawText: string,
+    updatedAt: Date,
+  ): Promise<DictationText | null>;
+  /**
+   * `true` — лист является незакрытой частью записи: на него ссылаются
+   * `recording_chunks`, а сам лист всё ещё `format_status='idle'`. Такой лист
+   * скрыт из активной ленты/поиска и доступен только через запись.
+   * `executor` — соединение транзакции прикрепления: проверка видит те же
+   * строки, что и транзакция.
+   */
+  isOpenRecordingPart(
+    ownerId: string,
+    textId: string,
+    executor?: SqlExecutor,
+  ): Promise<boolean>;
+  /**
    * Мягко удаляет запись владельца, очищая `raw_text` и `formatted_text`.
    * `true` — своя запись удалена или уже была удалена (повтор безопасен);
    * `false` — записи нет или она чужая.
@@ -780,4 +836,219 @@ export interface ContentOperationRepository {
     undoneAt: Date,
     executor: SqlExecutor,
   ): Promise<ContentOperation | null>;
+}
+
+/** Ссылка на сущность, которую индексирует семантический слой. */
+export interface SemanticEntityRef {
+  ownerId: string;
+  entityType: SemanticEntityType;
+  entityId: string;
+}
+
+/** Сохранённый эмбеддинг сущности: вектор, хэш содержимого и модель, без текста. */
+export interface SemanticEmbedding extends SemanticEntityRef {
+  contentHash: string;
+  vector: number[];
+  model: string;
+  updatedAt: Date;
+}
+
+/** Данные для upsert эмбеддинга; текст рукописи в таблицу не попадает. */
+export interface NewSemanticEmbedding {
+  contentHash: string;
+  vector: readonly number[];
+  model: string;
+  updatedAt: Date;
+}
+
+/**
+ * Эмбеддинги владельца (`semantic_embeddings`). Владелец — `ownerId` первым
+ * аргументом каждого метода: чужие векторы не читаются и не изменяются, а
+ * метода чтения «по одному id» без владельца в контракте нет. Текст рукописи
+ * здесь не хранится — только вектор, `content_hash` и модель; при удалении
+ * сущности запись удаляется.
+ */
+export interface SemanticEmbeddingRepository {
+  /** Все эмбеддинги владельца: по ним считается косинусная близость. */
+  listByOwner(ownerId: string): Promise<SemanticEmbedding[]>;
+  /** Эмбеддинг одной сущности владельца; `null` — нет или чужой. */
+  findById(
+    ownerId: string,
+    entityType: SemanticEntityType,
+    entityId: string,
+  ): Promise<SemanticEmbedding | null>;
+  /** Создаёт или заменяет вектор/хэш/модель сущности владельца. */
+  upsert(
+    ownerId: string,
+    entityType: SemanticEntityType,
+    entityId: string,
+    input: NewSemanticEmbedding,
+  ): Promise<void>;
+  /** Удаляет эмбеддинг сущности владельца; `false` — записи не было. */
+  delete(
+    ownerId: string,
+    entityType: SemanticEntityType,
+    entityId: string,
+  ): Promise<boolean>;
+}
+
+/**
+ * Системная выдача ссылок для восстановления очереди индексации после
+ * рестарта. Как и очередь форматирования, работает без `ownerId`: проход
+ * обслуживает всех авторов сразу и возвращает только идентификаторы, без
+ * текстов. Пользовательские чтения остаются только в
+ * `SemanticEmbeddingRepository` с владельцем первым аргументом.
+ */
+export interface SemanticIndexQueueRepository {
+  /** Все существующие активные сущности, которые должны иметь эмбеддинг. */
+  listIndexableRefs(): Promise<SemanticEntityRef[]>;
+  /** Все ссылки, для которых в `semantic_embeddings` есть запись. */
+  listEmbeddingRefs(): Promise<SemanticEntityRef[]>;
+}
+
+/**
+ * Чанковая запись (specs/011-sofia-desk, T-012): сессии и самостоятельные
+ * чанки. Владелец — `ownerId`/`owner` первым аргументом каждого метода:
+ * чужая сессия и чужой чанк не читаются и не изменяются.
+ */
+export type RecordingSessionStatus = "recording" | "finished" | "expired";
+
+export interface RecordingSession {
+  id: string;
+  ownerId: string;
+  status: RecordingSessionStatus;
+  title: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  finishedAt: Date | null;
+  expiresAt: Date;
+  deletedAt: Date | null;
+}
+
+export interface NewRecordingSession {
+  createdAt: Date;
+  expiresAt: Date;
+}
+
+export interface RecordingSessionRepository {
+  /** Создаёт сессию владельца в статусе `recording` с TTL. */
+  create(ownerId: string, input: NewRecordingSession): Promise<RecordingSession>;
+  /** Сессия владельца; `null` — не найдена, удалена или чужая. */
+  findById(ownerId: string, sessionId: string): Promise<RecordingSession | null>;
+  /**
+   * Продлевает срок и отметку обновления сессии владельца. `null` — сессия
+   * чужая, удалена или не найдена.
+   */
+  touch(
+    ownerId: string,
+    sessionId: string,
+    updatedAt: Date,
+    expiresAt: Date,
+  ): Promise<RecordingSession | null>;
+  /**
+   * Идемпотентно завершает сессию: `recording -> finished` с `finished_at`.
+   * Повтор для уже завершённой сессии возвращает текущую строку без изменения
+   * `finished_at`. `null` — сессия чужая, удалена или не найдена.
+   */
+  finish(
+    ownerId: string,
+    sessionId: string,
+    finishedAt: Date,
+  ): Promise<RecordingSession | null>;
+  /**
+   * Переводит просроченную сессию владельца `recording -> expired`, не продлевая
+   * `expires_at`. Повтор для уже `expired`/`finished` возвращает текущую строку;
+   * `null` — сессия чужая, удалена или не найдена.
+   */
+  expire(
+    ownerId: string,
+    sessionId: string,
+    expiredAt: Date,
+  ): Promise<RecordingSession | null>;
+}
+
+export type RecordingChunkStatus = "uploaded" | "recognized" | "failed";
+
+export interface RecordingChunk {
+  id: string;
+  sessionId: string;
+  ownerId: string;
+  partIndex: number;
+  chunkIndex: number;
+  durationSec: number;
+  audioFileId: string | null;
+  textId: string | null;
+  status: RecordingChunkStatus;
+  transcript: string | null;
+  errorCode: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface NewRecordingChunk {
+  sessionId: string;
+  partIndex: number;
+  chunkIndex: number;
+  durationSec: number;
+  audioFileId: string | null;
+  textId: string | null;
+  status?: RecordingChunkStatus;
+  transcript?: string | null;
+  errorCode?: string | null;
+  createdAt?: Date;
+  updatedAt?: Date;
+}
+
+export interface RecordingChunkRepository {
+  /**
+   * Создаёт чанк. `null` — уникальность `(session_id, part_index, chunk_index)`
+   * нарушена (параллельный дубль) или сессия чужая.
+   */
+  create(ownerId: string, input: NewRecordingChunk): Promise<RecordingChunk | null>;
+  /** Чанк владельца по координатам части/индекса; `null` — нет или чужой. */
+  find(
+    ownerId: string,
+    sessionId: string,
+    partIndex: number,
+    chunkIndex: number,
+  ): Promise<RecordingChunk | null>;
+  /** Все чанки сессии владельца в порядке части и индекса чанка. */
+  listBySession(ownerId: string, sessionId: string): Promise<RecordingChunk[]>;
+  /** Чанки одной части владельца в порядке `chunk_index`. */
+  listByPart(
+    ownerId: string,
+    sessionId: string,
+    partIndex: number,
+  ): Promise<RecordingChunk[]>;
+  /**
+   * Сохраняет результат ASR (`recognized`/`failed`) и `updated_at`. `null` —
+   * чанк чужой или не найден: данные не меняются.
+   */
+  updateResult(
+    ownerId: string,
+    chunkId: string,
+    status: RecordingChunkStatus,
+    transcript: string | null,
+    errorCode: string | null,
+    updatedAt: Date,
+  ): Promise<RecordingChunk | null>;
+}
+
+/**
+ * Системная очистка завершённых/истёкших сессий записи (T-013). Как и
+ * `RetentionRepository`, работает без `ownerId`: часовой проход обслуживает
+ * всех авторов сразу. Листы в `dictation_texts` не удаляются — сервис
+ * финализирует непустые части через `DictationTextRepository`.
+ */
+export interface RecordingRetentionRepository {
+  /** Сессии с истёкшим `expires_at`, ещё не помеченные `deleted_at`. */
+  listExpiredSessions(now: Date): Promise<RecordingSession[]>;
+  /** Все чанки сессии (без владельца) в порядке части и индекса чанка. */
+  listChunksBySession(sessionId: string): Promise<RecordingChunk[]>;
+  /** Переводит активную сессию в `expired`; `true` — строка изменена. */
+  markExpired(sessionId: string, expiredAt: Date): Promise<boolean>;
+  /** Удаляет чанки сессии, сохраняя листы и аудиозаписи по их TTL. */
+  deleteChunksBySession(sessionId: string): Promise<number>;
+  /** Помечает сессию удалённой; `true` — строка изменена. */
+  markDeleted(sessionId: string, deletedAt: Date): Promise<boolean>;
 }

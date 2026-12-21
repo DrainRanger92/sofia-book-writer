@@ -142,3 +142,32 @@ export function appendFragment(currentText: string, addition: string): string {
 export function fragmentWordCount(addition: string): number {
   return countWords(addition);
 }
+
+/** Минимальные поля чанка записи, нужные для склейки распознанного текста. */
+export interface RecognizedTranscriptChunk {
+  chunkIndex: number;
+  status: string;
+  transcript: string | null;
+}
+
+/**
+ * Склеивает расшифровки всех `recognized`-чанков части в порядке
+ * `chunk_index`: пустые/пробельные и нераспознанные чанки пропускаются,
+ * фрагменты разделяются одним пробелом. Один источник правила для живой
+ * расшифровки и финализации истёкших сессий.
+ */
+export function concatenateRecognizedTranscripts(
+  chunks: readonly RecognizedTranscriptChunk[],
+): string {
+  return chunks
+    .filter(
+      (chunk) =>
+        chunk.status === "recognized" &&
+        chunk.transcript !== null &&
+        chunk.transcript.trim() !== "",
+    )
+    .slice()
+    .sort((left, right) => left.chunkIndex - right.chunkIndex)
+    .map((chunk) => (chunk.transcript ?? "").trim())
+    .join(" ");
+}

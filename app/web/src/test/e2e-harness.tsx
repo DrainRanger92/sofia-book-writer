@@ -479,6 +479,7 @@ export async function createTmaE2EFixture(): Promise<TmaE2EFixture> {
   const exporter = createExportService({
     books: app.repositories.books,
     chapters: app.repositories.chapters,
+    texts: app.repositories.dictationTexts,
     storage: createFileExportStorage(exportDir),
     messaging,
     logger: logs,

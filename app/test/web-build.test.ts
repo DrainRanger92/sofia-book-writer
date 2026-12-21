@@ -293,6 +293,7 @@ describe("исходники UI: границы адаптера и безопа
       GEMINI_API_KEY: `AIza${"A".repeat(35)}`,
       GROQ_API_KEY: `gsk_${"A".repeat(24)}`,
       OPENCODE_GO_API_KEY: `oc_sk_${"A".repeat(24)}`,
+      EMBEDDINGS_API_KEY: `sk-${"A".repeat(32)}`,
       DATABASE_URL: `postgres://user:${"A".repeat(12)}@db.example.test/app`,
     };
     for (const name of SECRET_ENV_NAMES) {

@@ -841,6 +841,9 @@ describe("AsrPort: fallback Groq", () => {
           ? audioFile
           : null;
       },
+      async deleteUnused() {
+        throw new Error("ASR не должен удалять аудио");
+      },
     };
     const audio = createAudioService({
       audioFiles,

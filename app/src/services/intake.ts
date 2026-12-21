@@ -65,7 +65,7 @@ export interface IntakeService {
    * хранилищем и регистрирует его с `telegram_file_id = null` и TTL.
    */
   handleAudioUpload(
-    author: Author,
+    author: Pick<Author, "id">,
     upload: AudioUploadInput,
   ): Promise<AudioUploadResult>;
   /** Принимает текст без требования активной главы; содержимое в лог не идёт. */
