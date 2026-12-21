@@ -348,3 +348,16 @@ python-heredoc (факты `186`–`187`, ADR-092).
   браузерного API/теста — `npx tsc -p web/tsconfig.json` (`npm run lint`) до
   `npm test`; точечные фиксы — `edit` с уникальным якорем, а не python
   heredoc (≈1,29M / 7 шагов ушло на 4 красных состояния, факты `210`–`211`).
+
+- **Цикл 50 (011 T-015): 5 `write` + 4 `edit` + 4 python на 7 файлах, 0
+  провалов `old_string`, но 20 `sed` для чтения и 3 красных состояния.**
+  Новые модули (`sync.ts` 1 056, `operations.ts` 657, `api/offline.ts` 247,
+  2 теста 1 447 строк) — `write` целиком; правки `upload.ts`/`upload.test.ts` и
+  `sync.ts` — `edit`. Python: 1 фикс дубля поля `onEvent` в `sync.ts` и 3
+  точечных фикса типов/ассертов теста после красных `tsc`/`vitest` (1–3
+  строки — хватало `edit`). `read` 9 против 40 `bash` (20 `sed`): чтение
+  чужих контрактов через `sed` съело 20 шагов; для `src/api/contracts.ts`,
+  `services/chapters.ts`, `handlers/recordings.ts` использовать `grep -n` +
+  `read offset/limit`. Правило: `write` нового файла + `git add -N` в одном
+  шаге; фиксы после красного — `edit`; `tsc` после нового файла (факты
+  `212`–`213`, ADR-102).

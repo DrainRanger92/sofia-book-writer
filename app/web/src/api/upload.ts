@@ -42,6 +42,8 @@ export interface UploadRequestOptions {
   idempotencyKey?: string;
   /** Область голосовой правки: 0-based индекс абзаца; заголовок только при задании. */
   paragraphIndex?: number;
+  /** Дополнительные заголовки (например, часть и номер чанка записи). */
+  headers?: Readonly<Record<string, string>>;
   onProgress?: (progress: UploadProgress) => void;
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -159,6 +161,11 @@ export function createXhrUploader(options: XhrUploaderOptions = {}): AudioUpload
             EDIT_PARAGRAPH_INDEX_HEADER,
             String(request.paragraphIndex),
           );
+        }
+        if (request.headers) {
+          for (const [name, value] of Object.entries(request.headers)) {
+            xhr.setRequestHeader(name, value);
+          }
         }
 
         xhr.upload.onprogress = (event: ProgressEvent): void => {

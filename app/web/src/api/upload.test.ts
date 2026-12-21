@@ -154,6 +154,36 @@ describe("XHR-загрузка аудио", () => {
     }
   });
 
+  it("ставит дополнительные заголовки из headers, не меняя стандартные", async () => {
+    const uploader = createUploader();
+    const handle = uploader.upload<{ chunk: { id: string } }>({
+      path: "/api/dictation/recordings/rec-1/chunks",
+      audio: audio(),
+      contentType: "audio/webm",
+      durationSec: 12,
+      idempotencyKey: "f0f0f0f0-0000-4000-8000-000000000000",
+      headers: {
+        "X-Recording-Part": "2",
+        "X-Chunk-Index": "3",
+        "X-Chunk-Duration-Sec": "12",
+      },
+    });
+    const xhr = lastXhr();
+
+    expect(xhr.url).toBe("/api/dictation/recordings/rec-1/chunks");
+    expect(xhr.headers["X-Recording-Part"]).toBe("2");
+    expect(xhr.headers["X-Chunk-Index"]).toBe("3");
+    expect(xhr.headers["X-Chunk-Duration-Sec"]).toBe("12");
+    expect(xhr.headers["Content-Type"]).toBe("audio/webm");
+    expect(xhr.headers["Idempotency-Key"]).toBe(
+      "f0f0f0f0-0000-4000-8000-000000000000",
+    );
+    expect(xhr.headers["X-Telegram-Init-Data"]).toBe("init-data-value");
+
+    xhr.respond(200, '{"chunk":{"id":"chunk-1"}}');
+    await expect(handle.promise).resolves.toEqual({ chunk: { id: "chunk-1" } });
+  });
+
   it("abort() прерывает загрузку и отклоняет промис", async () => {
     const uploader = createUploader();
     const handle = uploader.upload({
