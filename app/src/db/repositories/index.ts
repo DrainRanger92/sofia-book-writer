@@ -5,6 +5,7 @@ import type {
   AuthorRepository,
   BookRepository,
   ChapterRepository,
+  ContentOperationRepository,
   DictationRunRepository,
   DictationTextQueueRepository,
   DictationTextRepository,
@@ -25,6 +26,7 @@ import {
 import { createAuthorRepository } from "./authors.js";
 import { createBookRepository } from "./books.js";
 import { createChapterRepository } from "./chapters.js";
+import { createContentOperationRepository } from "./content-operations.js";
 import { createEditRepository } from "./edits.js";
 import {
   createDictationRunRepository,
@@ -47,6 +49,7 @@ export interface Repositories {
   dictationTexts: DictationTextRepository;
   dictationTextQueue: DictationTextQueueRepository;
   edits: EditRepository;
+  contentOperations: ContentOperationRepository;
   retention: RetentionRepository;
   apiRequests: ApiRequestRepository;
   apiRequestRetention: ApiRequestRetentionRepository;
@@ -65,6 +68,7 @@ export function createRepositories(db: Queryable): Repositories {
     dictationTexts: createDictationTextRepository(db),
     dictationTextQueue: createDictationTextQueueRepository(db),
     edits: createEditRepository(db),
+    contentOperations: createContentOperationRepository(db),
     retention: createRetentionRepository(db),
     apiRequests: createApiRequestRepository(db),
     apiRequestRetention: createApiRequestRetentionRepository(db),

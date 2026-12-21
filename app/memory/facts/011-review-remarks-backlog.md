@@ -2391,3 +2391,34 @@ T-001…T-003, закрывать в T-012/T-013); (3) **повтор** темы
 цикл 011 — +3, `APPROVE`). Источник — сессии `657a7644…`/`02a8b116…`, факты
 `194`–`196`, ADR-096/097, скилы `css-contract-gates`, `readonly-review`,
 `test-gates`, `cycle-cost-audit`.
+
+## Цикл 011 (T-004…T-008, мутации/откат «Стола»): ревью №1 `ISSUES`, фикс 5,27M, ревью №2 `APPROVE` + 2 — счётчик 336/78
+
+Ревью №1 `session-70a1c4fe…` (**`ISSUES`**; 4,11M / 29 шагов / 56 инструментов
+/ 42 `bash` + 13 `read` + 1 `grep`, 0 правок, 0 `web_fetch`, `tsc` ×2 зелёные,
+`vitest`/`npm test` — `EACCES`, 0 прогонов; факт `197`): (1) **новая тема,
+блокер T-007** — `updateTextIfCurrent` объявляет `executor?: SqlExecutor`, но
+игнорирует его и не включает `updated_at` в `where`: откат `attach` к
+существующей главе мог оставить усечение текста при сбое транзакции или
+затереть чужую правку; (2) **новая тема, блокер T-007** — откат `newBook` не
+сверяет список глав созданной книги: добавленная после операции глава удалялась
+каскадом вместо `409 undo_conflict`; (3) **повтор темы «дрейф документации»** —
+перепутанный JSDoc `toApiChapterText`/`toApiChapterStructure` в `dto.ts` и
+устаревший список кодов `dictationTextErrorCodeSchema` в `README.md`. Закрыты
+фиксом 5,27M / 43 шага / 12 `edit` / 2 новых теста (1 624→1 627 passed), факт
+`199`. Ревью №2 `session-1ca2989f…` (**`APPROVE` + 2 неблокирующих**; 8,01M /
+55 шагов / 87 инструментов / 78 `bash` + 9 `read`, 0 правок; `npm test`/`vitest`
+— `EACCES`, `tsc` ×2 зелёные, 6 ручных node-harness скриптов; факт `200`):
+(1) **повтор темы «мёртвый код»** — неиспользуемый импорт типа `Chapter` в
+`services/dictation-texts.ts` после перевода подтверждения на
+`sheet-append.ts`; (2) **новая тема** — `README.md` дополнен только списком
+кодов, но раздел HTTP-контракта не описывает новые маршруты (`attachments`,
+`operations/:id/undo`, `move-to-book`, `to-sheet`) и коды `sheet_confirmed`,
+`chapter_empty`, `undo_conflict`/`undo_expired`/`already_undone` (критериями не
+требовалось). Новых блокирующих тем нет; долги цикла 46 (`meta theme-color`,
+UI 600 с, доки/AGENTS, 4 копии возврата, дубли статусов, флейк
+`EditSheet.test.tsx`) остаются.
+Счётчик серии: **336 замечаний / 78 APPROVE-циклов** (было 334/77 после цикла
+46; цикл 47 — ревью №1 `ISSUES` 3 пункта → фикс, ревью №2 `APPROVE` + 2).
+Источник — сессии `70a1c4fe…`/`1ca2989f…`, факты `197`–`200`, ADR-098, скилы
+`reversible-operations`, `db-concurrency`, `api-vertical`, `readonly-review`.

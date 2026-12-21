@@ -126,6 +126,7 @@ function seedChapterCaches(
         position: 0,
         text: "Первая строка.",
         wordCount: 2,
+        updatedAt: "2026-02-14T10:00:00.000Z",
       },
       activeChapterId: DRAFT_CHAPTER_ID_1,
     },

@@ -12,6 +12,7 @@ import type { Config } from "../../config.js";
 import type { Author, AuthorProfile } from "../../domain/types.js";
 import { describeError, type Logger } from "../../logging.js";
 import type { ApiRequestRepository } from "../../ports/repositories.js";
+import type { AttachmentService } from "../../services/attachments.js";
 import type { AuthorService } from "../../services/authors.js";
 import type { BookService } from "../../services/books.js";
 import type { ChapterService } from "../../services/chapters.js";
@@ -51,6 +52,7 @@ import {
   errorEnvelope,
   type HttpErrorDescription,
 } from "./errors.js";
+import { createAttachmentRoutes } from "./handlers/attachments.js";
 import { createBookRoutes } from "./handlers/books.js";
 import { createChapterRoutes } from "./handlers/chapters.js";
 import { createDictationRoutes } from "./handlers/dictation.js";
@@ -96,6 +98,8 @@ export interface ApiDependencies {
   edits?: EditService;
   /** Экспорт (T-013); без сервиса маршрут экспорта отвечает 503. */
   exporter?: ExportService;
+  /** Прикрепление листа и откат операций (спека 011, T-007). */
+  attachments?: AttachmentService;
   /** Структурный логгер: причина внутреннего сбоя обработчика, без данных автора. */
   logger: Logger;
   /** Хранилище ключей; без него создающие операции отвечают 503. */
@@ -186,6 +190,12 @@ function createRoutes(deps: ApiDependencies): ApiRoute[] {
       ...(deps.formattingQueue === undefined
         ? {}
         : { formattingQueue: deps.formattingQueue }),
+    }),
+    ...createAttachmentRoutes({
+      attachments: deps.attachments,
+      books: deps.books,
+      chapters: deps.chapters,
+      session: deps.session,
     }),
     ...createEditRoutes({ edits: deps.edits }),
     ...createExportRoutes({ exporter: deps.exporter, logger: deps.logger }),

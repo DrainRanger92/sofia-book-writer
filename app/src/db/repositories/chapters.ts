@@ -234,12 +234,12 @@ export function createChapterRepository(db: Queryable): ChapterRepository {
       return row === undefined ? null : toChapter(row);
     },
 
-    async appendText(ownerId, chapterId, addition) {
+    async appendText(ownerId, chapterId, addition, executor = db) {
       for (let attempt = 1; attempt <= APPEND_MAX_ATTEMPTS; attempt += 1) {
         // Владелец проверяется до записи: чужой или удалённый id не меняет
         // данные. Чтение повторяется на каждом проходе — текст, прочитанный до
         // ожидания блокировки, для записи не используется.
-        const chapter = await findById(ownerId, chapterId);
+        const chapter = await findById(ownerId, chapterId, executor);
         if (chapter === null) {
           return null;
         }
@@ -253,7 +253,7 @@ export function createChapterRepository(db: Queryable): ChapterRepository {
         // текста прямо в update. Если между чтением и записью главу изменили
         // (подтверждение/отмена правки или другая диктовка), строка не
         // обновится, и цикл перечитает главу, дописав фрагмент к новому тексту.
-        const result = await db.query<ChapterRow>(
+        const result = await executor.query<ChapterRow>(
           `update chapters
            set text = $1, updated_at = now()
            where id = $2 and book_id = $3 and text = $4
@@ -288,6 +288,44 @@ export function createChapterRepository(db: Queryable): ChapterRepository {
          where id = $2 and book_id = $3 and text = $4
          returning id, book_id, title, position, text, created_at, updated_at`,
         [nextText, chapter.id, chapter.bookId, expectedText],
+      );
+      const row = result.rows[0];
+      return row === undefined ? null : toChapter(row);
+    },
+
+    async updateTextIfCurrent(
+      ownerId,
+      chapterId,
+      expectedText,
+      expectedUpdatedAt,
+      nextText,
+      updatedAt,
+      executor = db,
+    ) {
+      // Владелец проверяется до изменения: чужой id не переписывает текст.
+      const chapter = await findById(ownerId, chapterId, executor);
+      if (chapter === null) {
+        return null;
+      }
+      // Актуальность проверяется по обоим полям CAS ещё раз перед записью:
+      // ручная правка не должна затереть более новый текст или чужое изменение.
+      if (
+        chapter.text !== expectedText ||
+        chapter.updatedAt.getTime() !== expectedUpdatedAt.getTime()
+      ) {
+        return null;
+      }
+      // `text = $5` и `updated_at = $6` — проверка версии прямо в update: если
+      // между чтением и записью текст или его `updated_at` успел измениться,
+      // строка не обновится и автор получит `409 chapter_changed`, а новый
+      // текст не потеряется. Пишем через `executor`, чтобы откат транзакции
+      // возвращал текст и `updated_at` к состоянию до операции.
+      const result = await executor.query<ChapterRow>(
+        `update chapters
+         set text = $1, updated_at = $2
+         where id = $3 and book_id = $4 and text = $5 and updated_at = $6
+         returning id, book_id, title, position, text, created_at, updated_at`,
+        [nextText, updatedAt, chapter.id, chapter.bookId, expectedText, expectedUpdatedAt],
       );
       const row = result.rows[0];
       return row === undefined ? null : toChapter(row);
@@ -346,6 +384,33 @@ export function createChapterRepository(db: Queryable): ChapterRepository {
       return listByBook(ownerId, bookId, executor);
     },
 
+    async moveToBook(ownerId, chapterId, targetBookId, updatedAt, executor) {
+      const chapter = await findById(ownerId, chapterId, executor);
+      if (chapter === null) {
+        return null;
+      }
+      if (!(await bookIsOwned(ownerId, targetBookId, executor))) {
+        return null;
+      }
+      // Позиция в конце целевой книги: книга уже заблокирована вызывающим
+      // сервисом, поэтому `max + 1` не гоняется с параллельным добавлением.
+      const max = await executor.query<MaxPositionRow>(
+        `select coalesce(max(position), -1)::int as max_position
+         from chapters where book_id = $1`,
+        [targetBookId],
+      );
+      const position = toInteger(max.rows[0]?.max_position ?? -1) + 1;
+      const result = await executor.query<ChapterRow>(
+        `update chapters
+         set book_id = $1, position = $2, updated_at = $3
+         where id = $4 and book_id = $5
+         returning id, book_id, title, position, text, created_at, updated_at`,
+        [targetBookId, position, updatedAt, chapter.id, chapter.bookId],
+      );
+      const row = result.rows[0];
+      return row === undefined ? null : toChapter(row);
+    },
+
     async delete(ownerId, chapterId, executor) {
       const chapter = await findById(ownerId, chapterId, executor);
       if (chapter === null) {
@@ -375,8 +440,54 @@ export function createChapterRepository(db: Queryable): ChapterRepository {
       return true;
     },
 
-    async getActiveChapterId(ownerId, bookId) {
-      const result = await db.query<ActiveChapterRow>(
+    async restore(ownerId, chapter, executor) {
+      if (!(await lockBook(ownerId, chapter.bookId, executor))) {
+        return null;
+      }
+      if ((await findById(ownerId, chapter.id, executor)) !== null) {
+        return null;
+      }
+      const current = await listByBook(ownerId, chapter.bookId, executor);
+      if (
+        !Number.isInteger(chapter.position) ||
+        chapter.position < 0 ||
+        chapter.position > current.length
+      ) {
+        return null;
+      }
+      // Двухфазная вставка на исходную позицию: существующие главы уводятся в
+      // отрицательные позиции, затем восстанавливаемая глава вставляется на
+      // свою позицию `0…N-1` и итоговый порядок фиксируется `assignPositions`.
+      if (current.length > 0) {
+        await parkPositions(chapter.bookId, executor);
+      }
+      const result = await executor.query<ChapterRow>(
+        `insert into chapters
+           (id, book_id, title, position, text, created_at, updated_at)
+         values ($1, $2, $3, $4, $5, $6, $7)
+         returning id, book_id, title, position, text, created_at, updated_at`,
+        [
+          chapter.id,
+          chapter.bookId,
+          chapter.title,
+          chapter.position,
+          chapter.text,
+          chapter.createdAt,
+          chapter.updatedAt,
+        ],
+      );
+      const row = result.rows[0];
+      if (row === undefined) {
+        return null;
+      }
+      const order = current.map((item) => item.id);
+      order.splice(chapter.position, 0, chapter.id);
+      await assignPositions(chapter.bookId, order, executor);
+      return toChapter(row);
+    },
+
+    async getActiveChapterId(ownerId, bookId, executor = db) {
+      const result = await executor.query<ActiveChapterRow>(
         `select s.active_chapter_id
          from book_settings s
          join books b on b.id = s.book_id

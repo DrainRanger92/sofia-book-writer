@@ -383,6 +383,7 @@ const CHAPTER_RESPONSE = {
     position: 0,
     text: "Текст главы.",
     wordCount: 2,
+    updatedAt: "2026-02-14T10:00:00.000Z",
   },
   activeChapterId: CHAPTER_ID,
 } as const;

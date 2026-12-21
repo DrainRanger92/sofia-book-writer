@@ -18,6 +18,7 @@ import { createTransactionRunner } from "./db/transaction.js";
 import { loadDotEnvFile } from "./env-file.js";
 import { startAppServer } from "./http/server.js";
 import { createLogger, describeError, type Logger } from "./logging.js";
+import { createAttachmentService } from "./services/attachments.js";
 import { createAuthorService } from "./services/authors.js";
 import { createAudioService } from "./services/audio.js";
 import { createBookService } from "./services/books.js";
@@ -211,6 +212,22 @@ export async function main(): Promise<void> {
           transactions,
           logger,
         });
+  // Прикрепление листа и откат операций «Стола» (спека 011, T-007): тот же
+  // общий сервис дописывания в главу и журнал `content_operations`.
+  const attachments =
+    repositories === undefined ||
+    chapters === undefined ||
+    transactions === undefined
+      ? undefined
+      : createAttachmentService({
+          texts: repositories.dictationTexts,
+          books: repositories.books,
+          chapters: repositories.chapters,
+          chapterService: chapters,
+          operations: repositories.contentOperations,
+          transactions,
+          logger,
+        });
   const readiness =
     pool === undefined ? createUnavailableReadiness() : createDatabaseReadiness(pool);
   // Экспорт TMA (T-013): отдельный `ExportService` с доставкой в личный чат
@@ -247,6 +264,7 @@ export async function main(): Promise<void> {
       ...(formattingQueue === undefined ? {} : { formattingQueue }),
       ...(apiEdits === undefined ? {} : { edits: apiEdits }),
       ...(apiExporter === undefined ? {} : { exporter: apiExporter }),
+      ...(attachments === undefined ? {} : { attachments }),
       ...(repositories === undefined ? {} : { apiRequests: repositories.apiRequests }),
     });
   } catch (error) {

@@ -629,14 +629,15 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://<туннель>/api/session  
   `dictationTextConfirmResponseSchema`, а также
   `dictationTextTitleRequestSchema` и `dictationTextsListQuerySchema` (плюс
   `dictationTextErrorCodeSchema` с `validation_error`, `not_found`,
-  `title_too_long`, `format_not_ready`, `chapter_busy`, `empty_result`,
-  `tma_unavailable`) общие для сервера и UI; DTO без `ownerId` и служебных
-  полей, владелец — только из `initData`. Ошибки — в общем конверте: `400
-  validation_error`, `400 title_too_long`, `404 not_found`, `409
-  format_not_ready`/`chapter_busy`/`busy`, `422 empty_result`, `502
-  asr_failed`, `503 tma_unavailable`. Мутирующие POST `format`/`draft`/
-  `confirm` входят в `IDEMPOTENT_ROUTES` и без `Idempotency-Key` отклоняются
-  `400 validation_error`; `PATCH` названия и `GET` поиска идут без
+  `format_not_ready`, `formatted_not_ready`, `sheet_empty`, `sheet_changed`,
+  `chapter_busy`, `empty_result`, `tma_unavailable`) общие для сервера и UI;
+  DTO без `ownerId` и служебных полей, владелец — только из `initData`.
+  Ошибки — в общем конверте: `400 validation_error`, `400 title_too_long`,
+  `400 sheet_empty`, `400 formatted_not_ready`, `404 not_found`,
+  `409 format_not_ready`/`sheet_changed`/`chapter_busy`/`busy`,
+  `422 empty_result`, `502 asr_failed`, `503 tma_unavailable`. Мутирующие POST
+  `format`/`draft`/`confirm` входят в `IDEMPOTENT_ROUTES` и без `Idempotency-Key`
+  отклоняются `400 validation_error`; `PATCH` названия и `GET` поиска идут без
   `Idempotency-Key`. В логи идут только id, статусы, размеры и причины
   ошибок, без `title`, `raw_text`, `formatted_text`, `initData` и ключей.
 - Фоновая очередь форматирования (`services/formatting-queue.ts`): живёт в

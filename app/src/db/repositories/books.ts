@@ -88,16 +88,16 @@ export function createBookRepository(db: Queryable): BookRepository {
       return row === undefined ? null : toBook(row);
     },
 
-    async delete(ownerId, bookId) {
-      const result = await db.query<{ id: string }>(
+    async delete(ownerId, bookId, executor = db) {
+      const result = await executor.query<{ id: string }>(
         "delete from books where id = $1 and owner_id = $2 returning id",
         [bookId, ownerId],
       );
       return result.rows.length > 0;
     },
 
-    async getActiveBookId(ownerId) {
-      const result = await db.query<ActiveBookRow>(
+    async getActiveBookId(ownerId, executor = db) {
+      const result = await executor.query<ActiveBookRow>(
         "select active_book_id from author_settings where author_id = $1",
         [ownerId],
       );

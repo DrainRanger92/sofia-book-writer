@@ -20,14 +20,18 @@
  */
 import {
   DICTATION_FORMAT_NOT_READY_MESSAGE,
+  DICTATION_TEXT_CHANGED_MESSAGE,
+  DICTATION_TEXT_EMPTY_MESSAGE,
   DICTATION_TITLE_TOO_LONG_MESSAGE,
   dictationTextConfirmRequestSchema,
+  dictationTextEditRequestSchema,
   dictationTextIdParamSchema,
   dictationTextsListQuerySchema,
   dictationTextTitleRequestSchema,
   type DictationTextConfirmResponse,
   type DictationTextDetailResponse,
   type DictationTextDraftResponse,
+  type DictationTextEditResponse,
   type DictationTextFormatResponse,
   type DictationTextsListResponse,
   type DictationTextTarget,
@@ -117,6 +121,12 @@ export function createDictationTextRoutes({
       pattern: "/api/dictation/texts/:textId",
       handler: (context) =>
         getDictationText(requireService(), chapters, context),
+    },
+    {
+      method: "PATCH",
+      pattern: "/api/dictation/texts/:textId/text",
+      handler: (context) =>
+        editDictationText(requireService(), chapters, context),
     },
     {
       method: "PATCH",
@@ -266,6 +276,57 @@ async function renameDictationText(
     throw notFound();
   }
   return { status: 200, body: await detailResponse(author.id, chapters, text) };
+}
+
+/**
+ * `PATCH /api/dictation/texts/:textId/text` (specs/011-sofia-desk, T-005):
+ * ручная правка текста листа без ИИ. Тело проверяется по `zod`-схеме, владелец
+ * и актуальность (`expectedText`/`expectedUpdatedAt`) — в
+ * `DictationTextService.editText`. Чужой/удалённый/подтверждённый/невалидный
+ * лист — прежний `404 not_found`; пустой текст — `400 sheet_empty`;
+ * `formatted` без готового `formatted_text` — `400 formatted_not_ready`;
+ * конфликт версии — `409 sheet_changed` с русским текстом. `Idempotency-Key`
+ * обязателен: повтор получает сохранённый ответ без второй записи.
+ */
+async function editDictationText(
+  service: DictationTextService,
+  chapters: ChapterService | undefined,
+  context: ApiRequestContext,
+): Promise<ApiResponse> {
+  const textId = parseTextIdOrNotFound(context.params["textId"]);
+  const input = parseApiInput(
+    dictationTextEditRequestSchema,
+    await context.jsonBody(),
+  );
+  const author = await context.author();
+  const result = await service.editText(author.id, textId, {
+    variant: input.variant,
+    text: input.text,
+    expectedText: input.expectedText,
+    expectedUpdatedAt: new Date(input.expectedUpdatedAt),
+  });
+  switch (result.kind) {
+    case "not-found":
+      throw notFound();
+    case "empty":
+      throw new ApiError(400, "sheet_empty", DICTATION_TEXT_EMPTY_MESSAGE);
+    case "formatted-not-ready":
+      throw new ApiError(
+        400,
+        "formatted_not_ready",
+        DICTATION_FORMAT_NOT_READY_MESSAGE,
+      );
+    case "changed":
+      throw new ApiError(409, "sheet_changed", DICTATION_TEXT_CHANGED_MESSAGE);
+    case "updated": {
+      const body: DictationTextEditResponse = await detailResponse(
+        author.id,
+        chapters,
+        result.text,
+      );
+      return { status: 200, body };
+    }
+  }
 }
 
 /**

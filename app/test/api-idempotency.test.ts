@@ -121,6 +121,7 @@ function authHeaders(userId: number, current: Date): Record<string, string> {
 interface PostOptions {
   key?: string;
   userId?: number;
+  method?: string;
 }
 
 function post(
@@ -138,7 +139,10 @@ function post(
   if (options.key !== undefined) {
     headers["idempotency-key"] = options.key;
   }
-  return fetch(`${context.server.baseUrl}${path}`, { method: "POST", headers });
+  return fetch(`${context.server.baseUrl}${path}`, {
+    method: options.method ?? "POST",
+    headers,
+  });
 }
 
 async function jsonOf(response: Response): Promise<Record<string, unknown>> {
@@ -181,11 +185,17 @@ describe("HTTP: Idempotency-Key", () => {
     expect(IDEMPOTENT_ROUTES.map((route) => `${route.method} ${route.pattern}`)).toEqual([
       "POST /api/books",
       "POST /api/books/:bookId/chapters",
+      "PATCH /api/chapters/:chapterId/text",
+      "POST /api/chapters/:chapterId/move-to-book",
+      "POST /api/chapters/:chapterId/to-sheet",
       "POST /api/dictation/text",
       "POST /api/dictation/audio",
+      "PATCH /api/dictation/texts/:textId/text",
       "POST /api/dictation/texts/:textId/format",
       "POST /api/dictation/texts/:textId/draft",
       "POST /api/dictation/texts/:textId/confirm",
+      "POST /api/attachments",
+      "POST /api/operations/:operationId/undo",
       "POST /api/edits/text",
       "POST /api/edits/audio",
       "POST /api/export",
@@ -226,7 +236,9 @@ describe("HTTP: Idempotency-Key", () => {
   it("PATCH /api/books/:bookId не требует Idempotency-Key и не входит в IDEMPOTENT_ROUTES", async () => {
     expect(requiresIdempotencyKey("PATCH", "/api/books/:bookId")).toBe(false);
     expect(
-      IDEMPOTENT_ROUTES.some((route) => route.method === "PATCH"),
+      IDEMPOTENT_ROUTES.some(
+        (route) => route.method === "PATCH" && route.pattern === "/api/books/:bookId",
+      ),
     ).toBe(false);
 
     const author = await app.authors.ensureAuthor({
@@ -269,7 +281,10 @@ describe("HTTP: Idempotency-Key", () => {
     );
     expect(requiresIdempotencyKey("GET", "/api/dictation/texts")).toBe(false);
     expect(
-      IDEMPOTENT_ROUTES.some((route) => route.method === "PATCH"),
+      IDEMPOTENT_ROUTES.some(
+        (route) =>
+          route.method === "PATCH" && route.pattern === "/api/dictation/texts/:textId",
+      ),
     ).toBe(false);
 
     const texts = createDictationTextService({
@@ -341,7 +356,9 @@ describe("HTTP: Idempotency-Key", () => {
     });
 
     for (const route of IDEMPOTENT_ROUTES) {
-      const response = await post(context, concretePath(route.pattern));
+      const response = await post(context, concretePath(route.pattern), {
+        method: route.method,
+      });
       expect(response.status, `${route.method} ${route.pattern}`).toBe(400);
       expect(errorCodeOf(await jsonOf(response))).toBe("validation_error");
     }

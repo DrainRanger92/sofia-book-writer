@@ -252,6 +252,7 @@ describe("HTTP API применения, отказа и отмены правк
       "position",
       "text",
       "title",
+      "updatedAt",
       "wordCount",
     ]);
     const raw = JSON.stringify(body);

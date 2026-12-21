@@ -157,6 +157,9 @@ describe("TMA: текст главы", () => {
         position: 0,
         text: "Первое предложение главы.",
         wordCount: 3,
+        updatedAt: expect.stringMatching(
+          /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u,
+        ),
       });
       expect(body.activeChapterId).toBe(second.id);
     });
@@ -247,6 +250,7 @@ describe("TMA: текст главы", () => {
         "position",
         "text",
         "title",
+        "updatedAt",
         "wordCount",
       ]);
       expect(Object.keys(body.book).sort()).toEqual([
@@ -261,7 +265,6 @@ describe("TMA: текст главы", () => {
         "ownerId",
         "authorId",
         "bookId",
-        "updatedAt",
         "audio",
         "edit",
         "telegram",

@@ -649,6 +649,7 @@ describe("шторка «Просмотр черновика»: варианты
               position: 0,
               text: "",
               wordCount: 0,
+              updatedAt: "2026-02-14T10:00:00.000Z",
             },
             activeChapterId: DRAFT_CHAPTER_ID_3,
           },

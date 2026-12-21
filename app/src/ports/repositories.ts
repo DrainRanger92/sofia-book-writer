@@ -23,6 +23,7 @@ import type {
 import type {
   DictationText,
   DictationTextConfirmation,
+  DictationTextVariant,
   NewDictationText,
 } from "../domain/dictation-texts.js";
 import type { Author, AuthorProfile, Book, Chapter, Edit, EditPlan } from "../domain/types.js";
@@ -54,10 +55,18 @@ export interface BookRepository {
    * или не найдена: чужие данные не читаются и не меняются.
    */
   updateTitle(ownerId: string, bookId: string, title: string): Promise<Book | null>;
-  /** `true` — книга удалена; `false` — не найдена или чужая. */
-  delete(ownerId: string, bookId: string): Promise<boolean>;
-  /** Активная книга автора из `author_settings`; `null` — выбор не сделан. */
-  getActiveBookId(ownerId: string): Promise<string | null>;
+  /**
+   * Удаляет книгу владельца. `executor` — соединение транзакции, в которой
+   * откат операции удаляет созданную книгу вместе с главой. `true` — книга
+   * удалена; `false` — не найдена или чужая.
+   */
+  delete(ownerId: string, bookId: string, executor?: SqlExecutor): Promise<boolean>;
+  /**
+   * Активная книга автора из `author_settings`; `null` — выбор не сделан.
+   * `executor` — соединение транзакции, в которой перенос главы согласует
+   * активные настройки с уже видимыми изменениями.
+   */
+  getActiveBookId(ownerId: string, executor?: SqlExecutor): Promise<string | null>;
   /**
    * Сохраняет активную книгу (или сбрасывает выбор при `null`). `false` —
    * книга не принадлежит автору. `executor` — соединение транзакции, в которой
@@ -171,8 +180,15 @@ export interface ChapterRepository {
    * фрагмент не удалось дописать за отведённое число попыток: текст главы не
    * перезаписан, вызывающий код обязан сохранить фрагмент (диктовка — в
    * `pending_dictations`). Склейку задаёт `domain/dictation.ts`, а не SQL.
+   * `executor` — соединение транзакции прикрепления листа: чтение и запись
+   * главы идут вместе с подтверждением листа и снимком операции.
    */
-  appendText(ownerId: string, chapterId: string, addition: string): Promise<Chapter | null>;
+  appendText(
+    ownerId: string,
+    chapterId: string,
+    addition: string,
+    executor?: SqlExecutor,
+  ): Promise<Chapter | null>;
   /**
    * Заменяет текст главы, только если он всё ещё равен `expectedText`
    * (применение и отмена правки). `null` — глава не найдена, чужая или уже
@@ -188,12 +204,42 @@ export interface ChapterRepository {
     executor: SqlExecutor,
   ): Promise<Chapter | null>;
   /**
+   * Ручная правка текста (CAS): заменяет `text` и двигает `updated_at`, только
+   * если глава всё ещё содержит `expectedText` и её `updated_at` совпадает с
+   * `expectedUpdatedAt`. `null` — глава чужая/не найдена или уже изменилась:
+   * более новый текст не перезаписывается. `executor` — соединение транзакции,
+   * в которой чтение и запись главы откатываются вместе с остальными
+   * изменениями операции.
+   */
+  updateTextIfCurrent(
+    ownerId: string,
+    chapterId: string,
+    expectedText: string,
+    expectedUpdatedAt: Date,
+    nextText: string,
+    updatedAt: Date,
+    executor?: SqlExecutor,
+  ): Promise<Chapter | null>;
+  /**
    * Активная глава автора с блокировкой строки (`select ... for update`) на
    * время транзакции. `null` — активной книги/главы нет или они чужие.
    * Блокировка сериализует подтверждение и отмену правки: пока одна операция
    * не завершилась, вторая ждёт и видит актуальный статус и текст.
    */
   lockActiveChapter(ownerId: string, executor: SqlExecutor): Promise<Chapter | null>;
+  /**
+   * Переносит главу владельца в конец целевой книги и обновляет `updated_at`.
+   * Позиции не перенумеровываются: вызывающий сервис держит блокировки обеих
+   * книг и затем переписывает порядок через `reorder`. `null` — глава или
+   * целевая книга чужая/не найдена: данные не меняются.
+   */
+  moveToBook(
+    ownerId: string,
+    chapterId: string,
+    targetBookId: string,
+    updatedAt: Date,
+    executor: SqlExecutor,
+  ): Promise<Chapter | null>;
   /**
    * Блокирует строку книги на время транзакции (`select ... for update`):
    * `create`, `reorder` и `delete` главы сериализуются по одной книге, поэтому
@@ -224,8 +270,28 @@ export interface ChapterRepository {
    * блокировка книги. `false` — глава не найдена или чужая.
    */
   delete(ownerId: string, chapterId: string, executor: SqlExecutor): Promise<boolean>;
-  /** Активная глава книги из `book_settings`; `null` — выбор не сделан. */
-  getActiveChapterId(ownerId: string, bookId: string): Promise<string | null>;
+  /**
+   * Восстанавливает удалённую главу владельца с исходными `id`, позицией,
+   * названием, текстом и отметками времени (откат `chapter_to_sheet`) и
+   * перенумеровывает книгу `0…N-1` под блокировкой строки книги. `null` —
+   * книга чужая/не найдена, глава с таким `id` уже есть или позиция вне
+   * допустимого диапазона: данные не меняются.
+   */
+  restore(
+    ownerId: string,
+    chapter: Chapter,
+    executor: SqlExecutor,
+  ): Promise<Chapter | null>;
+  /**
+   * Активная глава книги из `book_settings`; `null` — выбор не сделан.
+   * `executor` — соединение транзакции, в которой перенос главы согласует
+   * активные настройки с уже видимыми изменениями.
+   */
+  getActiveChapterId(
+    ownerId: string,
+    bookId: string,
+    executor?: SqlExecutor,
+  ): Promise<string | null>;
   /**
    * Сохраняет активную главу книги (или сбрасывает выбор при `null`). `false` —
    * глава не принадлежит книге/автору. `executor` — соединение транзакции, в
@@ -454,15 +520,28 @@ export interface PendingDictationRepository {
  * удалённую или подтверждённую запись.
  */
 export interface DictationTextRepository {
-  /** Создаёт не подтверждённый текст в состоянии `unconfirmed`/`idle`. */
-  create(ownerId: string, input: NewDictationText): Promise<DictationText>;
+  /**
+   * Создаёт не подтверждённый текст: по умолчанию `unconfirmed`/`idle`, а для
+   * готового листа (`state='draft'`, `format_status='ready'`, заполненный
+   * `formatted_text`) поля передаются явно. `executor` — соединение транзакции,
+   * в которой лист создаётся вместе с операцией возврата главы листом.
+   */
+  create(
+    ownerId: string,
+    input: NewDictationText,
+    executor?: SqlExecutor,
+  ): Promise<DictationText>;
   /** Активные (не подтверждённые и не удалённые) записи владельца, новые первыми. */
   listActive(ownerId: string): Promise<DictationText[]>;
   /**
    * Запись владельца, включая подтверждённые и удалённые tombstone-строки.
    * `null` — записи нет или она чужая, без раскрытия деталей.
    */
-  findById(ownerId: string, textId: string): Promise<DictationText | null>;
+  findById(
+    ownerId: string,
+    textId: string,
+    executor?: SqlExecutor,
+  ): Promise<DictationText | null>;
   /**
    * Переименовывает активную запись владельца (`deleted_at is null and
    * confirmed_at is null`) и обновляет `updated_at`. `null` — записи нет, она
@@ -472,6 +551,24 @@ export interface DictationTextRepository {
     ownerId: string,
     textId: string,
     title: string | null,
+    updatedAt: Date,
+  ): Promise<DictationText | null>;
+  /**
+   * Ручная правка выбранного варианта текста (CAS): заменяет `raw_text` или
+   * `formatted_text` и двигает `updated_at`, только если запись всё ещё
+   * активна у владельца, `updated_at` совпадает с `expectedUpdatedAt`, а текст
+   * выбранного варианта равен `expectedText` (для `formatted` запись также
+   * остаётся `ready`). Другие поля (`state`, `format_status`, цель, второй
+   * вариант) не меняются. `null` — запись чужая/не активна или уже изменилась:
+   * более новый текст не перезаписывается.
+   */
+  updateTextIfCurrent(
+    ownerId: string,
+    textId: string,
+    variant: DictationTextVariant,
+    expectedText: string,
+    expectedUpdatedAt: Date,
+    nextText: string,
     updatedAt: Date,
   ): Promise<DictationText | null>;
   /**
@@ -567,6 +664,22 @@ export interface DictationTextRepository {
     executor?: SqlExecutor,
   ): Promise<DictationText | null>;
   /**
+   * Возвращает подтверждённый лист в активную ленту после отката операции
+   * прикрепления. Обновление условное: строка меняется, только если лист всё
+   * ещё в точности равен снимку `expected` (после операции). Тогда поля
+   * восстанавливаются по снимку `restore` (до операции), а `updated_at`
+   * становится `updatedAt`. `null` — лист чужий, удалён или изменён после
+   * операции: данные не меняются.
+   */
+  restoreConfirmation(
+    ownerId: string,
+    textId: string,
+    expected: DictationText,
+    restore: DictationText,
+    updatedAt: Date,
+    executor?: SqlExecutor,
+  ): Promise<DictationText | null>;
+  /**
    * Мягко удаляет запись владельца, очищая `raw_text` и `formatted_text`.
    * `true` — своя запись удалена или уже была удалена (повтор безопасен);
    * `false` — записи нет или она чужая.
@@ -575,6 +688,17 @@ export interface DictationTextRepository {
     ownerId: string,
     textId: string,
     deletedAt: Date,
+  ): Promise<boolean>;
+  /**
+   * Полностью удаляет лист владельца (откат `chapter_to_sheet` убирает
+   * созданный операцией лист). Вызывающий сервис внутри транзакции уже
+   * проверил, что строка в точности равна снимку `after`. `false` — запись не
+   * найдена или чужая: данные не меняются.
+   */
+  deleteCreated(
+    ownerId: string,
+    textId: string,
+    executor?: SqlExecutor,
   ): Promise<boolean>;
 }
 
@@ -592,4 +716,68 @@ export interface DictationTextQueueRepository {
    * позже `staleBefore` (истёкшая аренда). Возвращает число строк.
    */
   requeueRunning(now: Date, staleBefore?: Date): Promise<number>;
+}
+
+
+/**
+ * Обратимые операции «Стола» (`content_operations`, спека 011).
+ * `attach` — прикрепление листа к главе/новой главе/новой книге,
+ * `chapter_to_sheet` — возврат главы листом (T-008). Владелец всегда первый
+ * аргумент: чужая операция не читается и не меняется.
+ */
+export type ContentOperationKind = "attach" | "chapter_to_sheet";
+
+export interface NewContentOperation {
+  kind: ContentOperationKind;
+  /** Лист, затронутый операцией; `null` — операции без листа. */
+  textId: string | null;
+  /** Исходная глава для `chapter_to_sheet`; для `attach` — `null`. */
+  sourceChapterId: string | null;
+  /** Идентификаторы созданных операцией книги/главы/листа. */
+  createdIds: readonly string[];
+  /** Снимок состояния до операции для точного отката. */
+  before: unknown;
+  /** Снимок состояния после операции: CAS-проверка при откате. */
+  after: unknown;
+  createdAt: Date;
+  /** `createdAt + 24 ч`. */
+  expiresAt: Date;
+}
+
+export interface ContentOperation {
+  id: string;
+  ownerId: string;
+  kind: ContentOperationKind;
+  textId: string | null;
+  sourceChapterId: string | null;
+  createdIds: string[];
+  before: unknown;
+  after: unknown;
+  createdAt: Date;
+  undoneAt: Date | null;
+  expiresAt: Date;
+}
+
+/**
+ * Журнал обратимых операций. Владелец — `ownerId` первым аргументом каждого
+ * метода: чужая операция неотличима от несуществующей. `markUndone` условный
+ * (`undone_at is null`) и не даёт повторно откатить уже отменённую операцию.
+ */
+export interface ContentOperationRepository {
+  create(
+    ownerId: string,
+    input: NewContentOperation,
+    executor?: SqlExecutor,
+  ): Promise<ContentOperation>;
+  findById(
+    ownerId: string,
+    operationId: string,
+    executor?: SqlExecutor,
+  ): Promise<ContentOperation | null>;
+  markUndone(
+    ownerId: string,
+    operationId: string,
+    undoneAt: Date,
+    executor: SqlExecutor,
+  ): Promise<ContentOperation | null>;
 }

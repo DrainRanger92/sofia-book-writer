@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.99.0 — цикл 47, 2026-12-21
+
+- T-004 Ручная правка главы и абзаца `PATCH /api/chapters/:chapterId/text` с CAS/`409`
+- T-005 Ручная правка листа `PATCH /api/dictation/texts/:textId/text` с CAS/`409`
+- T-006 Перенос главы в другую книгу `POST /api/chapters/:chapterId/move-to-book`
+- T-007 Прикрепление листа и откат `POST /api/attachments` + `POST /api/operations/:id/undo`
+- T-008 Возврат главы листом `POST /api/chapters/:chapterId/to-sheet` и откат
+
 ## 0.98.0 — цикл 46, 2026-12-21
 
 - T-001 Тема «Рукопись»: токены дня «Бумага» и вечера «Свеча», типографика и движение

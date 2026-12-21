@@ -15,6 +15,7 @@ import {
 } from "../../src/http/server.js";
 import type { ApiRoute } from "../../src/http/api/router.js";
 import type { Logger } from "../../src/logging.js";
+import type { AttachmentService } from "../../src/services/attachments.js";
 import type { BookService } from "../../src/services/books.js";
 import type { ChapterService } from "../../src/services/chapters.js";
 import type { DictationService } from "../../src/services/dictation.js";
@@ -102,6 +103,8 @@ export interface TestServerOptions {
   edits?: EditService;
   /** Экспорт TMA (T-013): настоящий сервис с фейковым `MessagingPort`. */
   exporter?: ExportService;
+  /** Прикрепление листа и откат операций «Стола» (011/T-007). */
+  attachments?: AttachmentService;
   /** Каталог временных загрузок аудио: тест проверяет его пустоту. */
   uploadTmpDir?: string;
   /** Короткий таймаут загрузки для проверки `408` без ожидания 180 с. */
@@ -156,6 +159,9 @@ export async function startTestServer(
         : { formattingQueue: options.formattingQueue }),
       ...(options.edits === undefined ? {} : { edits: options.edits }),
       ...(options.exporter === undefined ? {} : { exporter: options.exporter }),
+      ...(options.attachments === undefined
+        ? {}
+        : { attachments: options.attachments }),
       ...(options.uploadTmpDir === undefined ? {} : { uploadTmpDir: options.uploadTmpDir }),
       ...(options.audioBodyTimeoutMs === undefined
         ? {}

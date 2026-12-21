@@ -43,17 +43,17 @@ export const INVALID_REQUEST_MESSAGE = "Некорректный запрос.";
  * запрещён отдельной проверкой — сервис схлопывает пробелы, поэтому название с
  * переносом становится одной строкой, а не ломает список книг.
  */
+export const bookTitleSchema = z
+  .string({ error: BOOK_TITLE_REQUIRED_MESSAGE })
+  .trim()
+  .min(1, BOOK_TITLE_REQUIRED_MESSAGE)
+  .refine(
+    (title) => [...title].length <= BOOK_TITLE_MAX_LENGTH,
+    BOOK_TITLE_TOO_LONG_MESSAGE,
+  );
+
 export const createBookRequestSchema = z.object(
-  {
-    title: z
-      .string({ error: BOOK_TITLE_REQUIRED_MESSAGE })
-      .trim()
-      .min(1, BOOK_TITLE_REQUIRED_MESSAGE)
-      .refine(
-        (title) => [...title].length <= BOOK_TITLE_MAX_LENGTH,
-        BOOK_TITLE_TOO_LONG_MESSAGE,
-      ),
-  },
+  { title: bookTitleSchema },
   { error: INVALID_REQUEST_MESSAGE },
 );
 
@@ -167,6 +167,35 @@ export const moveChapterRequestSchema = z.object(
 
 export type MoveChapterRequest = z.output<typeof moveChapterRequestSchema>;
 
+/**
+ * Перенос главы в другую книгу (specs/011-sofia-desk, T-006):
+ * `POST /api/chapters/:chapterId/move-to-book` с `{ targetBookId }` и
+ * обязательным `Idempotency-Key`.
+ *
+ * Владелец главы и целевой книги проверяется сервисом: чужая или
+ * несуществующая книга/глава даёт прежний `404 not_found`. Перенос в ту же
+ * книгу — `400 validation_error` с русским текстом. Успех возвращает структуры
+ * исходной и целевой книг с позициями `0…N-1`, объёмами и активными id,
+ * перенесённую главу и активную книгу автора; `ownerId` в ответе нет.
+ */
+export const MOVE_TO_BOOK_TARGET_MESSAGE = "Выберите книгу для переноса.";
+export const MOVE_TO_BOOK_TARGET_INVALID_MESSAGE =
+  "Некорректный идентификатор книги.";
+export const MOVE_TO_BOOK_SAME_BOOK_MESSAGE = "Глава уже в этой книге.";
+
+export const moveChapterToBookRequestSchema = z.object(
+  {
+    targetBookId: z
+      .string({ error: MOVE_TO_BOOK_TARGET_MESSAGE })
+      .uuid(MOVE_TO_BOOK_TARGET_INVALID_MESSAGE),
+  },
+  { error: INVALID_REQUEST_MESSAGE },
+);
+
+export type MoveChapterToBookRequest = z.output<
+  typeof moveChapterToBookRequestSchema
+>;
+
 /** Глава в структуре: без текста, с позицией и объёмом в словах. */
 export const apiChapterSummarySchema = z.object({
   id: z.string().uuid(),
@@ -222,13 +251,33 @@ export type ChapterActivatedResponse = z.output<
 >;
 
 /**
+ * `POST /api/chapters/:chapterId/move-to-book`: структуры исходной и целевой
+ * книг после перенумерации, перенесённая глава (позиция в целевой книге и
+ * объём) и активная книга автора после согласования активных настроек.
+ */
+export const moveChapterToBookResponseSchema = z.object({
+  sourceBook: chapterStructureSchema,
+  targetBook: chapterStructureSchema,
+  chapter: apiChapterSummarySchema,
+  activeBookId: z.string().uuid().nullable(),
+});
+
+export type MoveChapterToBookResponse = z.output<
+  typeof moveChapterToBookResponseSchema
+>;
+
+/**
  * Глава с полным текстом для экрана «Глава» (T-005).
  *
  * В отличие от `apiChapterSummarySchema` здесь есть весь канонический текст
  * главы (`chapters.text`), а не фрагмент: экран только читает рукопись, поэтому
  * обрезка, `…` и лимит длины не применяются. Пустая глава — `text: ""` и
- * `wordCount: 0`, а не отсутствие поля. Служебных полей БД (`bookId`,
- * `createdAt`, `updatedAt`) в DTO нет.
+ * `wordCount: 0`, а не отсутствие поля.
+ *
+ * `updatedAt` — момент последнего изменения содержимого в ISO 8601 (UTC):
+ * нужен ручной правке для CAS (`PATCH /api/chapters/:chapterId/text`), чтобы
+ * не перезаписать более новый текст. Служебных полей БД (`bookId`, `createdAt`,
+ * `ownerId`) в DTO по-прежнему нет.
  */
 export const apiChapterTextSchema = z.object({
   id: z.string().uuid(),
@@ -238,6 +287,8 @@ export const apiChapterTextSchema = z.object({
   /** Полный текст главы без обрезки; переводы строк сохранены. */
   text: z.string(),
   wordCount: z.number().int().nonnegative(),
+  /** Время последнего изменения содержимого в ISO 8601 (UTC). */
+  updatedAt: z.string(),
 });
 
 export type ApiChapterText = z.output<typeof apiChapterTextSchema>;
@@ -256,6 +307,83 @@ export const chapterTextResponseSchema = z.object({
 });
 
 export type ChapterTextResponse = z.output<typeof chapterTextResponseSchema>;
+
+/**
+ * Ручная правка главы и абзаца (specs/011-sofia-desk, T-004):
+ * `PATCH /api/chapters/:chapterId/text` без ИИ.
+ *
+ * Тело проверяется по `scope`: либо глава целиком (`text` — любая строка,
+ * пустая допустима), либо один абзац с 0-based номером по `splitParagraphs`
+ * (`paragraphText`; пустая/пробельная строка удаляет абзац). Актуальность
+ * проверяет сервер по `expectedText` и `expectedUpdatedAt`: расхождение даёт
+ * `409 chapter_changed` с русским текстом и ничего не меняет. Поле
+ * `expectedUpdatedAt` приходит из DTO главы (`updatedAt`) строкой ISO 8601.
+ */
+export const CHAPTER_TEXT_SCOPE_MESSAGE =
+  "Укажите, что изменить: главу или абзац.";
+export const CHAPTER_TEXT_EXPECTED_TEXT_MESSAGE =
+  "Не передан ожидаемый текст главы.";
+export const CHAPTER_TEXT_EXPECTED_UPDATED_AT_MESSAGE =
+  "Не передано время последнего изменения главы.";
+export const CHAPTER_TEXT_INVALID_UPDATED_AT_MESSAGE =
+  "Время последнего изменения главы должно быть в формате ISO 8601.";
+export const CHAPTER_TEXT_BODY_MESSAGE = "Текст главы должен быть строкой.";
+export const CHAPTER_TEXT_PARAGRAPH_INDEX_MESSAGE =
+  "Номер абзаца для правки — целое число от 0.";
+export const CHAPTER_TEXT_PARAGRAPH_TEXT_MESSAGE =
+  "Текст абзаца должен быть строкой.";
+export const CHAPTER_TEXT_CHANGED_MESSAGE =
+  "Глава изменилась. Обновите её и повторите правку.";
+export const CHAPTER_TEXT_PARAGRAPH_MISSING_MESSAGE =
+  "Такого абзаца в главе нет. Обновите главу и повторите правку.";
+
+const expectedUpdatedAtSchema = z
+  .string({ error: CHAPTER_TEXT_EXPECTED_UPDATED_AT_MESSAGE })
+  .refine(
+    (value) => z.iso.datetime({ offset: true }).safeParse(value).success,
+    CHAPTER_TEXT_INVALID_UPDATED_AT_MESSAGE,
+  );
+
+const chapterTextEditCommon = {
+  expectedText: z.string({ error: CHAPTER_TEXT_EXPECTED_TEXT_MESSAGE }),
+  expectedUpdatedAt: expectedUpdatedAtSchema,
+};
+
+export const chapterTextEditRequestSchema = z.discriminatedUnion(
+  "scope",
+  [
+    z.object(
+      {
+        ...chapterTextEditCommon,
+        scope: z.literal("chapter", { error: CHAPTER_TEXT_SCOPE_MESSAGE }),
+        text: z.string({ error: CHAPTER_TEXT_BODY_MESSAGE }),
+      },
+      { error: INVALID_REQUEST_MESSAGE },
+    ),
+    z.object(
+      {
+        ...chapterTextEditCommon,
+        scope: z.literal("paragraph", { error: CHAPTER_TEXT_SCOPE_MESSAGE }),
+        paragraphIndex: z
+          .number({ error: CHAPTER_TEXT_PARAGRAPH_INDEX_MESSAGE })
+          .int(CHAPTER_TEXT_PARAGRAPH_INDEX_MESSAGE)
+          .min(0, CHAPTER_TEXT_PARAGRAPH_INDEX_MESSAGE),
+        paragraphText: z.string({ error: CHAPTER_TEXT_PARAGRAPH_TEXT_MESSAGE }),
+      },
+      { error: INVALID_REQUEST_MESSAGE },
+    ),
+  ],
+  { error: CHAPTER_TEXT_SCOPE_MESSAGE },
+);
+
+export type ChapterTextEditRequest = z.output<
+  typeof chapterTextEditRequestSchema
+>;
+
+/** Ответ ручной правки совпадает с `GET` главы: книга, глава и активная глава. */
+export const chapterTextEditResponseSchema = chapterTextResponseSchema;
+
+export type ChapterTextEditResponse = ChapterTextResponse;
 
 /**
  * Диктовка TMA (T-010): голос телом запроса и текст.
@@ -744,6 +872,56 @@ export type DictationTextDetailResponse = z.output<
 >;
 
 /**
+ * Ручная правка текста листа (specs/011-sofia-desk, T-005):
+ * `PATCH /api/dictation/texts/:textId/text` без ИИ.
+ *
+ * Тело `{ variant, text, expectedText, expectedUpdatedAt }`: `variant` выбирает
+ * вариант «Как сказал» (`raw`) или «Отформатировал» (`formatted`). Пустой и
+ * пробельный `text` отвергает сервис с `400 sheet_empty`; `formatted` возможен
+ * только при готовом непустом `formatted_text` (иначе `400 formatted_not_ready`).
+ * Актуальность проверяется по `expectedText` выбранного варианта и
+ * `expectedUpdatedAt` (ISO 8601): расхождение даёт `409 sheet_changed` и ничего
+ * не меняет. Ответ — `200 { text }` по существующему DTO деталей с новым
+ * `updatedAt`.
+ */
+export const DICTATION_TEXT_EXPECTED_TEXT_MESSAGE =
+  "Не передан ожидаемый текст листа.";
+export const DICTATION_TEXT_EXPECTED_UPDATED_AT_MESSAGE =
+  "Не передано время последнего изменения листа.";
+export const DICTATION_TEXT_INVALID_UPDATED_AT_MESSAGE =
+  "Время последнего изменения листа должно быть в формате ISO 8601.";
+export const DICTATION_TEXT_BODY_MESSAGE = "Текст листа должен быть строкой.";
+export const DICTATION_TEXT_EMPTY_MESSAGE = "Лист не может быть пустым";
+export const DICTATION_TEXT_CHANGED_MESSAGE =
+  "Лист изменился. Обновите его и повторите правку.";
+
+const dictationTextEditExpectedUpdatedAtSchema = z
+  .string({ error: DICTATION_TEXT_EXPECTED_UPDATED_AT_MESSAGE })
+  .refine(
+    (value) => z.iso.datetime({ offset: true }).safeParse(value).success,
+    DICTATION_TEXT_INVALID_UPDATED_AT_MESSAGE,
+  );
+
+export const dictationTextEditRequestSchema = z.object(
+  {
+    variant: dictationTextVariantSchema,
+    text: z.string({ error: DICTATION_TEXT_BODY_MESSAGE }),
+    expectedText: z.string({ error: DICTATION_TEXT_EXPECTED_TEXT_MESSAGE }),
+    expectedUpdatedAt: dictationTextEditExpectedUpdatedAtSchema,
+  },
+  { error: INVALID_REQUEST_MESSAGE },
+);
+
+export type DictationTextEditRequest = z.output<
+  typeof dictationTextEditRequestSchema
+>;
+
+/** Ответ ручной правки листа: детали записи владельца по существующему DTO. */
+export const dictationTextEditResponseSchema = dictationTextDetailResponseSchema;
+
+export type DictationTextEditResponse = DictationTextDetailResponse;
+
+/**
  * `POST /api/dictation/texts/:textId/format`: тела нет, запрос пустой.
  * Повтор после `failed`/`ready` снова ставит задачу, `queued`/`running`
  * возвращается без второй задачи.
@@ -822,6 +1000,9 @@ export const dictationTextErrorCodeSchema = z.enum([
   "validation_error",
   "not_found",
   "format_not_ready",
+  "formatted_not_ready",
+  "sheet_empty",
+  "sheet_changed",
   "chapter_busy",
   "empty_result",
   "tma_unavailable",
@@ -841,4 +1022,192 @@ export const dictationTextErrorResponseSchema = z.object({
 
 export type DictationTextErrorResponse = z.output<
   typeof dictationTextErrorResponseSchema
+>;
+
+
+/**
+ * Прикрепление листа и откат операции «Стола» (specs/011-sofia-desk, T-007).
+ *
+ * `POST /api/attachments` принимает `{ textId, variant, target }` и требует
+ * `Idempotency-Key`. Цель — существующая глава (`chapter`), новая глава в
+ * конце книги (`newChapter`) или новая книга с первой главой (`newBook`);
+ * явно переданные названия имеют приоритет над названием листа и номером по
+ * умолчанию. Абзацы листа (`splitParagraphs`, пустая строка — разделитель)
+ * дописываются в конец главы одной транзакцией, лист становится подтверждённым
+ * и исчезает из активной ленты, а снимок операции пишется в
+ * `content_operations` со сроком отката 24 часа.
+ */
+export const ATTACHMENT_TARGET_KIND_MESSAGE = "Выберите, куда прикрепить лист.";
+export const ATTACHMENT_CHAPTER_ID_MESSAGE = "Некорректный идентификатор главы.";
+export const ATTACHMENT_BOOK_ID_MESSAGE = "Некорректный идентификатор книги.";
+export const ATTACHMENT_SHEET_CONFIRMED_MESSAGE = "Лист уже подтверждён.";
+export const UNDO_OPERATION_CONFLICT_MESSAGE =
+  "После операции были изменения. Отмена невозможна.";
+export const UNDO_OPERATION_EXPIRED_MESSAGE =
+  "Срок отмены операции истёк (24 часа).";
+export const UNDO_OPERATION_ALREADY_UNDONE_MESSAGE = "Операция уже отменена.";
+
+const attachmentChapterTargetSchema = z.object(
+  {
+    kind: z.literal("chapter", { error: ATTACHMENT_TARGET_KIND_MESSAGE }),
+    chapterId: z
+      .string({ error: ATTACHMENT_CHAPTER_ID_MESSAGE })
+      .uuid(ATTACHMENT_CHAPTER_ID_MESSAGE),
+  },
+  { error: INVALID_REQUEST_MESSAGE },
+);
+
+const attachmentNewChapterTargetSchema = z.object(
+  {
+    kind: z.literal("newChapter", { error: ATTACHMENT_TARGET_KIND_MESSAGE }),
+    bookId: z
+      .string({ error: ATTACHMENT_BOOK_ID_MESSAGE })
+      .uuid(ATTACHMENT_BOOK_ID_MESSAGE),
+    title: chapterTitleSchema.optional(),
+  },
+  { error: INVALID_REQUEST_MESSAGE },
+);
+
+const attachmentNewBookTargetSchema = z.object(
+  {
+    kind: z.literal("newBook", { error: ATTACHMENT_TARGET_KIND_MESSAGE }),
+    bookTitle: bookTitleSchema.optional(),
+    chapterTitle: chapterTitleSchema.optional(),
+  },
+  { error: INVALID_REQUEST_MESSAGE },
+);
+
+export const attachmentTargetSchema = z.discriminatedUnion(
+  "kind",
+  [
+    attachmentChapterTargetSchema,
+    attachmentNewChapterTargetSchema,
+    attachmentNewBookTargetSchema,
+  ],
+  { error: ATTACHMENT_TARGET_KIND_MESSAGE },
+);
+
+export type AttachmentTarget = z.output<typeof attachmentTargetSchema>;
+
+export const attachmentRequestSchema = z.object(
+  {
+    textId: z
+      .string({ error: DICTATION_TEXT_ID_MESSAGE })
+      .uuid(DICTATION_TEXT_ID_MESSAGE),
+    variant: dictationTextVariantSchema,
+    target: attachmentTargetSchema,
+  },
+  { error: INVALID_REQUEST_MESSAGE },
+);
+
+export type AttachmentRequest = z.output<typeof attachmentRequestSchema>;
+
+/** Какие сущности создала операция прикрепления (для обновления навигации UI). */
+export const attachSheetCreatedSchema = z.object({
+  book: z.boolean(),
+  chapter: z.boolean(),
+});
+
+export type AttachSheetCreated = z.output<typeof attachSheetCreatedSchema>;
+
+/** Ответ `POST /api/attachments`: операция, глава, книга, лист и флаги создания. */
+export const attachSheetResponseSchema = z.object({
+  operationId: z.string().uuid(),
+  chapter: apiChapterTextSchema,
+  book: apiBookSchema.optional(),
+  text: dictationTextDetailSchema,
+  created: attachSheetCreatedSchema,
+});
+
+export type AttachSheetResponse = z.output<typeof attachSheetResponseSchema>;
+
+/** Параметр пути `:operationId`; невалидный UUID обрабатывается как `404`. */
+export const operationIdParamSchema = z.string().uuid();
+
+/** Вид обратимой операции журнала `content_operations`. */
+export const contentOperationKindSchema = z.enum(["attach", "chapter_to_sheet"]);
+
+export type ContentOperationKind = z.output<typeof contentOperationKindSchema>;
+
+/**
+ * Ответ `POST /api/operations/:operationId/undo`: операция отменена, данные
+ * возвращены к состоянию до неё. `chapter`/`book`/`structure` равны `null`,
+ * если созданная операцией сущность удалена откатом, а `text` — возвращённый
+ * в активную ленту лист (или `null`, если лист удалён операцией).
+ */
+export const undoOperationResponseSchema = z.object({
+  operationId: z.string().uuid(),
+  kind: contentOperationKindSchema,
+  chapter: apiChapterTextSchema.nullable(),
+  book: apiBookSchema.nullable(),
+  structure: chapterStructureSchema.nullable(),
+  text: dictationTextDetailSchema.nullable(),
+});
+
+export type UndoOperationResponse = z.output<typeof undoOperationResponseSchema>;
+
+/**
+ * Возврат главы листом (specs/011-sofia-desk, T-008):
+ * `POST /api/chapters/:chapterId/to-sheet`.
+ *
+ * Тело `{ removeChapter }` требует `Idempotency-Key`: сервер создаёт лист
+ * владельца из текста главы (`title` — название главы, `raw_text` и
+ * `formatted_text` — текст главы, `state='draft'`, `format_status='ready'`, без
+ * ИИ), а при `removeChapter: true` удаляет главу и перенумеровывает оставшиеся
+ * `0…N−1`. Пустая/пробельная глава не превращается в пустой лист
+ * (`409 chapter_empty`). Ответ содержит операцию для отката, созданный лист,
+ * признак удаления главы, структуру книги и (при наличии сервиса сессии)
+ * текущую сессию автора — без `ownerId`.
+ */
+export const CHAPTER_TO_SHEET_REMOVE_MESSAGE =
+  "Укажите, удалять ли главу после возврата в листы.";
+export const CHAPTER_TO_SHEET_EMPTY_MESSAGE =
+  "Глава пуста. Лист не создан.";
+
+export const chapterToSheetRequestSchema = z.object(
+  {
+    removeChapter: z.boolean({ error: CHAPTER_TO_SHEET_REMOVE_MESSAGE }),
+  },
+  { error: INVALID_REQUEST_MESSAGE },
+);
+
+export type ChapterToSheetRequest = z.output<
+  typeof chapterToSheetRequestSchema
+>;
+
+/** Публичная сессия автора в ответе возврата главы листом (как `GET /api/session`). */
+export const chapterToSheetSessionSchema = z.object({
+  author: z.object({
+    firstName: z.string().nullable(),
+    username: z.string().nullable(),
+  }),
+  activeBook: z
+    .object({
+      id: z.string().uuid(),
+      title: z.string().min(1),
+    })
+    .nullable(),
+  activeChapter: z
+    .object({
+      id: z.string().uuid(),
+      title: z.string().min(1),
+      position: z.number().int().nonnegative(),
+    })
+    .nullable(),
+});
+
+export type ChapterToSheetSession = z.output<
+  typeof chapterToSheetSessionSchema
+>;
+
+export const chapterToSheetResponseSchema = z.object({
+  operationId: z.string().uuid(),
+  text: dictationTextDetailSchema,
+  chapterDeleted: z.boolean(),
+  chapterStructure: chapterStructureSchema,
+  session: chapterToSheetSessionSchema.optional(),
+});
+
+export type ChapterToSheetResponse = z.output<
+  typeof chapterToSheetResponseSchema
 >;

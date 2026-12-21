@@ -53,13 +53,19 @@ export interface DictationText {
   deletedAt: Date | null;
 }
 
-/** Данные для создания записи из результата ASR. */
+/** Данные для создания записи из результата ASR или готового листа. */
 export interface NewDictationText {
   rawText: string;
   targetBookId: string | null;
   targetChapterId: string | null;
   /** Нормализованное название; без него запись создаётся с `title = null`. */
   title?: string | null;
+  /** Готовый отформатированный текст; по умолчанию `null`. */
+  formattedText?: string | null;
+  /** Состояние записи; по умолчанию `unconfirmed` (лист `draft` — явно). */
+  state?: DictationTextState;
+  /** Этап форматирования; по умолчанию `idle` (готовый лист — `ready`). */
+  formatStatus?: DictationFormatStatus;
   /** Момент создания; по умолчанию — текущее время процесса. */
   createdAt?: Date;
 }

@@ -11,12 +11,13 @@ import {
   type ApiBook,
   type ApiChapterSummary,
   type ApiChapterText,
+  type ChapterStructure,
   type DictationTextDetail,
   type DictationTextListItem,
   type DictationTextTarget,
 } from "../../api/contracts.js";
 import type { DictationText } from "../../domain/dictation-texts.js";
-import type { Book, Chapter } from "../../domain/types.js";
+import type { Book, BookStructure, Chapter } from "../../domain/types.js";
 import { countWords } from "../../domain/word-count.js";
 
 /** DTO книги: без `ownerId`; `isActive` считается по активной книге автора. */
@@ -40,9 +41,32 @@ export function toApiChapterSummary(chapter: Chapter): ApiChapterSummary {
 }
 
 /**
+ * Структура книги в DTO контракта: главы по позициям с объёмами и итогом,
+ * активная глава книги и признак активной книги автора. Общая для обработчиков
+ * глав (`GET /api/books/:bookId/chapters`) и отката операций «Стола» (T-007).
+ */
+export function toApiChapterStructure(
+  structure: BookStructure,
+  activeBookId: string | null,
+): ChapterStructure {
+  return {
+    book: toApiBook(structure.book, activeBookId),
+    activeChapterId: structure.activeChapterId,
+    chapters: structure.chapters.map((chapter) => ({
+      id: chapter.id,
+      title: chapter.title,
+      position: chapter.position,
+      wordCount: chapter.wordCount,
+    })),
+    totalWords: structure.totalWords,
+  };
+}
+
+/**
  * DTO главы с полным текстом (T-005): `text` передаётся как есть, без обрезки и
- * нормализации, поэтому экран «Глава» показывает рукопись целиком. `bookId`,
- * `createdAt` и `updatedAt` не отдаются — это служебные поля БД.
+ * нормализации, поэтому экран «Глава» показывает рукопись целиком. `updatedAt`
+ * отдаётся строкой ISO 8601 — по нему ручная правка проверяет актуальность
+ * (CAS); `bookId`, `createdAt` и `ownerId` остаются служебными и не выходят.
  */
 export function toApiChapterText(chapter: Chapter): ApiChapterText {
   return {
@@ -51,6 +75,7 @@ export function toApiChapterText(chapter: Chapter): ApiChapterText {
     position: chapter.position,
     text: chapter.text,
     wordCount: countWords(chapter.text),
+    updatedAt: chapter.updatedAt.toISOString(),
   };
 }
 

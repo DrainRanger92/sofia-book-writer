@@ -55,6 +55,7 @@ export interface TestChapter {
   position: number;
   text: string;
   wordCount: number;
+  updatedAt: string;
 }
 
 export function countWords(text: string): number {
@@ -77,6 +78,7 @@ export function testChapter(
     position: 0,
     text: "",
     wordCount: 0,
+    updatedAt: "2026-02-14T10:00:00.000Z",
     ...overrides,
   };
 }

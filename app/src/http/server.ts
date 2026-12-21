@@ -17,6 +17,7 @@ import type { Config } from "../config.js";
 import type { ReadinessProbe } from "../db/readiness.js";
 import type { Logger } from "../logging.js";
 import type { ApiRequestRepository } from "../ports/repositories.js";
+import type { AttachmentService } from "../services/attachments.js";
 import type { AuthorService } from "../services/authors.js";
 import type { BookService } from "../services/books.js";
 import type { ChapterService } from "../services/chapters.js";
@@ -58,6 +59,8 @@ export interface AppServerDependencies {
   edits?: EditService;
   /** Экспорт для `POST /api/export`: файл уходит в чат автора (T-013). */
   exporter?: ExportService;
+  /** Прикрепление листа и откат операций «Стола» (спека 011, T-007). */
+  attachments?: AttachmentService;
   /** Хранилище ключей идемпотентности; без базы отсутствует. */
   apiRequests?: ApiRequestRepository;
   /**
@@ -195,6 +198,7 @@ function toApiDependencies(deps: AppServerDependencies): {
   formattingQueue?: FormattingQueue;
   edits?: EditService;
   exporter?: ExportService;
+  attachments?: AttachmentService;
   apiRequests?: ApiRequestRepository;
   logger: Logger;
   uploadTmpDir: string;
@@ -226,6 +230,7 @@ function toApiDependencies(deps: AppServerDependencies): {
       : { formattingQueue: deps.formattingQueue }),
     ...(deps.edits === undefined ? {} : { edits: deps.edits }),
     ...(deps.exporter === undefined ? {} : { exporter: deps.exporter }),
+    ...(deps.attachments === undefined ? {} : { attachments: deps.attachments }),
     ...(deps.apiRequests === undefined ? {} : { apiRequests: deps.apiRequests }),
     uploadTmpDir: deps.uploadTmpDir ?? join(deps.config.audioDir, "incoming"),
     ...(deps.audioBodyTimeoutMs === undefined

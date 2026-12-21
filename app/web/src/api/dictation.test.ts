@@ -147,6 +147,7 @@ describe("API диктовки: голос, текст и новые маршр�
         position: 0,
         text: "Первый абзац.\n\nНовый текст.",
         wordCount: 4,
+        updatedAt: "2026-02-14T10:00:00.000Z",
       },
       addedWords: 2,
     };

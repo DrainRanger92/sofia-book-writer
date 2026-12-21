@@ -119,13 +119,13 @@ export function createDictationTextRepository(
   const executorOf = (executor?: SqlExecutor): SqlExecutor => executor ?? db;
 
   return {
-    async create(ownerId, input) {
+    async create(ownerId, input, executor = db) {
       const now = input.createdAt ?? new Date();
-      const result = await db.query<DictationTextRow>(
+      const result = await executor.query<DictationTextRow>(
         `insert into dictation_texts
            (id, owner_id, target_book_id, target_chapter_id, title, raw_text,
-            created_at, updated_at)
-         values ($1, $2, $3, $4, $5, $6, $7, $7)
+            formatted_text, state, format_status, created_at, updated_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)
          returning ${DICTATION_TEXT_COLUMNS}`,
         [
           randomUUID(),
@@ -134,6 +134,9 @@ export function createDictationTextRepository(
           input.targetChapterId,
           input.title ?? null,
           input.rawText,
+          input.formattedText ?? null,
+          input.state ?? "unconfirmed",
+          input.formatStatus ?? "idle",
           now,
         ],
       );
@@ -155,8 +158,8 @@ export function createDictationTextRepository(
       return result.rows.map((row) => toDictationText(row));
     },
 
-    async findById(ownerId, textId) {
-      const result = await db.query<DictationTextRow>(
+    async findById(ownerId, textId, executor = db) {
+      const result = await executor.query<DictationTextRow>(
         `select ${DICTATION_TEXT_COLUMNS}
          from dictation_texts
          where id = $1 and owner_id = $2`,
@@ -175,6 +178,57 @@ export function createDictationTextRepository(
          returning ${DICTATION_TEXT_COLUMNS}`,
         [textId, ownerId, title, updatedAt],
       );
+      const row = result.rows[0];
+      return row === undefined ? null : toDictationText(row);
+    },
+
+    async updateTextIfCurrent(
+      ownerId,
+      textId,
+      variant,
+      expectedText,
+      expectedUpdatedAt,
+      nextText,
+      updatedAt,
+    ) {
+      // Владелец, активность и обе части CAS проверяются одним условным
+      // update: если между чтением и записью текст или версия изменились,
+      // строка не обновится и автор получит `409 sheet_changed`.
+      const result =
+        variant === "raw"
+          ? await db.query<DictationTextRow>(
+              `update dictation_texts
+               set raw_text = $3, updated_at = $4
+               where id = $1 and owner_id = $2
+                 and deleted_at is null and confirmed_at is null
+                 and updated_at = $6 and raw_text = $5
+               returning ${DICTATION_TEXT_COLUMNS}`,
+              [
+                textId,
+                ownerId,
+                nextText,
+                updatedAt,
+                expectedText,
+                expectedUpdatedAt,
+              ],
+            )
+          : await db.query<DictationTextRow>(
+              `update dictation_texts
+               set formatted_text = $3, updated_at = $4
+               where id = $1 and owner_id = $2
+                 and deleted_at is null and confirmed_at is null
+                 and format_status = 'ready'
+                 and updated_at = $6 and formatted_text = $5
+               returning ${DICTATION_TEXT_COLUMNS}`,
+              [
+                textId,
+                ownerId,
+                nextText,
+                updatedAt,
+                expectedText,
+                expectedUpdatedAt,
+              ],
+            );
       const row = result.rows[0];
       return row === undefined ? null : toDictationText(row);
     },
@@ -360,6 +414,106 @@ export function createDictationTextRepository(
       );
       const row = result.rows[0];
       return row === undefined ? null : toDictationText(row);
+    },
+
+    async restoreConfirmation(ownerId, textId, expected, restore, updatedAt, executor = db) {
+      // Условие собирается из всех полей снимка `after`: если лист изменили
+      // после прикрепления (или удалили), ни одна строка не обновится и откат
+      // получит `409 undo_conflict`. NULL-поля сравниваются через `is null`, а
+      // не через `=`, чтобы совпадение было точным в обоих вариантах.
+      const conditions: string[] = ["id = $1", "owner_id = $2"];
+      const values: unknown[] = [textId, ownerId];
+      const addValue = (value: unknown): string => {
+        values.push(value);
+        return `$${values.length}`;
+      };
+      const match = (
+        column: string,
+        value: Date | string | number | null,
+      ): void => {
+        if (value === null) {
+          conditions.push(`${column} is null`);
+        } else {
+          conditions.push(`${column} = ${addValue(value)}`);
+        }
+      };
+      match("updated_at", expected.updatedAt);
+      match("raw_text", expected.rawText);
+      match("formatted_text", expected.formattedText);
+      match("state", expected.state);
+      match("format_status", expected.formatStatus);
+      match("format_attempts", expected.formatAttempts);
+      match("format_requested_at", expected.formatRequestedAt);
+      match("format_started_at", expected.formatStartedAt);
+      match("format_finished_at", expected.formatFinishedAt);
+      match("title", expected.title);
+      match("target_book_id", expected.targetBookId);
+      match("target_chapter_id", expected.targetChapterId);
+      match("confirmed_at", expected.confirmedAt);
+      match("confirmed_chapter_id", expected.confirmedChapterId);
+      match("confirmed_variant", expected.confirmedVariant);
+      match("confirmed_added_words", expected.confirmedAddedWords);
+      match("created_at", expected.createdAt);
+      match("deleted_at", expected.deletedAt);
+
+      const result = await executor.query<DictationTextRow>(
+        `update dictation_texts
+         set target_book_id = $${values.length + 1},
+             target_chapter_id = $${values.length + 2},
+             title = $${values.length + 3},
+             raw_text = $${values.length + 4},
+             formatted_text = $${values.length + 5},
+             state = $${values.length + 6},
+             format_status = $${values.length + 7},
+             format_attempts = $${values.length + 8},
+             format_requested_at = $${values.length + 9},
+             format_started_at = $${values.length + 10},
+             format_finished_at = $${values.length + 11},
+             created_at = $${values.length + 12},
+             updated_at = $${values.length + 13},
+             confirmed_at = $${values.length + 14},
+             confirmed_chapter_id = $${values.length + 15},
+             confirmed_variant = $${values.length + 16},
+             confirmed_added_words = $${values.length + 17},
+             deleted_at = $${values.length + 18}
+         where ${conditions.join(" and ")}
+         returning ${DICTATION_TEXT_COLUMNS}`,
+        [
+          ...values,
+          restore.targetBookId,
+          restore.targetChapterId,
+          restore.title,
+          restore.rawText,
+          restore.formattedText,
+          restore.state,
+          restore.formatStatus,
+          restore.formatAttempts,
+          restore.formatRequestedAt,
+          restore.formatStartedAt,
+          restore.formatFinishedAt,
+          restore.createdAt,
+          updatedAt,
+          restore.confirmedAt,
+          restore.confirmedChapterId,
+          restore.confirmedVariant,
+          restore.confirmedAddedWords,
+          restore.deletedAt,
+        ],
+      );
+      const row = result.rows[0];
+      return row === undefined ? null : toDictationText(row);
+    },
+
+    async deleteCreated(ownerId, textId, executor = db) {
+      // Откат возврата главы листом убирает созданный операцией лист целиком;
+      // вызывающий сервис до вызова сравнил строку со снимком `after`.
+      const result = await executor.query<{ id: string }>(
+        `delete from dictation_texts
+         where id = $1 and owner_id = $2
+         returning id`,
+        [textId, ownerId],
+      );
+      return result.rows.length > 0;
     },
 
     async softDelete(ownerId, textId, deletedAt) {

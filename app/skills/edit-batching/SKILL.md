@@ -313,3 +313,12 @@ python-heredoc (факты `186`–`187`, ADR-092).
   `EditScreen`/`EditPreviewScreen`, а 3 python — механические замены импортов;
   минус — 182 `bash` и 74 шага до первой правки (факты `191`–`192`,
   ADR-095).
+- **Цикл 47 (011 T-007): 0 `write`/`edit` + 17 python + 5 `cat >` на 21
+  файле** (новые `services/attachments.ts` 1 545 строк, `handlers/attachments.ts`
+  341, `content-operations.ts` 138, `sheet-append.ts` 95): 14,23M dev / 58
+  шагов / **245k на шаг**, две полных `npm test`, ревью №1 нашло 2 блокера
+  целостности и фикс 5,27M. `write`/`edit` в метрике — ноль, реальный объём
+  правок скрыт. Новый файл — `write` (в одном шаге с `git add -N app/`),
+  существующий — `edit` с уникальным якорем; python-heredoc — только массовая
+  замена шаблона, в отчёте «N write/edit + M bash-правок» (факты `197`,
+  `199`, `015`).

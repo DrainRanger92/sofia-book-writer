@@ -20,19 +20,30 @@
  * выполняются сервисом и схемой в одной транзакции, а повтор даёт тот же `404`.
  */
 import {
+  CHAPTER_TEXT_CHANGED_MESSAGE,
+  CHAPTER_TEXT_PARAGRAPH_MISSING_MESSAGE,
+  MOVE_TO_BOOK_SAME_BOOK_MESSAGE,
   chapterIdParamSchema,
+  chapterTextEditRequestSchema,
   chapterTitleRequestSchema,
   moveChapterRequestSchema,
+  moveChapterToBookRequestSchema,
   type ChapterActivatedResponse,
   type ChapterCreatedResponse,
   type ChapterStructure,
   type ChapterStructureResponse,
+  type ChapterTextEditResponse,
   type ChapterTextResponse,
+  type MoveChapterToBookResponse,
 } from "../../../api/contracts.js";
-import type { BookStructure } from "../../../domain/types.js";
 import type { BookService } from "../../../services/books.js";
 import type { ChapterService } from "../../../services/chapters.js";
-import { toApiBook, toApiChapterSummary, toApiChapterText } from "../dto.js";
+import {
+  toApiBook,
+  toApiChapterStructure,
+  toApiChapterSummary,
+  toApiChapterText,
+} from "../dto.js";
 import {
   ApiError,
   NOT_FOUND_MESSAGE,
@@ -96,9 +107,19 @@ export function createChapterRoutes({
       handler: (context) => deleteChapter(requireServices(), context),
     },
     {
+      method: "PATCH",
+      pattern: "/api/chapters/:chapterId/text",
+      handler: (context) => editChapterText(requireServices(), context),
+    },
+    {
       method: "POST",
       pattern: "/api/chapters/:chapterId/move",
       handler: (context) => moveChapter(requireServices(), context),
+    },
+    {
+      method: "POST",
+      pattern: "/api/chapters/:chapterId/move-to-book",
+      handler: (context) => moveChapterToBook(requireServices(), context),
     },
     {
       method: "POST",
@@ -192,6 +213,44 @@ async function moveChapter(
   return { status: 200, body: { structure } };
 }
 
+/**
+ * `POST /api/chapters/:chapterId/move-to-book` (specs/011-sofia-desk, T-006):
+ * переносит главу владельца в конец целевой книги и перенумеровывает обе книги.
+ * Тело — `{ targetBookId }`; `Idempotency-Key` обязателен и обрабатывается
+ * роутером, поэтому повтор возвращает сохранённый ответ без второго переноса.
+ * Чужая/несуществующая глава или книга — прежний `404`, перенос в ту же книгу —
+ * `400 validation_error` с русским текстом. В ответе — структуры обеих книг,
+ * перенесённая глава и активная книга автора, без `ownerId`.
+ */
+async function moveChapterToBook(
+  services: ChapterServices,
+  context: ApiRequestContext,
+): Promise<{ status: number; body: MoveChapterToBookResponse }> {
+  const chapterId = requirePathId(context.params["chapterId"]);
+  const input = parseApiInput(
+    moveChapterToBookRequestSchema,
+    await context.jsonBody(),
+  );
+  const author = await context.author();
+  const result = await services.chapters.moveChapterToBook(
+    author.id,
+    chapterId,
+    input.targetBookId,
+  );
+  if (result.kind === "same-book") {
+    throw new ApiError(400, "validation_error", MOVE_TO_BOOK_SAME_BOOK_MESSAGE);
+  }
+  return {
+    status: 200,
+    body: {
+      sourceBook: toApiChapterStructure(result.sourceBook, result.activeBookId),
+      targetBook: toApiChapterStructure(result.targetBook, result.activeBookId),
+      chapter: toApiChapterSummary(result.chapter),
+      activeBookId: result.activeBookId,
+    },
+  };
+}
+
 /** `POST /api/chapters/:chapterId/activate`: выбор пишется в `book_settings`. */
 async function activateChapter(
   services: ChapterServices,
@@ -256,6 +315,62 @@ async function getChapterText(
 }
 
 /**
+ * `PATCH /api/chapters/:chapterId/text` (specs/011-sofia-desk, T-004): ручная
+ * правка главы целиком или одного абзаца без ИИ. Тело проверяется по `zod`-
+ * схеме контракта; актуальность (`expectedText`/`expectedUpdatedAt`) и владелец
+ * проверяются в сервисе. Чужая/несуществующая глава — прежний `404`, конфликт
+ * версии — `409 chapter_changed` с русским текстом, абзац вне главы и прочие
+ * ошибки схемы — `400 validation_error`. `Idempotency-Key` обязателен и
+ * обрабатывается роутером: повтор получает сохранённый ответ без второй записи.
+ */
+async function editChapterText(
+  services: ChapterServices,
+  context: ApiRequestContext,
+): Promise<{ status: number; body: ChapterTextEditResponse }> {
+  const chapterId = requirePathId(context.params["chapterId"]);
+  const input = parseApiInput(
+    chapterTextEditRequestSchema,
+    await context.jsonBody(),
+  );
+  const author = await context.author();
+  const expectedUpdatedAt = new Date(input.expectedUpdatedAt);
+  const result = await services.chapters.editChapterText(author.id, chapterId, {
+    expectedText: input.expectedText,
+    expectedUpdatedAt,
+    ...(input.scope === "chapter"
+      ? { scope: "chapter" as const, text: input.text }
+      : {
+          scope: "paragraph" as const,
+          paragraphIndex: input.paragraphIndex,
+          paragraphText: input.paragraphText,
+        }),
+  });
+  switch (result.kind) {
+    case "not-found":
+      throw new ApiError(404, "not_found", NOT_FOUND_MESSAGE);
+    case "changed":
+      throw new ApiError(409, "chapter_changed", CHAPTER_TEXT_CHANGED_MESSAGE);
+    case "invalid-paragraph":
+      throw new ApiError(
+        400,
+        "validation_error",
+        CHAPTER_TEXT_PARAGRAPH_MISSING_MESSAGE,
+      );
+    case "updated": {
+      const activeBook = await services.books.getActiveBook(author.id);
+      return {
+        status: 200,
+        body: {
+          book: toApiBook(result.book, activeBook?.id ?? null),
+          chapter: toApiChapterText(result.chapter),
+          activeChapterId: result.activeChapterId,
+        },
+      };
+    }
+  }
+}
+
+/**
  * Актуальная структура книги в DTO контракта. `ChapterService.getStructure`
  * считает объём по тексту глав, `BookService` даёт признак активной книги;
  * оба чтения идут параллельно, лишних запросов на UI-обновление нет.
@@ -273,24 +388,7 @@ async function loadStructure(
     // Активной книги нет или книга чужая/неизвестная: ответ один и тот же.
     throw new ApiError(404, "not_found", NOT_FOUND_MESSAGE);
   }
-  return toChapterStructure(structure, activeBook?.id ?? null);
-}
-
-function toChapterStructure(
-  structure: BookStructure,
-  activeBookId: string | null,
-): ChapterStructure {
-  return {
-    book: toApiBook(structure.book, activeBookId),
-    activeChapterId: structure.activeChapterId,
-    chapters: structure.chapters.map((chapter) => ({
-      id: chapter.id,
-      title: chapter.title,
-      position: chapter.position,
-      wordCount: chapter.wordCount,
-    })),
-    totalWords: structure.totalWords,
-  };
+  return toApiChapterStructure(structure, activeBook?.id ?? null);
 }
 
 /**

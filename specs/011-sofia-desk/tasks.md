@@ -78,7 +78,7 @@ API продолжают работать.
 
 ### T-004: Ручная правка главы и абзаца `PATCH /api/chapters/:chapterId/text` с CAS/`409`
 - тип: app
-- статус: pending
+- статус: done
 - зависит: T-003
 - размер: M
 
@@ -98,7 +98,7 @@ API продолжают работать.
 
 ### T-005: Ручная правка листа `PATCH /api/dictation/texts/:textId/text` с CAS/`409`
 - тип: app
-- статус: pending
+- статус: done
 - зависит: T-003
 - размер: S
 
@@ -116,7 +116,7 @@ API продолжают работать.
 
 ### T-006: Перенос главы в другую книгу `POST /api/chapters/:chapterId/move-to-book`
 - тип: app
-- статус: pending
+- статус: done
 - зависит: T-003
 - размер: S
 
@@ -134,7 +134,7 @@ API продолжают работать.
 
 ### T-007: Прикрепление листа и откат `POST /api/attachments` + `POST /api/operations/:id/undo`
 - тип: app
-- статус: pending
+- статус: done
 - зависит: T-003, T-004
 - размер: M
 
@@ -153,7 +153,7 @@ CAS; существующий `confirm` остаётся совместимым.
 
 ### T-008: Возврат главы листом `POST /api/chapters/:chapterId/to-sheet` и откат
 - тип: app
-- статус: pending
+- статус: done
 - зависит: T-003, T-007
 - размер: M
 

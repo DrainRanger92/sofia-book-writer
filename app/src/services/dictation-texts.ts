@@ -35,10 +35,10 @@ import {
 } from "../domain/dictation-texts.js";
 import { ChapterBusyError, NotFoundError } from "../domain/errors.js";
 import type { Chapter } from "../domain/types.js";
-import { countWords } from "../domain/word-count.js";
 import type { Logger } from "../logging.js";
 import type { DictationTextRepository } from "../ports/repositories.js";
 import type { ChapterService } from "./chapters.js";
+import { appendSheetToChapter } from "./sheet-append.js";
 
 /** Запрос подтверждения записи в главу: вариант текста и необязательная глава. */
 export interface ConfirmDictationTextInput {
@@ -46,6 +46,29 @@ export interface ConfirmDictationTextInput {
   /** Явный выбор главы; без него используется целевая глава записи. */
   chapterId?: string | null;
 }
+
+/** Вход ручной правки текста листа (без ИИ): вариант, новый текст и CAS. */
+export interface EditDictationTextInput {
+  variant: DictationTextVariant;
+  text: string;
+  expectedText: string;
+  expectedUpdatedAt: Date;
+}
+
+/**
+ * Исход ручной правки листа: `updated` — обновлённая запись владельца,
+ * `not-found` — лист чужой/несуществующий/удалённый/подтверждённый,
+ * `empty` — пустой или пробельный текст (`400 sheet_empty`),
+ * `formatted-not-ready` — нет готового `formatted_text`
+ * (`400 formatted_not_ready`), `changed` — текст или версия уже другие
+ * (`409 sheet_changed`).
+ */
+export type DictationTextEditResult =
+  | { kind: "updated"; text: DictationText }
+  | { kind: "not-found" }
+  | { kind: "empty" }
+  | { kind: "formatted-not-ready" }
+  | { kind: "changed" };
 
 export interface DictationTextServiceDeps {
   texts: DictationTextRepository;
@@ -81,6 +104,19 @@ export interface DictationTextService {
     textId: string,
     rawTitle: string | null,
   ): Promise<DictationText | null>;
+  /**
+   * Ручная правка текста листа без ИИ: владелец первый аргумент, чужие,
+   * удалённые и подтверждённые листы дают `not-found`. Пустой/пробельный текст
+   * — `empty`; `formatted` без готового `formatted_text` — `formatted-not-ready`;
+   * несовпадение `expectedText` (выбранного варианта) или `expectedUpdatedAt` —
+   * `changed` без изменения записи. `raw` не затирает `formatted_text`, а
+   * `state`/`format_status`/цель остаются прежними.
+   */
+  editText(
+    ownerId: string,
+    textId: string,
+    input: EditDictationTextInput,
+  ): Promise<DictationTextEditResult>;
   /**
    * Ищет активные записи владельца по названию и сырому тексту без учёта
    * регистра. Пустой после `trim` запрос возвращает `listActive`.
@@ -275,9 +311,13 @@ export function createDictationTextService(
       key,
     } = input;
 
-    let chapter: Chapter;
+    let appended: Awaited<ReturnType<typeof appendSheetToChapter>>;
     try {
-      chapter = await chapters.appendToChapter(ownerId, chapterId, addition);
+      appended = await appendSheetToChapter(chapters, {
+        ownerId,
+        chapterId,
+        addition,
+      });
     } catch (error) {
       // Глава не изменилась: захват освобождается до любого исхода, чтобы
       // запись осталась активной и подтверждение можно было повторить.
@@ -320,7 +360,7 @@ export function createDictationTextService(
     }
 
     const confirmedAt = now();
-    const addedWords = countWords(addition);
+    const { chapter, addedWords } = appended;
     const completed = await texts.completeConfirmation(ownerId, textId, claimedAt, {
       chapterId,
       variant,
@@ -414,6 +454,64 @@ export function createDictationTextService(
       hasTitle: renamed.title !== null,
     });
     return renamed;
+  }
+
+  async function editText(
+    ownerId: string,
+    textId: string,
+    input: EditDictationTextInput,
+  ): Promise<DictationTextEditResult> {
+    // Владелец и активность записи проверяются до любых правил текста: чужая,
+    // удалённая и подтверждённая запись неотличимы от несуществующей.
+    const current = await texts.findById(ownerId, textId);
+    if (current === null || !isActiveDictationText(current)) {
+      return { kind: "not-found" };
+    }
+    if (input.text.trim() === "") {
+      return { kind: "empty" };
+    }
+    if (
+      input.variant === "formatted" &&
+      !isFormattedDictationTextReady(current)
+    ) {
+      return { kind: "formatted-not-ready" };
+    }
+    const currentVariantText =
+      input.variant === "raw" ? current.rawText : (current.formattedText ?? "");
+    if (
+      currentVariantText !== input.expectedText ||
+      current.updatedAt.getTime() !== input.expectedUpdatedAt.getTime()
+    ) {
+      return { kind: "changed" };
+    }
+    // Версия строго новее прежней даже в ту же миллисекунду: следующий CAS
+    // увидит изменение, а повтор с тем же ключом вернёт сохранённый ответ.
+    const updatedAt = new Date(
+      Math.max(now().getTime(), current.updatedAt.getTime() + 1),
+    );
+    const updated = await texts.updateTextIfCurrent(
+      ownerId,
+      textId,
+      input.variant,
+      currentVariantText,
+      current.updatedAt,
+      input.text,
+      updatedAt,
+    );
+    if (updated === null) {
+      const fresh = await texts.findById(ownerId, textId);
+      if (fresh === null || !isActiveDictationText(fresh)) {
+        return { kind: "not-found" };
+      }
+      return { kind: "changed" };
+    }
+    logger.info("текст листа изменён вручную", {
+      status: "sheet_edited",
+      textId,
+      variant: input.variant,
+      chars: input.text.length,
+    });
+    return { kind: "updated", text: updated };
   }
 
   async function searchActive(
@@ -566,6 +664,7 @@ export function createDictationTextService(
     listActive,
     get,
     rename,
+    editText,
     searchActive,
     saveDraft,
     requestFormat,

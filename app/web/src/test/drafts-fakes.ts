@@ -48,6 +48,7 @@ export interface TestChapter {
   position: number;
   wordCount: number;
   text: string;
+  updatedAt: string;
 }
 
 export interface RecordedCall {
@@ -84,6 +85,7 @@ export function testChapter(
     position,
     text,
     wordCount: trimmed === "" ? 0 : trimmed.split(/\s+/u).length,
+    updatedAt: "2026-02-14T10:00:00.000Z",
   };
 }
 
@@ -601,6 +603,7 @@ export class DraftsFakeServer {
         position: found.chapter.position,
         text: found.chapter.text,
         wordCount: found.chapter.wordCount,
+        updatedAt: found.chapter.updatedAt,
       },
       addedWords,
     };

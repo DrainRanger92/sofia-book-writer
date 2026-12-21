@@ -135,3 +135,37 @@ T-011 — 21,95M / 115, T-012 — 11,08M / 69, T-013 (экспорт) — 17,00M
   `deleteBook`/`deleteChapter` — 57 строк; цена задачи — тесты (7 файлов,
   +630 строк, 3,24M dev / 25 шагов) и обновление `405 Allow`, матрицы
   изоляции, идемпотентности и гигиены логов (цикл 14, факт `117`).
+
+## Мутационные ручки 011 (T-004…T-008): CAS, снимки и откат
+
+- **Ручная правка — CAS по тексту и времени.** `PATCH
+  /api/chapters/:chapterId/text` (`scope: "chapter"|"paragraph"`,
+  `expectedText`/`expectedUpdatedAt` → `409 chapter_changed`, удаление абзаца
+  пустым текстом, пересчёт `wordCount`) и `PATCH
+  /api/dictation/texts/:textId/text` (`raw`/`formatted`, `400 sheet_empty`/
+  `formatted_not_ready`, `409 sheet_changed`) — обязательный
+  `Idempotency-Key`, тонкий обработчик поверх сервиса; все проверки
+  владельца/актуальности/готовности — в сервисе/репозитории, не в
+  обработчике (ADR-098).
+- **Аддитивное поле DTO — ripple по тестам и web-фикстурам.** `updatedAt` в
+  `ApiChapterText` (для CAS) потребовал обновить **11 тестовых файлов/
+  фикстур** (включая 5 web); точный список ключей в
+  `api-edit-decisions.test.ts` упал на первом полном прогоне. В «Ожидаемый
+  объём» включать число обновляемых тестов/фикстур; обновлять их в том же
+  пакете до первого полного `npm test`.
+- **Перенос/прикрепление/возврат — транзакции и снимки.** `move-to-book`
+  перенумеровывает обе книги `0…N−1` и согласует активные книгу/главу;
+  `POST /api/attachments` (`chapter`/`newChapter`/`newBook`) и `POST
+  /api/chapters/:chapterId/to-sheet` пишут снимок `before/after` в
+  `content_operations` (TTL 24 ч), `POST /api/operations/:operationId/undo`
+  проверяет неизменность и **состав** созданного агрегата (`409
+  undo_conflict`/`undo_expired`/`already_undone`, `404`). Общий
+  `sheet-append.ts` используется и старым `confirm` (см. скил
+  `reversible-operations`).
+- **Цена и проверка (факты `197`–`200`):** CAS-ручка 9–11M dev (T-004
+  10,41M), узкая мутация 5–6M (T-005 5,77M, T-006 5,61M), обратимая операция
+  со снимком 13–16M (T-007 14,23M, T-008 13,93M); ревью 4–5M/раунд, фикс
+  5–7M, повторное ревью в read-only с ручным harness 7–9M. T-007 с 0
+  `write`/`edit` и 17 python + 5 `cat >` дал 2 блокера в фиксе; README после
+  T-004…T-008 дополнен кодами, но новые маршруты в разделе HTTP-контракта не
+  описаны — долг docs-задачи.
