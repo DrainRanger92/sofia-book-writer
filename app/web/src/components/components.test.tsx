@@ -534,19 +534,31 @@ function SearchHarness(): ReactNode {
 const ICON_NAMES = [
   "menu",
   "lamp",
+  "flame",
   "mic",
   "edit",
+  "pencil",
   "export",
+  "share",
   "close",
   "back",
+  "arrow_forward",
+  "arrow_up",
+  "arrow_down",
   "search",
   "delete",
   "check",
   "book",
+  "books",
   "drafts",
+  "sheet",
   "toc",
   "drag_indicator",
+  "drag_handle",
   "chevron_right",
+  "chevron_left",
+  "chevron_down",
+  "chevron_up",
   "auto_fix_high",
   "ios_share",
   "send",
@@ -872,17 +884,26 @@ describe("переиспользуемые компоненты", () => {
     expect(waveforms).toHaveLength(2);
     const first = waveforms[0];
     expect(first).toHaveAttribute("aria-hidden", "true");
-    expect(first?.querySelectorAll(".waveform__bar")).toHaveLength(7);
+    expect(first?.querySelectorAll(".waveform__bar")).toHaveLength(14);
+    expect(first?.querySelectorAll(".desk-wave__bar")).toHaveLength(14);
     expect(first?.querySelector(".waveform__bar")).toHaveClass(
       "waveform__bar",
+      "desk-wave__bar",
       "wave-bar",
     );
-    expect(first).toHaveClass("waveform", "wave-recording");
+    expect(first).toHaveClass(
+      "waveform",
+      "desk-wave",
+      "wave-recording",
+      "desk-wave--recording",
+    );
     expect(first).not.toHaveClass("waveform--static");
+    expect(first).not.toHaveClass("desk-wave--paused");
     const second = waveforms[1];
     expect(second).toHaveAttribute("aria-hidden", "true");
-    expect(second).toHaveClass("waveform", "waveform--static");
+    expect(second).toHaveClass("waveform", "desk-wave", "waveform--static");
     expect(second).not.toHaveClass("wave-recording");
+    expect(second).not.toHaveClass("desk-wave--recording");
     expect(second?.querySelectorAll(".waveform__bar")).toHaveLength(5);
   });
 

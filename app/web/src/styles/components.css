@@ -4283,6 +4283,7 @@ input[type="search"].lamp-shadow-card::placeholder {
   text-underline-offset: 2px;
   cursor: pointer;
   white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .desk-toast__action:focus-visible {
@@ -4429,6 +4430,114 @@ input[type="search"].lamp-shadow-card::placeholder {
   }
 }
 
+/* Панель подтверждения «Стола» (§6.12): нижняя карточка с текстом и двумя
+   кнопками, danger-вариант для удаления, safe-area и зоны ≥44×44 px. */
+.confirm-bar {
+  position: fixed;
+  left: calc(var(--space-3) + var(--safe-left));
+  right: calc(var(--space-3) + var(--safe-right));
+  bottom: calc(var(--space-4) + var(--safe-bottom));
+  z-index: calc(var(--z-sheet) - 1);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: calc(var(--content-max) - var(--space-5));
+  min-width: 0;
+  margin-inline: auto;
+  padding: var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-cloud);
+  background-color: var(--surface-2);
+  color: var(--ink);
+  box-shadow: var(--shadow-lg);
+  animation: enter-up var(--transition-base) var(--ease-standard) both;
+}
+
+.confirm-bar--danger {
+  border-color: var(--danger);
+}
+
+.confirm-bar__text {
+  margin: 0;
+  min-width: 0;
+  font-family: var(--font-body);
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-body);
+  color: var(--ink);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+.confirm-bar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.confirm-bar__button {
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+/* Офлайн-плашка «Стола» (§6.13): точный текст, safe-area сверху и
+   читаемость на обеих темах. */
+.offline-banner {
+  position: fixed;
+  left: calc(var(--space-3) + var(--safe-left));
+  right: calc(var(--space-3) + var(--safe-right));
+  top: calc(var(--space-3) + var(--safe-top));
+  z-index: calc(var(--z-sheet) - 1);
+  max-width: calc(var(--content-max) - var(--space-5));
+  min-width: 0;
+  margin-inline: auto;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: var(--font-size-min);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-meta-sm);
+  text-align: center;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+  box-shadow: var(--shadow-md);
+  animation: enter-up var(--transition-base) var(--ease-standard) both;
+}
+
+/* Слот тостов «Стола» (§6.12): тёмная пилюля над нижними кнопками с
+   действием «Отменить», safe-area снизу и переносом длинного текста. */
+.toast-host {
+  position: fixed;
+  left: calc(var(--space-3) + var(--safe-left));
+  right: calc(var(--space-3) + var(--safe-right));
+  bottom: calc(var(--tap-round) * 2 + var(--space-5) + var(--safe-bottom));
+  z-index: calc(var(--z-sheet) + 1);
+  display: flex;
+  justify-content: center;
+  max-width: calc(var(--content-max) - var(--space-5));
+  min-width: 0;
+  margin-inline: auto;
+  pointer-events: none;
+}
+
+.toast-host__toast {
+  pointer-events: auto;
+  min-width: 0;
+}
+
+.desk-toast__text {
+  min-width: 0;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
 /* reduced-motion: убираем движение и масштаб, оставляя статичный индикатор
    загрузки (полосы скелетона и подпись «Загрузка…»). */
 @media (prefers-reduced-motion: reduce) {
@@ -4463,6 +4572,8 @@ input[type="search"].lamp-shadow-card::placeholder {
   .drafts__list,
   .toast,
   .desk-toast,
+  .confirm-bar,
+  .offline-banner,
   .sheet__panel,
   .sheet__backdrop,
   .desk-sheet__panel,

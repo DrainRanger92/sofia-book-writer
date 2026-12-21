@@ -211,3 +211,13 @@ description: Как подготовить рабочую копию к ревь
   21/27–32/36/39/49/50 — правило не выполнено ни разу в двух последних циклах;
   добавляй `git add -N app/` в шаг `write`, а перед отчётом сравнивай
   `git status --porcelain=v1 --untracked-files=all` с `git diff --stat`.
+- Цикл 51 (011 T-016) — **снова без `git add -N`**: 5 новых файлов (`Sheet.tsx`
+  22, `ConfirmBar.tsx` 72, `ToastHost.tsx` 123, `OfflineBanner.tsx` 32,
+  `DeskPrimitives.test.tsx` 725 — **974 строки, 78,4% вставок**) untracked;
+  diffstat `6 files / +271/−58` (включая `tasks.md`) против 10 файлов `app/web`
+  / +1 242. Ревьюер первым шагом `git status` + `git diff --stat` + `ls` +
+  `read` 5 файлов; `APPROVE` 0 замечаний, 1,09M / 16 шагов / 40 инструментов
+  (факт `217`). Серия 21/27–32/36/39/49/50/51 — правило не выполнено шесть
+  циклов подряд: `git add -N app/` в том же шаге, что `write`/`cat >`, до
+  любых гейтов; в отчёте dev — поимённый список новых файлов и «diffstat после
+  `git add -N`» (факты `210`, `217`).

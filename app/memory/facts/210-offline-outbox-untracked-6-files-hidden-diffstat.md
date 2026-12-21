@@ -53,5 +53,18 @@ diffstat `3 files / +39/−2` (`api/upload.ts` +7, `upload.test.ts` +30,
 — сверка `git status --short` с `git diff --stat` и поимённый список новых
 файлов/строк (факт `212`).
 
+**Повтор в цикле 51 (T-016, 21.12.2026).** `git add -N` снова не сделан: 5
+новых файлов (`Sheet.tsx` 22, `ConfirmBar.tsx` 72, `ToastHost.tsx` 123,
+`OfflineBanner.tsx` 32, `DeskPrimitives.test.tsx` 725 — **974 строки, 78,4%
+вставок приложения**) остались untracked; в ревью ушёл diffstat `6 files /
++271/−58` (включая служебный `tasks.md` +3/−3). Ревьюер `4c481f96…` нашёл их
+`git status` + `git diff --stat` + `ls` и прочитал все 5 файлов `read`-ом;
+`tsc` ×2 зелёный, `npm test` — `EACCES` на `node_modules/.vite-temp`, `vitest
+--configLoader runner` — 1 file failed / no tests (0 прогонов); `APPROVE` с 0
+замечаний, **1,09M / 16 шагов / 40 инструментов** (факт `217`). Серия
+21/27–32/36/39/49/50/**51**: правило не выполнено шесть циклов подряд после
+срыва; `git add -N app/` — в том же шаге, что `write`/`cat >`, до любых гейтов,
+а в отчёте dev — поимённый список новых файлов и «diffstat после `git add -N`».
+
 **Связано:** факты `008`, `025`, `034`, `145`, `150`, `153`, `156`, `168`,
-`175`, `201`, `208`–`209`; ADR-003; скил `review-scope`.
+`175`, `201`, `208`–`209`, `215`, `217`; ADR-003; скил `review-scope`.
