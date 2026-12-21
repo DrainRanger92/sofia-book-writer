@@ -1,0 +1,1707 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C+ · «Стол» — тема «Рукопись»</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Old+Standard+TT:ital,wght@0,400;0,700;1,400&family=PT+Serif:ital,wght@0,400;0,700;1,400&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* ---------- page ---------- */
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0}
+body{background:#F2F2F0;color:#1B1B1D;font-family:"Manrope",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;line-height:1.45}
+h1{font-family:"Old Standard TT",Georgia,serif;font-weight:700;letter-spacing:-.01em;color:#1E1A14}
+.ccopy h2{font-family:"Old Standard TT",Georgia,serif;font-weight:700;letter-spacing:0;color:#1E1A14}
+.wrap{max-width:1040px;margin:0 auto;padding:32px 26px 72px}
+h1{font-size:29px;letter-spacing:-.025em;margin:0 0 8px}
+.lead{color:#5D6065;font-size:15px;max-width:610px;margin:0 0 22px;text-wrap:pretty}
+.cgrid{display:flex;gap:38px;align-items:flex-start;flex-wrap:wrap}
+.ccopy{flex:1 1 300px;min-width:280px;max-width:450px}
+.ccopy h2{font-size:19px;letter-spacing:-.01em;margin:22px 0 8px;text-wrap:balance}
+.ccopy h2:first-child{margin-top:0}
+.ccopy ol,.ccopy ul{margin:0;padding-left:20px;font-size:14px;color:#34373C}
+.ccopy li{margin:0 0 8px;text-wrap:pretty}
+.ccopy li b{color:#1B1B1D}
+.ccopy .note{font-size:13px;color:#6A6D72;background:#FBFBF8;border:1px solid #E1E0DA;border-radius:12px;padding:11px 14px;margin-top:18px}
+.cphone{flex:0 0 auto}
+/* ---------- phone frame ---------- */
+.phone{width:390px;height:820px;border-radius:44px;position:relative;overflow:hidden;background:var(--bg);color:var(--ink);flex:none;box-shadow:0 30px 60px -24px var(--phone-shadow),0 0 0 1px rgba(0,0,0,.08);user-select:none;-webkit-user-select:none}
+.status{height:36px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:8px 22px 0;font-size:12px;font-weight:700}
+.desk{position:absolute;left:0;right:0;top:36px;bottom:0;display:flex;flex-direction:column;padding:0 16px}
+/* cloud (book stack) */
+.bookzone{flex:none;margin-top:10px;position:relative;z-index:4}
+.cloud{display:block;width:100%;background:none;border:0;padding:0;cursor:pointer;font-family:inherit;position:relative;padding-top:18px}
+.paper{display:block;border-radius:16px;position:relative}
+.p3,.p2{position:absolute;left:50%;width:86%;height:72px;top:8px;background:var(--paper-back);opacity:.55}
+.p3{transform:translateX(-50%) rotate(-2.4deg) translateY(2px)}
+.p2{transform:translateX(-50%) rotate(1.8deg);background:var(--paper-back);opacity:.8;top:12px}
+.p1{display:flex;flex-direction:column;align-items:flex-start;gap:3px;background:var(--paper);padding:18px 18px 16px;color:var(--paper-ink);border-radius:18px;box-shadow:0 14px 30px -12px rgba(0,0,0,.55)}
+.pt{font-family:Georgia,"Times New Roman",serif;font-size:22px;font-weight:700;letter-spacing:-.01em;line-height:1.15;text-align:left}
+.pm{font-size:12.5px;color:var(--paper-muted)}
+.cloud-more{display:block;text-align:left;font-size:12.5px;color:var(--muted);margin:9px 4px 0}
+.bookzone.open .cloud{display:none}
+.booklist{max-height:0;opacity:0;overflow:hidden;transition:max-height .3s ease,opacity .2s ease}
+.bookzone.open .booklist{max-height:436px;overflow-y:auto;opacity:1;padding-bottom:4px}
+.bl-head{display:flex;align-items:center;justify-content:space-between;padding:2px 2px 10px}
+.bl-head span{font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.bl-close{background:none;border:0;color:var(--muted);font-family:inherit;font-size:12.5px;font-weight:600;cursor:pointer;padding:0 8px;min-height:44px;display:inline-flex;align-items:center}
+.book{border:1px solid var(--line);border-radius:16px;background:var(--surface);margin-bottom:10px;overflow:hidden}
+.book-head{display:flex;align-items:center;gap:10px;padding:13px 14px;cursor:pointer}
+.book-head.over,.chapter.over{outline:1.5px solid var(--accent);outline-offset:-1.5px;border-radius:14px;background:var(--accent-soft)}
+.chapter.ins-before{box-shadow:inset 0 2px 0 var(--accent)}
+.chapter.ins-after{box-shadow:inset 0 -2px 0 var(--accent)}
+.book-info{flex:1;min-width:0}
+.book-title{font-size:15.5px;font-weight:600;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.book-meta{font-size:12px;color:var(--muted);margin-top:2px}
+.chev{font-size:13px;color:var(--muted);transition:transform .18s ease;display:inline-block}
+.chev.open{transform:rotate(180deg)}
+.chapters{border-top:1px solid var(--line);padding:0 6px 4px}
+.chapter{display:flex;align-items:center;gap:8px;padding:12px 8px;border-radius:12px;cursor:grab;touch-action:none;border-bottom:1px solid var(--line)}
+.chapter:last-of-type{border-bottom:0}
+.grip{color:var(--faint);display:grid;place-items:center;flex:none}
+.ch-name{flex:1;min-width:0;font-size:14.5px;font-weight:600;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ch-num{color:var(--muted);font-weight:500;font-variant-numeric:tabular-nums}
+.ch-words{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;flex:none}
+.chev-r{color:var(--faint);font-size:17px;flex:none;line-height:1}
+.add-btn{background:none;border:0;color:var(--accent);font-family:inherit;font-size:13.5px;font-weight:600;padding:0 8px;min-height:44px;cursor:pointer;display:inline-flex;align-items:center}
+.add-book{margin:0 2px 8px}
+.midhint{flex:1;display:flex;flex-direction:column;justify-content:center;gap:8px;padding:0 8px 30px}
+.midhint[hidden]{display:none}
+.midhint p{margin:0;font-size:12.5px;line-height:1.5;color:var(--muted)}
+/* bottom row: drafts + mic */
+.bottomrow{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:flex-end;justify-content:space-between;padding:0 18px 24px;z-index:6;pointer-events:none}
+.bottomrow>*{pointer-events:auto}
+.tray{position:relative;max-width:268px}
+.sheets{display:none;position:absolute;left:0;bottom:calc(100% + 10px);width:268px;max-height:372px;overflow-y:auto;flex-direction:column;gap:8px;padding:0 4px 4px 0}
+.sheets::-webkit-scrollbar,.booklist::-webkit-scrollbar{width:4px}
+.sheets::-webkit-scrollbar-thumb,.booklist::-webkit-scrollbar-thumb{background:var(--line-strong);border-radius:2px}
+.phone.dragging .sheets{display:none}
+.tray.open .sheets{display:flex}
+.phone.dragging .tray.open .sheets{display:none}
+.sheet{border:1px solid var(--line);border-radius:14px;background:var(--surface-2);padding:10px 12px;cursor:grab;touch-action:none;flex:none}
+.sheet.over{outline:1.5px solid var(--accent);outline-offset:-1.5px}
+.sheet-t{font-size:13.5px;font-weight:600;margin-bottom:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sheet-x{font-size:12px;line-height:1.4;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sheet-m{font-size:12px;color:var(--muted);margin-top:5px}
+.sheet-empty{font-size:12.5px;color:var(--muted);padding:10px 2px}
+.sgroup{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);padding:2px 2px 0}
+.traybtn{display:inline-flex;align-items:center;gap:8px;height:46px;padding:0 15px;border-radius:999px;border:1px solid var(--line);background:var(--surface-2);color:var(--ink);font-family:inherit;font-size:14px;font-weight:600;cursor:pointer;transition:border-color .15s}
+.tray-count{min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--accent);color:var(--accent-ink);font-size:12px;font-weight:800;display:grid;place-items:center}
+.tray-chev{font-size:12px;color:var(--muted);transition:transform .18s}
+.tray.open .tray-chev{transform:rotate(180deg)}
+.tray.over .traybtn{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.mic{width:86px;height:86px;border-radius:50%;border:0;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;cursor:pointer;flex:none;box-shadow:0 14px 34px -12px rgba(0,0,0,.7);transition:opacity .15s}
+.phone.dragging .mic{opacity:.25}
+/* trash */
+.trash{display:none;position:absolute;right:104px;bottom:22px;width:86px;height:96px;border-radius:26px;border:1.5px dashed var(--line-strong);background:var(--surface);color:var(--accent);z-index:9;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:11px;font-weight:600;letter-spacing:.02em}
+.phone.dragging .trash{display:flex}
+.trash.over{border:1.5px solid var(--accent);background:var(--accent-soft-2);color:var(--accent)}
+/* ghost */
+.drag-ghost{position:fixed;z-index:999;pointer-events:none;opacity:.86;transform:scale(1.03);box-shadow:0 18px 40px -10px rgba(0,0,0,.6);border-radius:14px}
+.drag-src{opacity:.32}
+/* confirm */
+.confirm{position:absolute;left:14px;right:14px;bottom:18px;z-index:30;background:var(--surface-2);border:1px solid var(--line-strong);border-radius:18px;padding:14px 16px;display:flex;flex-direction:column;gap:12px;box-shadow:0 18px 40px -10px rgba(0,0,0,.6)}
+.confirm[hidden]{display:none}
+.confirm span{font-size:14px;line-height:1.4}
+.confirm div{display:flex;gap:8px;justify-content:flex-end}
+.btn{height:42px;border-radius:999px;border:0;padding:0 18px;font-family:inherit;font-size:14px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px}
+.btn.primary{background:var(--accent);color:var(--accent-ink)}
+.btn.danger{background:var(--danger);color:var(--danger-ink)}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line-strong)}
+/* overlays */
+.overlay{position:absolute;inset:0;z-index:40;background:var(--bg);display:flex;flex-direction:column}
+.overlay[hidden]{display:none}
+.roundbtn{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--ink);display:grid;place-items:center;cursor:pointer;flex:none;font-size:18px;font-family:inherit;padding:0}
+.rec-top{display:flex;align-items:center;justify-content:space-between;padding:44px 18px 0}
+.rec-top span{font-size:13.5px;color:var(--muted);font-weight:600}
+.rec-body{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 24px}
+.wave{display:flex;align-items:center;justify-content:center;gap:4px;height:64px;color:var(--accent)}
+.wave i{display:block;width:4px;border-radius:2px;height:18px;background:currentColor;opacity:.32;transform-origin:center}
+.is-rec .wave i{animation:wave 900ms ease-in-out infinite alternate;opacity:.85}
+.is-paused .wave i{animation-play-state:paused}
+@keyframes wave{0%{transform:scaleY(.35)}100%{transform:scaleY(1.6)}}
+@media (prefers-reduced-motion:reduce){.is-rec .wave i{animation:none}}
+.timer{font-variant-numeric:tabular-nums;font-size:58px;font-weight:700;letter-spacing:-.02em;line-height:1.1;margin:8px 0 6px}
+.rec-hint{font-size:13px;color:var(--muted);margin:0;text-align:center}
+.rec-foot{display:flex;gap:10px;padding:0 20px 30px}
+.rec-foot .btn{height:54px;flex:1;font-size:16px}
+.ov-top{display:flex;align-items:center;gap:8px;padding:44px 18px 6px}
+.ov-title{flex:1;font-size:16.5px;font-weight:700;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ov-sp{width:44px;flex:none}
+.ov-body{flex:1;overflow-y:auto;padding:8px 22px 24px}
+.ov-body p{font-family:Georgia,"Times New Roman",serif;font-size:17.5px;line-height:1.62;margin:0 0 16px;color:var(--ink)}
+.ov-sub{font-size:12.5px;color:var(--muted);text-align:center;padding:2px 20px 4px;font-variant-numeric:tabular-nums}
+.seg{display:flex;background:var(--track);border-radius:12px;padding:3px;gap:2px;margin:2px 20px 10px}
+.seg button{flex:1;border:0;background:transparent;border-radius:9px;padding:9px 6px;font-size:13.5px;font-weight:600;color:var(--ink);opacity:.6;cursor:pointer;font-family:inherit}
+.seg button.on{background:var(--seg-on);opacity:1}
+.sheetview-text{flex:1;overflow-y:auto;padding:6px 22px 14px;font-family:Georgia,"Times New Roman",serif;font-size:17.5px;line-height:1.58;color:var(--ink);white-space:pre-wrap}
+.view-actions{display:flex;flex-direction:column;gap:10px;padding:10px 20px 28px;flex:none}
+.view-actions .btn{height:52px;font-size:16px;width:100%}
+.overlay.pickerwrap{background:var(--scrim);justify-content:flex-end}
+.picker{background:var(--surface);border-radius:24px 24px 0 0;padding:18px 18px 28px;max-height:78%;overflow-y:auto}
+.picker-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.picker-head b{font-size:17px}
+.pick-book{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:14px 2px 6px}
+.pick-row{display:flex;width:100%;align-items:center;gap:10px;background:var(--surface-2);border:1px solid var(--line);border-radius:12px;padding:13px 14px;margin-bottom:8px;color:var(--ink);font-family:inherit;font-size:14.5px;font-weight:600;text-align:left;cursor:pointer}
+.pick-row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pick-row small{font-size:12px;color:var(--muted);font-weight:500;flex:none}
+.pick-row.add{color:var(--accent);background:transparent;border-style:dashed}
+/* toast */
+.toast{position:absolute;left:50%;bottom:124px;transform:translate(-50%,10px);background:var(--ink);color:var(--bg);font-size:13px;font-weight:600;padding:10px 16px;border-radius:18px;opacity:0;pointer-events:none;transition:.22s ease;z-index:60;white-space:normal;text-align:center;max-width:320px;line-height:1.35;display:flex;align-items:center;gap:12px;text-wrap:pretty}
+.toast.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+.toast-act{background:none;border:0;padding:0;font-family:inherit;font-size:13px;font-weight:700;color:inherit;text-decoration:underline;text-underline-offset:2px;cursor:pointer;flex:none;white-space:nowrap}
+/* ---- onboarding additions ---- */
+.modes{display:flex;gap:8px;margin:0 0 12px}
+.modes button{border:1px solid #D5D4CE;background:#FBFBF8;color:#3A3D42;border-radius:999px;padding:9px 15px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit}
+.modes button.on{background:#1B1B1D;border-color:#1B1B1D;color:#fff}
+.bookzone.nobooks .cloud:not(.cloud-empty){display:none}
+.bookzone:not(.nobooks) .cloud-empty{display:none}
+.bookzone.nobooks .booklist{display:none}
+.cloud-empty .pnew{padding:16px 18px;border:1.5px dashed var(--line-strong);background:transparent;box-shadow:none}
+.cloud-empty .pnew .pt{font-size:19px;color:var(--ink)}
+.cloud-empty .pnew .pm{color:var(--muted)}
+.cloud-empty.over .pnew{border-color:var(--accent);background:var(--accent-soft)}
+.senddrop{display:none;position:absolute;right:14px;top:44px;width:78px;height:78px;border-radius:24px;border:1.5px dashed var(--line-strong);background:var(--surface);color:var(--accent);z-index:9;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:11px;font-weight:600}
+.phone.dragging .senddrop{display:flex}
+.senddrop.over{border:1.5px solid var(--accent);background:var(--accent-soft-2);color:var(--accent)}
+.tray-count[hidden]{display:none}
+.recseg{display:flex;background:var(--track);border-radius:12px;padding:3px;gap:2px;margin:14px 20px 0}
+.recseg button{flex:1;border:0;background:transparent;border-radius:9px;padding:9px 6px;font-size:13.5px;font-weight:600;color:var(--ink);opacity:.6;cursor:pointer;font-family:inherit}
+.recseg button.on{background:var(--seg-on);opacity:1}
+.rec-text{display:flex;flex:1;flex-direction:column;padding:14px 20px 0}
+.rec-text[hidden]{display:none}
+.rec-text textarea{flex:1;width:100%;resize:none;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:14px;color:var(--ink);font-family:inherit;font-size:16px;line-height:1.5;outline:0}
+.rec-text textarea::placeholder{color:var(--faint)}
+.ainput{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:13px 14px;color:var(--ink);font-family:inherit;font-size:15px;outline:0;margin-bottom:12px}
+.ainput::placeholder{color:var(--faint)}
+.actcol{display:flex;flex-direction:column;gap:8px}
+.actrow{display:flex;gap:8px}
+.actrow .btn{flex:1}
+.ex-label{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:14px 2px 6px}
+.ex-label:first-of-type{margin-top:2px}
+.picker .seg{margin:0}
+.ex-file{font-size:13px;color:var(--muted);margin:14px 2px 16px}
+.btn.wide{width:100%;height:52px;font-size:16px}
+.edit-card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:4px 14px 12px;margin-top:4px}
+.edit-card p{font-family:Georgia,"Times New Roman",serif;font-size:16px;line-height:1.5;margin:0 0 8px;color:var(--ink)}
+.edit-card .ex-label{margin:12px 0 4px}
+.view-actions.row{flex-direction:row}
+.view-actions.row .btn{flex:1}
+/* ---- undo toast, limits, states ---- */
+.linkbtn{background:none;border:0;padding:0;color:var(--accent);font-family:inherit;font-size:12px;font-weight:700;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.sheet-err{color:var(--danger)}
+.rec-soft{font-size:12px;color:var(--muted);text-align:center;padding:0 20px 4px;flex:none}
+.rec-error{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:0 28px;text-align:center}
+.rec-error p{margin:0;font-size:14.5px;line-height:1.5;color:var(--muted)}
+.rec-error .btn{min-width:160px}
+.offline-bar{position:absolute;left:16px;right:16px;top:40px;z-index:36;background:var(--surface);border:1px solid var(--line-strong);color:var(--ink);border-radius:12px;padding:7px 12px;font-size:12px;font-weight:600;text-align:center;box-shadow:0 8px 20px -10px rgba(0,0,0,.35)}
+.phone.offline .desk{padding-top:36px}
+.sheet-error-note{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:2px 20px 8px;padding:9px 12px;border:1px solid var(--line-strong);border-radius:12px;background:var(--surface);font-size:12.5px;color:var(--muted);line-height:1.35;flex:none}
+.demo-row{display:flex;gap:12px;justify-content:center;flex:none}
+.demo-states{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:0 0 12px;font-size:12px;color:#5D6065}
+.demo-states span{font-weight:700;color:#3A3D42}
+.demo-states button{border:1px solid #D5D4CE;background:#FBFBF8;color:#3A3D42;border-radius:999px;padding:7px 11px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit}
+.demo-states button.on{background:#1B1B1D;border-color:#1B1B1D;color:#fff}
+/* ---- live dictation ---- */
+.rec-voice{display:flex;flex-direction:column;flex:1;min-height:0}
+.rec-status{display:flex;align-items:center;justify-content:center;gap:16px;padding:12px 20px 4px;flex:none}
+.rec-status .timer{font-size:46px;margin:0}
+.wave-mini{height:36px;gap:3px}
+.wave-mini i{width:3px;height:14px}
+.rec-live{flex:1;min-height:0;overflow-y:auto;padding:8px 22px 6px;margin-top:6px}
+.rec-live::-webkit-scrollbar{width:4px}
+.rec-live::-webkit-scrollbar-thumb{background:var(--line-strong);border-radius:2px}
+.rec-live-empty{font-size:14px;color:var(--muted);line-height:1.5;padding:16px 0}
+.rec-live-text{font-family:Georgia,"Times New Roman",serif;font-size:17.5px;line-height:1.58;color:var(--ink);white-space:pre-wrap}
+.demo-jump{align-self:center;background:none;border:0;color:var(--faint);font-size:12px;text-decoration:underline;cursor:pointer;padding:8px 0 4px;font-family:inherit;flex:none}
+.demo-jump[hidden]{display:none}
+/* ---- search ---- */
+.searchbtn{position:absolute;right:16px;top:26px;width:46px;height:46px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--ink);display:grid;place-items:center;cursor:pointer;z-index:8}
+.searchbtn[hidden]{display:none}
+.phone.dragging .searchbtn{opacity:0;pointer-events:none}
+.bookzone:not(.open) .cloud{width:calc(100% - 62px)}
+.bookzone.nobooks .cloud-empty{width:calc(100% - 62px)}
+.booklist .bl-head{position:sticky;top:0;background:var(--bg);z-index:3}
+.sheets .sgroup{position:sticky;top:0;background:var(--bg);z-index:2;padding:6px 2px 4px}
+.search-wrap{padding:2px 18px 22px;display:flex;flex-direction:column;flex:1;min-height:0}
+.search-wrap .ainput{margin-bottom:10px;flex:none}
+.schips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;flex:none}
+.schip{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;padding:8px 12px;font-size:12px;min-height:36px;font-weight:600;cursor:pointer;font-family:inherit}
+.search-hint{font-size:12px;color:var(--muted);margin:0 2px 10px;flex:none}
+.search-results{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:8px;min-height:0}
+.search-results::-webkit-scrollbar{width:4px}
+.search-results::-webkit-scrollbar-thumb{background:var(--line-strong);border-radius:2px}
+.sr-group{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:8px 2px 0}
+.sr{border:1px solid var(--line);background:var(--surface);border-radius:14px;padding:11px 13px;cursor:pointer;text-align:left;color:var(--ink);font-family:inherit;width:100%}
+.sr-t{font-size:14.5px;font-weight:600;margin-bottom:3px}
+.sr-x{font-size:12.5px;color:var(--muted);line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sr-m{font-size:12px;color:var(--muted);margin-top:5px}
+.sr-tag{display:inline-block;font-size:11px;font-weight:700;color:var(--accent);border:1px solid var(--line-strong);border-radius:999px;padding:1px 7px;margin-left:6px;vertical-align:1px}
+.sr-empty{font-size:13px;color:var(--muted);padding:12px 2px}
+.sheet-empty{font-size:12.5px;color:var(--muted);padding:10px 2px}
+[hidden]{display:none!important}
+
+/* ===== тема «Рукопись» ===== */
+.phone{
+  --bg:#EBE3D2; --ink:#1E1A14; --muted:#5F5443; --faint:#6B5D48;
+  --line:#D3C7B0; --line-strong:#B5A88F;
+  --surface:#FBF6EA; --surface-2:#F4EDDD; --track:#E7DECD; --seg-on:#FFFDF7;
+  --accent:#A8452F; --accent-ink:#FFF6F0;
+  --accent-soft:rgba(168,69,47,.10); --accent-soft-2:rgba(168,69,47,.18);
+  --danger:#B03A2E; --danger-ink:#FFF7F2;
+  --paper:#FAF5E9; --paper-back:#E2D7C2; --paper-line:#D8CCB6;
+  --paper-ink:#1D1A15; --paper-muted:#5F5443;
+  --scrim:rgba(40,28,16,.38); --phone-shadow:rgba(0,0,0,.28);
+  --serif:"Old Standard TT",Georgia,"Times New Roman",serif;
+  --prose:"PT Serif",Georgia,"Times New Roman",serif;
+  font-family:"Manrope",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+}
+.phone[data-theme="evening"]{
+  --bg:#18130E; --ink:#F3E9D8; --muted:#BFAF99; --faint:#A2917B;
+  --line:#3A2D21; --line-strong:#54422F;
+  --surface:#221B15; --surface-2:#2A211A; --track:#2F251C; --seg-on:#43362A;
+  --accent:#E0A24A; --accent-ink:#241408;
+  --accent-soft:rgba(224,162,74,.14); --accent-soft-2:rgba(224,162,74,.24);
+  --danger:#B5442F; --danger-ink:#FFF7F2;
+  --paper:#EBDFC6; --paper-back:#D9CCB1; --paper-line:#C9B999;
+  --paper-ink:#221B13; --paper-muted:#66573F;
+  --scrim:rgba(0,0,0,.55); --phone-shadow:rgba(0,0,0,.55);
+  --serif:"Old Standard TT",Georgia,"Times New Roman",serif;
+  --prose:"PT Serif",Georgia,"Times New Roman",serif;
+}
+.phone .p1{border:1px solid var(--paper-line)}
+.phone .pt{font-family:var(--serif);font-size:19px;font-weight:700}
+.phone .book-title,.phone .sheet-t,.phone .ov-title,.phone .sr-t,.phone .picker-head b{font-family:var(--serif);font-weight:700}
+.phone .ov-title{font-size:18px}
+.phone .book-title{font-size:16px}
+.phone .sheet-t{font-size:14.5px}
+.phone .ov-body p,.phone .sheetview-text,.phone .edit-card p,.phone .rec-live-text,.phone .sheet-x{font-family:var(--prose)}
+.phone .sheet-x{font-size:12.5px}
+.phone .ov-body p[data-tap]{cursor:text}
+.phone .ov-body p[data-tap]:active{background:var(--accent-soft);border-radius:8px}
+.phone .ov-body{padding-bottom:10px}
+.phone .bookzone:not(.open) .cloud{width:calc(100% - 128px)}
+.phone .bookzone.nobooks .cloud-empty{width:calc(100% - 128px)}
+.phone .cloud-empty .pnew{border:1.5px dashed var(--line-strong);background:transparent;box-shadow:none}
+.phone .cloud-empty.over .pnew{border-color:var(--accent);background:var(--accent-soft)}
+.themebtn{position:absolute;right:70px;top:26px;width:46px;height:46px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--ink);display:grid;place-items:center;cursor:pointer;z-index:8}
+.themebtn[hidden]{display:none}
+.phone.dragging .themebtn{opacity:0;pointer-events:none}
+.phone[data-theme="evening"] .themebtn{color:var(--accent);border-color:var(--line-strong)}
+.phone[data-theme="evening"] .themebtn .flame{fill:var(--accent)}
+/* ручная правка текста */
+.manual-wrap{flex:1;display:flex;min-height:0;padding:8px 20px 0}
+.manual-wrap textarea{flex:1;width:100%;resize:none;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:14px 15px;color:var(--ink);font-family:var(--prose);font-size:17px;line-height:1.6;outline:0}
+.manual-wrap textarea::placeholder{color:var(--faint)}
+.manual-wrap textarea:focus{border-color:var(--line-strong)}
+
+
+.phone button:focus-visible,.phone [data-tap]:focus-visible,.phone textarea:focus-visible,.phone input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.phone .ov-body p,.phone .sheet-x,.phone .sr-x{text-wrap:pretty}
+@media (prefers-reduced-motion:reduce){.phone *{animation:none!important;transition:none!important}}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>C+ · «Стол»: листы и книги поверх</h1>
+  <p class="lead">Доработанный вариант «Стол». Один экран: листы (что наговорили или написали — по датам), книги и главы поверх — если захотите, микрофон. Ничего не решаем за пользователя: «Листы» — это просто листы. Переключатель над макетом — онбординг нового пользователя и стол, когда записей уже много.</p>
+  <div class="cgrid">
+    <div class="ccopy">
+      <h2>Новый пользователь: онбординг и первый опыт</h2>
+      <ol>
+        <li><b>Пустой стол.</b> Ни книг, ни листов: сверху пунктирная «＋ Книга» (необязательно), в центре — приглашение, внизу «Листы» и микрофон. Никаких диалогов и настроек.</li>
+        <li><b>Первая запись.</b> Микрофон → «Голос» или «Текст» → диктовка начинается с кнопки «Начать запись». Текст виден по ходу речи. «Готово» — лист падает в «Листы → Сегодня», стопка открывается сама.</li>
+        <li><b>Первая книга — по желанию.</b> Потяните лист на «＋ Книга» — книга создастся, лист станет её первой главой. Или нажмите «＋ Книга» сами.</li>
+        <li><b>Дальше — просто листы.</b> Если книгу не создавать, листы копятся по датам: приложение ничего не называет и не навязывает.</li>
+      </ol>
+      <h2>Диктовка</h2>
+      <ul>
+        <li><b>Старт с кнопки:</b> открыли микрофон — видите 00:00 и «Начать запись», а не запись сразу.</li>
+        <li><b>Текст по ходу речи:</b> расшифровка появляется в окне записи и прокручивается; на 7-й минуте видно всё уже сказанное. В макете — «демо: 7-я минута».</li>
+        <li><b>Пауза и продолжить:</b> запись можно остановить и вернуться к ней — таймер и текст сохраняются.</li>
+        <li><b>Без жёсткого лимита:</b> «До 10 минут» убрано. Аудио сохраняется чанками (~20–30 с) по ходу записи, расшифровка идёт потоком. После 20 минут у таймера тихо появляется «идёт N минут — можно поставить паузу», запись не останавливается («демо: 25 минут»). На 60-й минуте лист сам закрывается и запись продолжается в новом листе «Запись · часть 2» — ничего не теряется.</li>
+        <li><b>Голос или текст:</b> переключатель вверху шторки; в режиме «Текст» — поле и «Готово».</li>
+      </ul>
+      <h2>После использования: что есть на столе</h2>
+      <ul>
+        <li><b>Облачко книги:</b> тап — список книг и глав; долгое нажатие — переименовать, отправить, удалить.</li>
+        <li><b>«Листы»:</b> лента по датам («Сегодня», «Вчера», «12 марта»); тап — лист, «Как сказал / Отформатировал», «Править текст», «Прикрепить к…», «Отправить в чат»; долгое нажатие — переименовать/отправить/удалить.</li>
+        <li><b>Перетаскивания:</b> лист на главу (дописать), на книгу (новая глава), глава на «Листы» (вернуть листом), глава на главу (порядок), на другую книгу (перенос), в корзину (удалить с подтверждением).</li>
+        <li><b>Правка текста (вручную):</b> в главе — «Править текст» (весь текст) или тап по абзацу (только этот абзац; пустой при сохранении удаляется); в листе — «Править текст». В поле работает обычная отмена Ctrl/Cmd+Z. Выход с несохранёнными правками спрашивает «Сохранить изменения?» — «Сохранить» / «Не сохранять».</li>
+        <li><b>ИИ-правка (отдельно):</b> «ИИ-правка» → голосом или текстом, ДО/ПОСЛЕ, «Применить»; после применения в тосте 6–7 с доступно «Отменить».</li>
+        <li><b>Отмена без отдельной кнопки:</b> постоянной кнопки «Отменить последнюю правку» нет. Ручная правка отменяется в поле (Ctrl/Cmd+Z) или повторной правкой; ИИ-правка и прикрепление листа (лист исчезает из ленты) дают тост «Отменить» на 6–7 с; удаление — через подтверждение.</li>
+      </ul>
+      <h2>Когда всего много</h2>
+      <ul>
+        <li><b>Списки скроллятся:</b> в большом столе 4 книги, 9 глав, 10 листов; заголовки дат прилипают к верху ленты, список книг — со своим заголовком «свернуть».</li>
+        <li><b>Зоны под пальцем всегда на месте:</b> «в чат» приколот к верху справа, корзина — внизу, «Листы» — внизу слева; список под пальцем сам прокручивается у краёв при перетаскивании.</li>
+        <li><b>Если книга закрыта:</b> уроните лист на облачко — откроется выбор главы этой книги (или «＋ Новая глава»), не нужно сначала раскрывать книгу.</li>
+        <li><b>Долгое нажатие</b> на книгу/главу/лист — надёжный путь без перетаскивания: переименовать, отправить, удалить; у главы ещё «Выше», «Ниже» и «В книгу…» (выбор другой книги).</li>
+      </ul>
+      <h2>Поиск</h2>
+      <ul>
+        <li><b>Лупа</b> вверху справа: ищет по листам, главам и книгам; результаты сгруппированы, тап открывает объект.</li>
+        <li><b>Ищет и по смыслу:</b> запрос «поезд» находит лист со сценой на вокзале (метка «по смыслу»). Примеры-подсказки — чипами под строкой.</li>
+      </ul>
+      <h2>Тема «Рукопись»</h2>
+      <ul>
+        <li><b>День «Бумага» — по умолчанию:</b> стол #EBE3D2, лист #FAF5E9, чернила #1D1A15, редакторский карандаш #A8452F; заголовки — Old Standard TT, тексты — PT Serif, интерфейс — Manrope.</li>
+        <li><b>Вечер «Свеча»:</b> ореховый стол #15110D, тёплый лист #EBDFC6, янтарь #E0A24A вместо карандаша; бумага остаётся светлой, как под лампой.</li>
+        <li><b>Переключатель:</b> иконка лампы рядом с лупой; в вечере она горит янтарным. День — по умолчанию; тема сохраняется при смене «Новый пользователь / Есть записи».</li>
+      </ul>
+      <h2>Экспорт</h2>
+      <ul>
+        <li><b>Книга, глава или лист:</b> перетащите на «в чат» (появляется при перетаскивании) — шторка «Отправить в чат»: «Вся книга / Эта глава», Markdown или DOCX, имя файла.</li>
+        <li><b>Без перетаскивания:</b> иконка «поделиться» в главе, кнопка «Отправить в чат» в листе, пункт в меню долгого нажатия.</li>
+      </ul>
+      <h2>Что учтено из прежних требований</h2>
+      <ul>
+        <li>Книги и главы: создать, переименовать, удалить, порядок, перенос между книгами.</li>
+        <li>Листы: голос и текст, живая расшифровка, пауза/продолжить, статус «форматируется…», «Как сказал / Отформатировал», прикрепление, возврат, экспорт.</li>
+        <li>Экспорт: книга, глава, лист; Markdown/DOCX; отправка в чат.</li>
+        <li>Правка: главы и листа вручную (весь текст или абзац по тапу), отдельно ИИ-правка с предпросмотром ДО/ПОСЛЕ; подтверждение несохранённых правок; удаление — только с подтверждением; поиск по смыслу.</li>
+        <li>Отмена: без отдельной кнопки — Ctrl/Cmd+Z в поле и тост «Отменить» для ИИ-правки и прикрепления листа; перенос главы без перетаскивания («Выше», «Ниже», «В книгу…»); ошибки и офлайн.</li>
+        <li>Диктовка без жёсткого лимита: чанки, мягкое напоминание после 20 минут, авто-разбиение на 60-й минуте.</li>
+        <li>Тема «Рукопись»: день и вечер, переключатель лампой рядом с лупой, дневная по умолчанию.</li>
+      </ul>
+      <h2>Ошибки, офлайн и состояния</h2>
+      <ul>
+        <li><b>Ошибка микрофона:</b> в шторке записи — «Не удалось получить доступ к микрофону. Разрешите доступ в Telegram и попробуйте снова.» и «Повторить».</li>
+        <li><b>Ошибка расшифровки:</b> лист помечается «не удалось расшифровать · Повторить»; в открытом листе — плашка «Не удалось отформатировать — показываем как сказали.» и «Повторить»; текст «Как сказал» остаётся доступен.</li>
+        <li><b>Офлайн:</b> плашка «Нет сети · всё сохраняется локально и отправится позже»; запись и правки не блокируются.</li>
+        <li>Кнопки «Демо состояний» над макетом включают эти состояния и сбрасывают их.</li>
+      </ul>
+      <h2>Ещё не в макете — на следующий слой</h2>
+      <ul>
+        <li>Экран настроек (кроме темы), hover-состояния для Telegram Desktop, клавиатурная навигация и скринридер в продакшене (в макете есть focus-visible и prefers-reduced-motion), подсветка совпадений в поиске.</li>
+      </ul>
+      <div class="note">Переключатель «Новый пользователь / Есть записи» над макетом сбрасывает стол в нужное состояние; «Демо состояний» включает ошибки и офлайн. Иконка лампы рядом с лупой переключает день и вечер. Жесты работают мышью и пальцем (pointer events).</div>
+    </div>
+
+    <div class="cphone">
+      <div class="modes" id="modes">
+        <button data-mode="empty">Новый пользователь</button>
+        <button data-mode="full" class="on">Есть записи</button>
+      </div>
+      <div class="demo-states" id="demoStates">
+        <span>Демо состояний:</span>
+        <button data-demo="micError">Ошибка микрофона</button>
+        <button data-demo="sheetError">Ошибка расшифровки</button>
+        <button data-demo="offline">Офлайн</button>
+        <button data-demo="resetDemos">Сброс</button>
+      </div>
+      <div class="phone" id="phone" data-theme="day">
+        <div class="status"><span>12:00</span><span>София</span><span>5G ▮</span></div>
+        <div class="offline-bar" id="offlineBar" hidden>Нет сети · всё сохраняется локально и отправится позже</div>
+        <div class="desk">
+          <button class="themebtn" id="themeBtn" data-tap="toggleTheme" aria-label="Включить вечернюю тему">
+            <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path class="flame" d="M12 3c1.5 1.9 2.1 3.2 2.1 4.4a2.1 2.1 0 0 1-4.2 0C9.9 6.2 10.5 4.9 12 3Z"/><path d="M8.5 10.5h7v7.5a1.5 1.5 0 0 1-1.5 1.5h-4a1.5 1.5 0 0 1-1.5-1.5Z"/><path d="M10 10.5V9M14 10.5V9"/></svg>
+          </button>
+          <button class="searchbtn" id="searchBtn" data-tap="openSearch" aria-label="Поиск">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          </button>
+          <div class="bookzone" id="bookzone">
+            <button class="cloud" data-tap="toggleBooks" data-drop="cloud" aria-label="Книги и главы">
+              <span class="paper p3"></span>
+              <span class="paper p2"></span>
+              <span class="paper p1">
+                <span class="pt" id="cloudTitle">Моя первая книга</span>
+                <span class="pm" id="cloudMeta">2 главы · 45 слов</span>
+              </span>
+              <span class="cloud-more">книги и главы ▾</span>
+            </button>
+            <button class="cloud cloud-empty" id="cloudEmpty" data-tap="createFirstBook" data-drop="newbook" aria-label="Создать книгу">
+              <span class="paper p1 pnew">
+                <span class="pt">Книга</span>
+                <span class="pm">необязательно — если захотите собрать книгу</span>
+              </span>
+              <span class="cloud-more">＋ создать книгу</span>
+            </button>
+            <div class="booklist" id="booklist"></div>
+          </div>
+          <div class="midhint" id="midhint"></div>
+          <div class="bottomrow">
+            <div class="tray" id="tray" data-drop="drafts">
+              <div class="sheets" id="sheets"></div>
+              <button class="traybtn" data-tap="toggleTray">
+                <span class="tray-label">Листы</span>
+                <span class="tray-count" id="trayCount">3</span>
+                <span class="tray-chev">▴</span>
+              </button>
+            </div>
+            <button class="mic" data-tap="openRec" aria-label="Диктовать">
+              <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Z"/><path d="M19 12a7 7 0 0 1-14 0"/><path d="M12 19v2"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="trash" id="trash" data-drop="trash">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"/><path d="M10 11v6M14 11v6"/></svg>
+          <span>удалить</span>
+        </div>
+        <div class="senddrop" id="senddrop" data-drop="send">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3L10 14"/><path d="M21 3l-7 18-4-7-7-4Z"/></svg>
+          <span>в чат</span>
+        </div>
+
+        <div class="confirm" id="confirm" hidden>
+          <span id="confirmText">Удалить?</span>
+          <div>
+            <button class="btn ghost" data-tap="confirmNo">Отмена</button>
+            <button class="btn danger" data-tap="confirmYes">Удалить</button>
+          </div>
+        </div>
+
+        <!-- recording overlay -->
+        <div class="overlay" id="recOverlay" hidden>
+          <div class="rec-top">
+            <button class="roundbtn" data-tap="closeRec" aria-label="Закрыть">✕</button>
+            <span>Новая запись</span>
+            <span style="width:44px"></span>
+          </div>
+          <div class="recseg" id="recSeg">
+            <button class="on" data-rm="voice">Голос</button>
+            <button data-rm="text">Текст</button>
+          </div>
+          <div class="rec-error" id="recError" hidden>
+            <p>Не удалось получить доступ к микрофону. Разрешите доступ в Telegram и попробуйте снова.</p>
+            <button class="btn ghost" data-tap="retryMic">Повторить</button>
+          </div>
+          <div class="rec-voice" id="recVoice">
+            <div class="rec-status">
+              <div class="timer" id="timer">00:00</div>
+              <div class="wave wave-mini">
+                <i style="animation-duration:700ms"></i><i style="animation-duration:1050ms"></i><i style="animation-duration:820ms"></i><i style="animation-duration:1200ms"></i><i style="animation-duration:760ms"></i><i style="animation-duration:980ms"></i><i style="animation-duration:880ms"></i><i style="animation-duration:1120ms"></i><i style="animation-duration:720ms"></i><i style="animation-duration:940ms"></i><i style="animation-duration:1160ms"></i><i style="animation-duration:800ms"></i><i style="animation-duration:1020ms"></i><i style="animation-duration:740ms"></i>
+              </div>
+            </div>
+            <div class="rec-soft" id="recSoft" hidden></div>
+            <div class="rec-live" id="recLive">
+              <div class="rec-live-empty" id="recLiveEmpty">Нажмите «Начать запись» — текст появится здесь по ходу речи.</div>
+              <div class="rec-live-text" id="recLiveText"></div>
+            </div>
+            <div class="demo-row" id="demoRow"><button class="demo-jump" data-tap="demoJump" data-min="7">демо: 7-я минута</button><button class="demo-jump" data-tap="demoJump" data-min="25">демо: 25 минут</button></div>
+          </div>
+          <div class="rec-text" id="recText" hidden>
+            <textarea id="recInput" placeholder="Напишите, что нужно запомнить…"></textarea>
+          </div>
+          <div class="rec-foot" id="recFoot">
+            <button class="btn primary wide" data-tap="startRec" id="recStart">Начать запись</button>
+            <button class="btn ghost" data-tap="pauseRec" id="pauseBtn" hidden>Пауза</button>
+            <button class="btn primary" data-tap="finishRec" id="finishBtn" hidden>Готово</button>
+          </div>
+        </div>
+
+        <!-- chapter overlay -->
+        <div class="overlay" id="chapOverlay" hidden>
+          <div class="ov-top">
+            <button class="roundbtn" data-tap="closeOverlays" aria-label="Назад">‹</button>
+            <div class="ov-title" id="chapTitle"></div>
+            <button class="roundbtn" data-tap="chapShare" aria-label="Отправить в чат"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="M8 8l4-4 4 4"/><path d="M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/></svg></button>
+          </div>
+          <div class="ov-sub" id="chapSub"></div>
+          <div class="ov-body" id="chapBody"></div>
+          <div class="view-actions row">
+            <button class="btn primary" data-tap="openManual">Править текст</button>
+            <button class="btn ghost" data-tap="openEdit">ИИ-правка</button>
+          </div>
+        </div>
+
+        <!-- sheet overlay -->
+        <div class="overlay" id="sheetOverlay" hidden>
+          <div class="ov-top">
+            <button class="roundbtn" data-tap="closeOverlays" aria-label="Назад">‹</button>
+            <div class="ov-title" id="sheetTitle">Лист</div>
+            <button class="roundbtn" data-tap="deleteSheetFromView" aria-label="Удалить"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"/></svg></button>
+          </div>
+          <div class="ov-sub" id="sheetSub"></div>
+          <div class="seg" id="sheetSeg">
+            <button class="on" data-v="fmt">Отформатировал</button>
+            <button data-v="raw">Как сказал</button>
+          </div>
+          <div class="sheet-error-note" id="sheetErrorNote" hidden>
+            <span>Не удалось отформатировать — показываем как сказали.</span>
+            <button class="linkbtn" data-tap="retrySheet" id="sheetRetryBtn" data-id="">Повторить</button>
+          </div>
+          <div class="sheetview-text" id="sheetText"></div>
+          <div class="view-actions">
+            <button class="btn primary" data-tap="pickAttach">Прикрепить к книге или главе…</button>
+            <div class="actrow">
+              <button class="btn ghost" data-tap="openManualSheet">Править текст</button>
+              <button class="btn ghost" data-tap="sheetShare">Отправить в чат</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- picker overlay -->
+        <div class="overlay pickerwrap" id="pickOverlay" hidden>
+          <div class="picker">
+            <div class="picker-head">
+              <b>Куда прикрепить лист?</b>
+              <button class="roundbtn" data-tap="closeOverlays" aria-label="Закрыть">✕</button>
+            </div>
+            <div id="pickList"></div>
+          </div>
+        </div>
+
+        <!-- export overlay -->
+        <div class="overlay pickerwrap" id="exportOverlay" hidden>
+          <div class="picker">
+            <div class="picker-head">
+              <b>Отправить в чат</b>
+              <button class="roundbtn" data-tap="closeOverlays" aria-label="Закрыть">✕</button>
+            </div>
+            <div class="ex-label" id="exScopeLabel">Что отправить</div>
+            <div class="seg" id="exScope">
+              <button data-scope="all" class="on">Вся книга</button>
+              <button data-scope="one">Эта глава</button>
+            </div>
+            <div class="ex-label">Формат</div>
+            <div class="seg" id="exFmt">
+              <button data-fmt="md" class="on">Markdown</button>
+              <button data-fmt="docx">DOCX</button>
+            </div>
+            <p class="ex-file" id="exFile"></p>
+            <button class="btn primary wide" data-tap="sendExport">Отправить файл</button>
+          </div>
+        </div>
+
+        <!-- long-press actions overlay -->
+        <div class="overlay pickerwrap" id="actionsOverlay" hidden>
+          <div class="picker">
+            <div class="picker-head">
+              <b>Название и действия</b>
+              <button class="roundbtn" data-tap="closeOverlays" aria-label="Закрыть">✕</button>
+            </div>
+            <input class="ainput" id="actInput" placeholder="Название">
+            <div class="actcol">
+              <div class="actrow">
+                <button class="btn primary" data-tap="actSave">Сохранить</button>
+                <button class="btn ghost" data-tap="actShare">Отправить в чат</button>
+              </div>
+              <div class="actrow" id="actMove" hidden>
+                <button class="btn ghost" data-tap="actMoveUp">Выше</button>
+                <button class="btn ghost" data-tap="actMoveDown">Ниже</button>
+                <button class="btn ghost" data-tap="actMoveBook">В книгу…</button>
+              </div>
+              <button class="btn ghost" style="color:var(--danger);border-color:var(--danger)" data-tap="actDelete">Удалить</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- move chapter overlay -->
+        <div class="overlay pickerwrap" id="moveOverlay" hidden>
+          <div class="picker">
+            <div class="picker-head">
+              <b>Перенести главу в книгу</b>
+              <button class="roundbtn" data-tap="closeOverlays" aria-label="Закрыть">✕</button>
+            </div>
+            <div id="moveList"></div>
+          </div>
+        </div>
+
+        <!-- chapter edit overlay -->
+        <div class="overlay" id="editOverlay" hidden>
+          <div class="ov-top">
+            <button class="roundbtn" data-tap="closeEdit" aria-label="Назад">‹</button>
+            <div class="ov-title">ИИ-правка</div>
+            <span class="ov-sp"></span>
+          </div>
+          <div class="ov-body" style="padding-top:2px">
+            <div class="seg" style="margin:0 0 12px">
+              <button class="on">Голосом</button>
+              <button>Текстом</button>
+            </div>
+            <textarea class="ainput" id="editPrompt" rows="2" placeholder="Что изменить? Например: сократи первый абзац"></textarea>
+            <div class="edit-card">
+              <div class="ex-label">До</div>
+              <p id="editBefore"></p>
+              <div class="ex-label">После</div>
+              <p id="editAfter"></p>
+            </div>
+          </div>
+          <div class="view-actions row">
+            <button class="btn ghost" data-tap="closeEdit">Отмена</button>
+            <button class="btn primary" data-tap="applyEdit">Применить</button>
+          </div>
+        </div>
+
+        <!-- manual text edit overlay -->
+        <div class="overlay" id="manualOverlay" hidden>
+          <div class="ov-top">
+            <button class="roundbtn" data-tap="cancelManual" aria-label="Назад">‹</button>
+            <div class="ov-title" id="manualTitle">Правка текста</div>
+            <span class="ov-sp"></span>
+          </div>
+          <div class="ov-sub" id="manualSub"></div>
+          <div class="manual-wrap">
+            <textarea id="manualInput" placeholder="Текст главы. Абзацы разделяйте пустой строкой…"></textarea>
+          </div>
+          <div class="view-actions row">
+            <button class="btn ghost" data-tap="cancelManual">Отмена</button>
+            <button class="btn primary" data-tap="saveManual">Сохранить</button>
+          </div>
+        </div>
+
+        <!-- search overlay -->
+        <div class="overlay" id="searchOverlay" hidden>
+          <div class="ov-top">
+            <button class="roundbtn" data-tap="closeOverlays" aria-label="Назад">‹</button>
+            <div class="ov-title">Поиск</div>
+            <span class="ov-sp"></span>
+          </div>
+          <div class="search-wrap">
+            <input class="ainput" id="searchInput" placeholder="Искать по листам, главам и книгам…" autocomplete="off">
+            <div class="schips" id="schips">
+              <button class="schip" data-tap="schip">поезд</button>
+              <button class="schip" data-tap="schip">устал</button>
+              <button class="schip" data-tap="schip">веранда</button>
+              <button class="schip" data-tap="schip">набережная</button>
+            </div>
+            <div class="search-hint" id="searchHint">Ищет и по смыслу: «поезд» найдёт лист про сцену на вокзале.</div>
+            <div class="search-results" id="searchResults"></div>
+          </div>
+        </div>
+
+        <div class="toast" id="toast"><span id="toastText"></span><button class="toast-act" id="toastAction" data-tap="toastAction" hidden>Отменить</button></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const GRIP='<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>';
+const phone=document.getElementById('phone');
+let uidN=100;
+const uid=p=>p+(++uidN);
+
+const DATASETS={
+  empty:()=>({books:[],sheets:[]}),
+  full:()=>({
+    books:[
+      {id:'b1',title:'Моя первая книга',open:true,chapters:[
+        {id:'c1',title:'Глава один',paras:[
+          'Это глава будет про Тихого Дэна. Классного парня.',
+          'Звали моего друга Серж Ган. Он давно был моим другом.',
+          'Дэн был тем еще с ничем, я никогда особо ему не доверял.'
+        ]},
+        {id:'c2',title:'Глава два',paras:[]},
+        {id:'c3',title:'Глава три',paras:['Мы вышли из дома рано утром, когда город ещё спал.']},
+        {id:'c4',title:'Глава четыре',paras:[]},
+        {id:'c5',title:'Глава пять',paras:['Ветер стих, и вода была как стекло.']},
+        {id:'c6',title:'Глава шесть',paras:[]}
+      ]},
+      {id:'b2',title:'Вторая книга',open:false,chapters:[
+        {id:'c7',title:'Глава один',paras:[]},
+        {id:'c8',title:'Глава два',paras:[]}
+      ]},
+      {id:'b3',title:'Третья книга',open:false,chapters:[]},
+      {id:'b4',title:'Четвёртая книга',open:false,chapters:[
+        {id:'c9',title:'Пролог',paras:[]}
+      ]}
+    ],
+    sheets:[
+      {id:'s1',dateGroup:'Сегодня',time:'14:05',title:'',text:'Надо не забыть вставить сцену на вокзале перед разговором с Дэном, там хорошо ложится пауза.',raw:'надо не забыть вставить сцену на вокзале перед разговором с дэном там хорошо ложится пауза',status:'wait'},
+      {id:'s2',dateGroup:'Сегодня',time:'11:20',title:'О прежнем ритме',text:'Раньше я много работал, а сейчас стараюсь работать меньше. И, как мне кажется, это выматывает меня немного.',raw:'раньше я много работал а сейчас стараюсь работать меньше и как мне кажется это выматывает меня немного',status:'ready'},
+      {id:'s5',dateGroup:'Сегодня',time:'09:10',title:'План на вечер',text:'Сегодня надо закончить вторую главу и позвонить маме.',raw:'сегодня надо закончить вторую главу и позвонить маме',status:'ready'},
+      {id:'s3',dateGroup:'Вчера',time:'19:40',title:'Утро на веранде',text:'Утром на веранде пахло мокрой листвой, и я впервые за неделю никуда не спешил.',raw:'утром на веранде пахло мокрой листвой и я впервые за неделю никуда не спешил',status:'ready'},
+      {id:'s6',dateGroup:'Вчера',time:'15:30',title:'',text:'Не забыть купить хлеб и молоко по дороге домой.',raw:'не забыть купить хлеб и молоко по дороге домой',status:'ready'},
+      {id:'s10',dateGroup:'Вчера',time:'09:05',title:'',text:'Утренний туман за окном, случайный прохожий во дворе.',raw:'утренний туман за окном случайный прохожий во дворе',status:'ready'},
+      {id:'s4',dateGroup:'12 марта',time:'20:15',title:'Прогулка по набережной',text:'Вечером дошли до набережной. Ветер стих, вода была как стекло, и я подумал, что надо чаще выходить из дома.',raw:'вечером дошли до набережной ветер стих вода была как стекло и я подумал что надо чаще выходить из дома',status:'ready'},
+      {id:'s7',dateGroup:'12 марта',time:'12:05',title:'Про книгу',text:'Кажется, из этих заметок может получиться книга — надо только собрать главы по порядку.',raw:'кажется из этих заметок может получиться книга надо только собрать главы по порядку',status:'ready'},
+      {id:'s8',dateGroup:'8 марта',time:'18:00',title:'Восьмое марта',text:'Поздравил всех, приготовили пирог, вечером смотрели старый фильм.',raw:'поздравил всех приготовили пирог вечером смотрели старый фильм',status:'ready'},
+      {id:'s9',dateGroup:'8 марта',time:'10:30',title:'Черновик письма',text:'Здравствуй, дорогой друг. Давно хотел написать, как у нас идут дела.',raw:'здравствуй дорогой друг давно хотел написать как у нас идут дела',status:'ready'}
+    ]
+  })
+};
+const state={
+  booksOpen:false,
+  trayOpen:false,
+  viewSheetId:null,
+  viewChapterId:null,
+  actTarget:null,
+  exTarget:null,
+  exScope:'all',
+  exFmt:'md',
+  recMode:'voice',
+  theme:'day',
+  offline:false,
+  moveChapterId:null,
+  books:[],
+  sheets:[]
+};
+
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const wc=s=>(s||'').trim().split(/\s+/).filter(Boolean).length;
+const chWords=c=>c.paras.reduce((n,p)=>n+wc(p),0);
+const bkWords=b=>b.chapters.reduce((n,c)=>n+chWords(c),0);
+const plural=(n,a,b,c)=>{const m=n%100,k=n%10;return m>=11&&m<=14?c:k===1?a:(k>=2&&k<=4?b:c);};
+const wordsTxt=n=>n+' '+plural(n,'слово','слова','слов');
+const chTxt=n=>n+' '+plural(n,'глава','главы','глав');
+const findBook=id=>state.books.find(b=>b.id===id);
+const findChapter=id=>{
+  for(const b of state.books) for(let i=0;i<b.chapters.length;i++) if(b.chapters[i].id===id) return {book:b,idx:i,chapter:b.chapters[i]};
+  return null;
+};
+const findSheet=id=>state.sheets.find(s=>s.id===id);
+
+/* ---------- render ---------- */
+function renderBooks(){
+  const zone=$('bookzone');
+  const hasBooks=state.books.length>0;
+  zone.classList.toggle('nobooks',!hasBooks);
+  if(!hasBooks) state.booksOpen=false;
+  zone.classList.toggle('open',state.booksOpen&&hasBooks);
+  const first=state.books[0];
+  if(first){
+    $('cloudTitle').textContent=first.title;
+    $('cloudMeta').textContent=chTxt(first.chapters.length)+' · '+wordsTxt(bkWords(first));
+  }
+  if($('searchBtn')) $('searchBtn').hidden=zone.classList.contains('open');
+  if($('themeBtn')) $('themeBtn').hidden=zone.classList.contains('open');
+  const mh=$('midhint');
+  mh.hidden=state.booksOpen||state.trayOpen;
+  if(!hasBooks){
+    mh.innerHTML='<p><b style="color:var(--ink);font-weight:600">Здесь пока пусто.</b></p><p>Нажмите микрофон — каждая запись станет листом в «Листах».</p><p>Книгу можно собрать потом: перетащите лист на «＋ Книга».</p>';
+  }else{
+    mh.innerHTML='<p>Нажмите на «Листы» — лента раскроется по датам.</p><p>Потяните лист на главу — текст вставится. На книгу — станет главой.</p><p>Потяните главу на «Листы» — вернётся листом.</p>';
+  }
+  let h='<div class="bl-head"><span>Книги и главы</span><button class="bl-close" data-tap="toggleBooks">свернуть ▴</button></div>';
+  state.books.forEach(b=>{
+    const words=bkWords(b);
+    h+='<div class="book" data-book="'+b.id+'">';
+    h+='<div class="book-head" data-drag="book" data-id="'+b.id+'" data-drop="book" data-tap="toggleBook">'
+      +'<div class="book-info"><div class="book-title">'+esc(b.title)+'</div><div class="book-meta">'+(b.chapters.length?chTxt(b.chapters.length)+' · '+wordsTxt(words):'пока без глав')+'</div></div>'
+      +'<span class="chev'+(b.open?' open':'')+'">▾</span></div>';
+    if(b.open){
+      h+='<div class="chapters">';
+      b.chapters.forEach((c,i)=>{
+        h+='<div class="chapter" data-drag="chapter" data-id="'+c.id+'" data-book-id="'+b.id+'" data-drop="chapter" data-tap="openChapter">'
+          +'<span class="grip">'+GRIP+'</span>'
+          +'<span class="ch-name"><span class="ch-num">'+(i+1)+'.</span> '+esc(c.title)+'</span>'
+          +'<span class="ch-words">'+wordsTxt(chWords(c))+'</span>'
+          +'<span class="chev-r">›</span></div>';
+      });
+      h+='<button class="add-btn" data-tap="addChapter" data-book="'+b.id+'">＋ Новая глава</button></div>';
+    }
+    h+='</div>';
+  });
+  h+='<button class="add-btn add-book" data-tap="addBook">＋ Новая книга</button>';
+  $('booklist').innerHTML=h;
+}
+function renderSheets(){
+  $('tray').classList.toggle('open',state.trayOpen);
+  $('midhint').hidden=state.booksOpen||state.trayOpen;
+  $('trayCount').textContent=state.sheets.length;
+  $('trayCount').hidden=state.sheets.length===0;
+  if(!state.sheets.length){
+    $('sheets').innerHTML='<div class="sheet-empty">Листов нет — нажмите микрофон.</div>';
+    return;
+  }
+  let last=null, h='';
+  state.sheets.forEach(s=>{
+    const g=s.dateGroup||'Без даты';
+    if(g!==last){h+='<div class="sgroup">'+esc(g)+'</div>';last=g;}
+    h+='<div class="sheet" data-drag="sheet" data-id="'+s.id+'" data-tap="openSheet">'
+     +'<div class="sheet-t">'+esc(s.title||'Новая запись')+'</div>'
+     +'<div class="sheet-x">'+esc(s.text)+'</div>'
+     +'<div class="sheet-m">'+(s.status==='wait'?'форматируется…':(s.status==='error'?'<span class="sheet-err">не удалось расшифровать · <button class="linkbtn" data-tap="retrySheet" data-id="'+s.id+'">Повторить</button></span>':esc(s.time||'')))+'</div></div>';
+  });
+  $('sheets').innerHTML=h;
+}
+function render(){renderBooks();renderSheets();}
+
+/* ---------- toast ---------- */
+let toastH=null, toastAct=null;
+function toast(msg, actLabel, actFn, ms){
+  const t=$('toast');
+  $('toastText').textContent=msg;
+  toastAct=actFn||null;
+  const b=$('toastAction');
+  if(actLabel&&actFn){ b.textContent=actLabel; b.hidden=false; } else { b.hidden=true; }
+  t.classList.add('show');
+  clearTimeout(toastH);
+  toastH=setTimeout(()=>{ t.classList.remove('show'); toastAct=null; }, ms||(actLabel?6500:2200));
+}
+function hideToast(){
+  clearTimeout(toastH); const t=$('toast'); if(t) t.classList.remove('show'); toastAct=null;
+}
+function toastRunAction(){
+  const f=toastAct; if(!f) return;
+  hideToast(); f();
+}
+
+/* ---------- overlays ---------- */
+function openOverlay(id){ document.querySelectorAll('.overlay').forEach(o=>o.hidden=(o.id!==id)); }
+function closeOverlays(){ document.querySelectorAll('.overlay').forEach(o=>o.hidden=true); }
+
+function openChapter(id){
+  const f=findChapter(id); if(!f) return;
+  state.viewChapterId=id;
+  $('chapTitle').textContent=f.chapter.title;
+  $('chapSub').textContent=wordsTxt(chWords(f.chapter))+' · '+f.book.title;
+  $('chapBody').innerHTML=f.chapter.paras.length
+    ? f.chapter.paras.map((p,i)=>'<p data-tap="editPara" data-idx="'+i+'">'+esc(p)+'</p>').join('')
+    : '<p style="color:var(--muted);font-family:inherit;font-size:15px">Глава пока пустая. Нажмите «Править текст», чтобы написать.</p>';
+  openOverlay('chapOverlay');
+}
+function openSheet(id,which){
+  const s=findSheet(id); if(!s) return;
+  state.viewSheetId=id;
+  $('sheetTitle').textContent=s.title||'Новая запись';
+  $('sheetSub').textContent=(s.dateGroup||'Лист')+(s.time?' · '+s.time:'');
+  const isErr=s.status==='error';
+  $('sheetErrorNote').hidden=!isErr;
+  $('sheetSeg').hidden=isErr;
+  if(isErr){ $('sheetRetryBtn').dataset.id=s.id; $('sheetText').textContent=s.raw||s.text; }
+  else $('sheetText').textContent=which==='raw'?(s.raw||s.text):s.text;
+  document.querySelectorAll('#sheetSeg button').forEach(b=>b.classList.toggle('on',b.dataset.v!=='raw'));
+  openOverlay('sheetOverlay');
+}
+function openPicker(){
+  const s=findSheet(state.viewSheetId); if(!s) return;
+  let h='';
+  state.books.forEach(b=>{
+    h+='<div class="pick-book">'+esc(b.title)+'</div>';
+    b.chapters.forEach(c=>{
+      h+='<button class="pick-row" data-tap="pickChapter" data-book="'+b.id+'" data-id="'+c.id+'"><span>'+esc(c.title)+'</span><small>'+wordsTxt(chWords(c))+'</small></button>';
+    });
+    h+='<button class="pick-row add" data-tap="pickNewChapter" data-book="'+b.id+'"><span>＋ Новая глава в «'+esc(b.title)+'»</span></button>';
+  });
+  if(!state.books.length) h+='<div class="sheet-empty">Сначала создайте книгу.</div>';
+  $('pickList').innerHTML=h;
+  openOverlay('pickOverlay');
+}
+function openPickerForBook(bookId){
+  const b=findBook(bookId); if(!b) return;
+  let h='<div class="pick-book">'+esc(b.title)+'</div>';
+  b.chapters.forEach(c=>{
+    h+='<button class="pick-row" data-tap="pickChapter" data-book="'+b.id+'" data-id="'+c.id+'"><span>'+esc(c.title)+'</span><small>'+wordsTxt(chWords(c))+'</small></button>';
+  });
+  h+='<button class="pick-row add" data-tap="pickNewChapter" data-book="'+b.id+'"><span>＋ Новая глава в «'+esc(b.title)+'»</span></button>';
+  $('pickList').innerHTML=h;
+  openOverlay('pickOverlay');
+}
+
+/* ---------- mutating actions ---------- */
+function attachSheetToChapter(sheetId,bookId,chapId){
+  const s=findSheet(sheetId); const b=findBook(bookId);
+  if(!s||!b) return null;
+  const c=b.chapters.find(x=>x.id===chapId); if(!c) return null;
+  s.text.split(/\n\n+/).forEach(p=>c.paras.push(p));
+  state.sheets=state.sheets.filter(x=>x.id!==sheetId);
+  return {book:b,chapter:c};
+}
+function attachSheetAsChapter(sheetId,bookId){
+  const s=findSheet(sheetId); const b=findBook(bookId);
+  if(!s||!b) return null;
+  const c={id:uid('c'),title:s.title||('Глава '+(b.chapters.length+1)),paras:s.text.split(/\n\n+/)};
+  b.chapters.push(c); b.open=true;
+  state.sheets=state.sheets.filter(x=>x.id!==sheetId);
+  return {book:b,chapter:c};
+}
+function chapterToSheet(chapterId){
+  const f=findChapter(chapterId); if(!f) return null;
+  const text=f.chapter.paras.length?f.chapter.paras.join('\n\n'):'Пустая глава';
+  const s={id:uid('s'),dateGroup:'Сегодня',time:'сейчас',title:f.chapter.title,text,raw:text.toLowerCase().replace(/[.,—]/g,''),status:'ready'};
+  f.book.chapters.splice(f.idx,1);
+  state.sheets.unshift(s);
+  return s;
+}
+function reorderChapter(dragId,targetId,after){
+  const src=findChapter(dragId), dst=findChapter(targetId);
+  if(!src||!dst) return;
+  const [ch]=src.book.chapters.splice(src.idx,1);
+  let idx=dst.idx+(after?1:0);
+  if(src.book===dst.book&&src.idx<idx) idx--;
+  dst.book.chapters.splice(Math.max(0,Math.min(idx,dst.book.chapters.length)),0,ch);
+}
+function moveChapterToBook(dragId,bookId){
+  const src=findChapter(dragId), b=findBook(bookId);
+  if(!src||!b) return;
+  if(src.book===b){ // на свою же книгу — в конец
+    const [ch]=src.book.chapters.splice(src.idx,1); b.chapters.push(ch); return;
+  }
+  const [ch]=src.book.chapters.splice(src.idx,1);
+  b.chapters.push(ch); b.open=true;
+}
+function snapshotDesk(){ return {books:JSON.parse(JSON.stringify(state.books)),sheets:JSON.parse(JSON.stringify(state.sheets))}; }
+function restoreDesk(snap){ state.books=snap.books; state.sheets=snap.sheets; render(); }
+function undoAttach(snap){ restoreDesk(snap); toast('Лист возвращён в «Листы»'); }
+
+/* confirm / inline question */
+let pending=null, confirmFn=null;
+function showConfirm(text, yesLabel, yesFn, noLabel, noFn){
+  confirmFn={yes:yesFn,no:noFn||null};
+  $('confirmText').textContent=text;
+  document.querySelector('[data-tap="confirmYes"]').textContent=yesLabel||'Удалить';
+  document.querySelector('[data-tap="confirmNo"]').textContent=noLabel||'Отмена';
+  $('confirm').hidden=false;
+}
+function hideConfirm(){
+  $('confirm').hidden=true; pending=null; confirmFn=null;
+}
+function askDelete(type,id){
+  let name='';
+  if(type==='book'){const b=findBook(id); name=b?'«'+b.title+'»':'';}
+  else if(type==='chapter'){const f=findChapter(id); name=f?'«'+f.chapter.title+'»':'';}
+  else if(type==='sheet'){const s=findSheet(id); name=s?'лист «'+(s.title||'Новая запись')+'»':'';}
+  pending={type,id};
+  showConfirm('Удалить '+name+'?','Удалить',()=>doDelete({type,id}));
+}
+function doDelete(target){
+  const t=target||pending; if(!t) return;
+  const {type,id}=t;
+  if(type==='book') state.books=state.books.filter(b=>b.id!==id);
+  else if(type==='chapter'){const f=findChapter(id); if(f) f.book.chapters.splice(f.idx,1);}
+  else if(type==='sheet') state.sheets=state.sheets.filter(s=>s.id!==id);
+  hideConfirm();
+  closeOverlays();
+  render();
+  toast('Удалено');
+}
+
+/* ---------- recording ---------- */
+let recSec=0, recTimer=null, recWinTimer=null, recState='idle', recWordIdx=0, recShown='', recPart=1;
+const REC_TEXT='Надо не забыть вставить сцену на вокзале перед разговором с Дэном. Там хорошо ложится пауза, и можно будет показать, как он молчит и смотрит на часы. Ещё подумать про финал: пусть герой вернётся на ту же платформу через год и увидит, что ничего не изменилось. И стоит добавить пару деталей про погоду, чтобы сцена получилась живой: мокрый перрон, запах угля, далёкий гудок. Дальше — про вторую главу: пусть Серж Ган расскажет историю про поезд, который опоздал на целые сутки. Важно не потерять интонацию: он говорит медленно, с паузами, и всё время улыбается. Потом перенестись в вечер, когда герой возвращается домой и записывает всё это в блокнот. В конце главы — короткий диалог у окна и фраза про то, что дорога иногда важнее места назначения. И ещё одна мысль: если оставить вокзал на потом, сцена потеряет воздух, поэтому лучше вернуться к ней сразу после первой главы, пока детали ещё свежи. Надо также проверить имена: Дэн, Серж Ган, проводница с чаем — всех ли я уже упоминал и не путаю ли порядок событий. Записать отдельно: сцена с билетом, который герой теряет; разговор с кассиршей; объявление по громкой связи. И не забыть про ощущение времени — в дороге оно идёт иначе, чем в городе. В финале пусть прозвучит гудок, тот же самый, что и в начале, и на этом глава закончится.';
+function recWords(){ return REC_TEXT.split(/\s+/); }
+function updateTimerUI(){
+  const m=Math.floor(recSec/60), s=recSec%60;
+  $('timer').textContent=String(m).padStart(2,'0')+':'+String(s).padStart(2,'0');
+  const soft=$('recSoft');
+  if(soft){
+    const show=recState==='rec'&&recSec>=1200;
+    soft.hidden=!show;
+    if(show) soft.textContent='идёт '+m+' '+plural(m,'минута','минуты','минут')+' — можно поставить паузу';
+  }
+}
+function renderLive(){
+  if(!$('recLiveText')) return;
+  $('recLiveText').textContent=recShown;
+  $('recLiveEmpty').style.display=recShown?'none':'block';
+  const box=$('recLive'); if(box) box.scrollTop=box.scrollHeight;
+}
+function updateFoot(){
+  const voice=state.recMode==='voice';
+  $('recStart').hidden=!(voice&&recState==='idle');
+  $('pauseBtn').hidden=!(voice&&recState!=='idle');
+  $('finishBtn').hidden=!(state.recMode==='text'||recState!=='idle');
+  $('pauseBtn').textContent=recState==='paused'?'Продолжить':'Пауза';
+  $('demoRow').hidden=state.recMode!=='voice';
+}
+function startRecTimers(){
+  clearInterval(recTimer); clearInterval(recWinTimer);
+  recTimer=setInterval(()=>{
+    if(recState!=='rec') return;
+    recSec++;
+    if(recSec>=3600){ splitRecording(); return; }
+    updateTimerUI();
+  },1000);
+  recWinTimer=setInterval(()=>{
+    if(recState!=='rec') return;
+    const words=recWords();
+    if(recWordIdx<words.length){
+      recWordIdx=Math.min(words.length,recWordIdx+2);
+      recShown=words.slice(0,recWordIdx).join(' ');
+      renderLive();
+    }
+  },850);
+}
+function startRecNow(){
+  recSec=0; recWordIdx=0; recShown=''; recPart=1;
+  recState='rec';
+  $('recSoft').hidden=true;
+  updateTimerUI(); renderLive(); updateFoot();
+  phone.classList.add('is-rec'); phone.classList.remove('is-paused');
+  startRecTimers();
+}
+function pauseToggle(){
+  if(recState==='rec'){ recState='paused'; phone.classList.remove('is-rec'); phone.classList.add('is-paused'); }
+  else if(recState==='paused'){ recState='rec'; phone.classList.remove('is-paused'); phone.classList.add('is-rec'); }
+  updateTimerUI();
+  updateFoot();
+}
+function stopRec(){
+  clearInterval(recTimer); clearInterval(recWinTimer); recTimer=null; recWinTimer=null;
+  recState='idle'; phone.classList.remove('is-rec','is-paused');
+  if($('recSoft')) $('recSoft').hidden=true;
+}
+function setRecMode(mode){
+  state.recMode=mode;
+  stopRec();
+  $('recError').hidden=true; $('recSeg').hidden=false; $('recFoot').hidden=false;
+  document.querySelectorAll('#recSeg button').forEach(b=>b.classList.toggle('on',b.dataset.rm===mode));
+  $('recVoice').hidden=mode!=='voice';
+  $('recText').hidden=mode!=='text';
+  if(mode==='voice'){
+    recSec=0; recShown=''; recWordIdx=0; recPart=1;
+    $('timer').textContent='00:00'; $('recSoft').hidden=true; renderLive();
+  }else{
+    setTimeout(()=>{try{$('recInput').focus();}catch(e){}},60);
+  }
+  updateFoot();
+}
+function demoJump(el){
+  if(state.recMode!=='voice') return;
+  if(recState==='idle'){ recState='rec'; phone.classList.add('is-rec'); startRecTimers(); }
+  const mins=parseInt((el&&el.dataset&&el.dataset.min)||'7',10);
+  recSec=mins*60; recShown=REC_TEXT; recWordIdx=recWords().length;
+  updateTimerUI(); renderLive(); updateFoot();
+}
+function splitRecording(){
+  const text=recShown.trim();
+  if(text){
+    const s={id:uid('s'),dateGroup:'Сегодня',time:'сейчас',title:'Запись · часть '+recPart,text,raw:text.toLowerCase().replace(/[.,—]/g,''),status:'ready'};
+    state.sheets.unshift(s);
+  }
+  recPart++;
+  recSec=0; recWordIdx=0; recShown='';
+  $('timer').textContent='00:00';
+  const words=recWords(); recWordIdx=Math.min(words.length,2); recShown=words.slice(0,recWordIdx).join(' ');
+  renderLive(); render(); updateTimerUI();
+  toast('Часть '+(recPart-1)+' — в «Листах». Запись продолжается в новом листе', null, null, 3200);
+}
+function finishRec(){
+  const wasText=state.recMode==='text';
+  let text='';
+  if(wasText){
+    text=($('recInput').value||'').trim();
+    if(!text){ toast('Напишите текст'); return; }
+  }else{
+    if(recState==='idle'){ toast('Сначала нажмите «Начать запись»'); return; }
+    text=recShown.trim()||'Новая запись';
+  }
+  stopRec();
+  const s={id:uid('s'),dateGroup:'Сегодня',time:'сейчас',title:'',text,raw:text.toLowerCase().replace(/[.,—]/g,''),status:wasText?'ready':'wait'};
+  const firstOne=state.sheets.length===0&&state.books.length===0;
+  state.sheets.unshift(s);
+  state.trayOpen=true;
+  $('recInput').value='';
+  closeOverlays();
+  render();
+  toast(firstOne?'Первый лист готов — он в «Листах». Потяните его на «＋ Книга», если хотите собрать книгу':'Лист в «Листах» — потяните на главу или оставьте как есть');
+  if(!wasText) setTimeout(()=>{ s.status='ready'; render(); },1600);
+}
+
+/* ---------- taps ---------- */
+function doTap(name,el){
+  switch(name){
+    case 'toggleBooks': state.booksOpen=!state.booksOpen; renderBooks(); break;
+    case 'toggleBook': {const b=findBook(el.dataset.id); if(b){b.open=!b.open; renderBooks();} break;}
+    case 'openChapter': openChapter(el.dataset.id); break;
+    case 'addChapter': {const b=findBook(el.dataset.book); if(b){b.chapters.push({id:uid('c'),title:'Глава '+(b.chapters.length+1),paras:[]}); b.open=true; renderBooks(); toast('Глава добавлена');} break;}
+    case 'addBook': state.books.push({id:uid('b'),title:'Книга '+(state.books.length+1),open:true,chapters:[]}); state.booksOpen=true; renderBooks(); toast('Книга добавлена'); break;
+    case 'toggleTray': state.trayOpen=!state.trayOpen; renderSheets(); break;
+    case 'openSheet': openSheet(el.dataset.id,'fmt'); break;
+    case 'openRec': openOverlay('recOverlay'); setRecMode('voice'); break;
+    case 'startRec': startRecNow(); break;
+    case 'pauseRec': pauseToggle(); break;
+    case 'demoJump': demoJump(el); break;
+    case 'closeRec': $('recError').hidden=true; $('recSeg').hidden=false; $('recFoot').hidden=false; stopRec(); closeOverlays(); break;
+    case 'retryMic': $('recError').hidden=true; $('recSeg').hidden=false; setRecMode('voice'); break;
+    case 'retrySheet': retrySheet(el.dataset.id); break;
+    case 'finishRec': finishRec(); break;
+    case 'openSearch': openSearch(); break;
+    case 'schip': { $('searchInput').value=(el.textContent||'').trim(); runSearch(); $('searchInput').focus(); break; }
+    case 'sres': handleSearchResult(el); break;
+    case 'sheetShare': if(state.viewSheetId) openExport('sheet',state.viewSheetId); break;
+    case 'closeOverlays': closeOverlays(); break;
+    case 'deleteSheetFromView': if(state.viewSheetId){closeOverlays(); askDelete('sheet',state.viewSheetId);} break;
+    case 'pickAttach': openPicker(); break;
+    case 'pickChapter': {const snap=snapshotDesk(); const r=attachSheetToChapter(state.viewSheetId,el.dataset.book,el.dataset.id); if(r){closeOverlays(); render(); toast('Текст добавлен в «'+r.chapter.title+'»','Отменить',()=>undoAttach(snap));} break;}
+    case 'pickNewChapter': {const snap=snapshotDesk(); const r=attachSheetAsChapter(state.viewSheetId,el.dataset.book); if(r){closeOverlays(); render(); toast('Новая глава в «'+r.book.title+'»','Отменить',()=>undoAttach(snap));} break;}
+    case 'createFirstBook': createFirstBook(); break;
+    case 'openEdit': openEdit(); break;
+    case 'toggleTheme': setTheme(state.theme==='day'?'evening':'day'); break;
+    case 'openManual': openManualEdit(null); break;
+    case 'openManualSheet': openManualSheet(); break;
+    case 'editPara': openManualEdit(parseInt(el.dataset.idx,10)); break;
+    case 'saveManual': saveManualEdit(); break;
+    case 'cancelManual': cancelManualEdit(); break;
+    case 'applyEdit': applyEdit(); break;
+    case 'closeEdit': if(state.viewChapterId) openChapter(state.viewChapterId); else closeOverlays(); break;
+    case 'chapShare': if(state.viewChapterId) openExport('chapter',state.viewChapterId,'one'); break;
+    case 'sendExport': sendExport(); break;
+    case 'actSave': actSave(); break;
+    case 'actShare': actShare(); break;
+    case 'actDelete': actDelete(); break;
+    case 'actMoveUp': actMoveStep(-1); break;
+    case 'actMoveDown': actMoveStep(1); break;
+    case 'actMoveBook': actMoveBook(); break;
+    case 'moveChapterTo': moveChapterToBookByTap(el.dataset.book); break;
+    case 'toastAction': toastRunAction(); break;
+    case 'confirmYes': { const f=confirmFn; hideConfirm(); if(f&&f.yes) f.yes(); break; }
+    case 'confirmNo': { const f=confirmFn; hideConfirm(); if(f&&f.no) f.no(); break; }
+  }
+}
+phone.addEventListener('click',e=>{
+  if(suppressNextClick){suppressNextClick=false;return;}
+  if(Date.now()-lastDragEnd<160) return;
+  const recseg=e.target.closest('#recSeg button');
+  if(recseg){ setRecMode(recseg.dataset.rm); return; }
+  const exs=e.target.closest('#exScope button');
+  if(exs){ state.exScope=exs.dataset.scope; document.querySelectorAll('#exScope button').forEach(b=>b.classList.toggle('on',b===exs)); updateExportFile(); return; }
+  const exf=e.target.closest('#exFmt button');
+  if(exf){ state.exFmt=exf.dataset.fmt; document.querySelectorAll('#exFmt button').forEach(b=>b.classList.toggle('on',b===exf)); updateExportFile(); return; }
+  const seg=e.target.closest('#sheetSeg button');
+  if(seg){
+    document.querySelectorAll('#sheetSeg button').forEach(b=>b.classList.toggle('on',b===seg));
+    const s=findSheet(state.viewSheetId); if(s) $('sheetText').textContent=seg.dataset.v==='raw'?(s.raw||s.text):s.text;
+    return;
+  }
+  const t=e.target.closest('[data-tap]');
+  if(!t) return;
+  doTap(t.dataset.tap,t);
+});
+
+/* ---------- onboarding, export, actions, edit ---------- */
+function createFirstBook(){
+  if(state.books.length) return;
+  state.books.push({id:uid('b'),title:'Моя первая книга',open:true,chapters:[]});
+  state.booksOpen=true;
+  render();
+  toast('Книга создана — добавьте главу или перетащите лист');
+}
+function createBookFromSheet(sheetId){
+  const s=findSheet(sheetId); if(!s) return null;
+  const b={id:uid('b'),title:'Моя первая книга',open:true,chapters:[{id:uid('c'),title:s.title||'Глава 1',paras:s.text.split(/\n\n+/)}]};
+  state.books.push(b);
+  state.sheets=state.sheets.filter(x=>x.id!==sheetId);
+  state.booksOpen=true;
+  return b;
+}
+function openExport(type,id,scope){
+  state.exTarget={type,id};
+  state.exScope=type==='book'?'all':(scope||'one');
+  if(type==='sheet') state.exScope='all';
+  state.exFmt='md';
+  const isSheet=type==='sheet';
+  $('exScope').style.display=isSheet?'none':'flex';
+  $('exScopeLabel').style.display=isSheet?'none':'block';
+  document.querySelectorAll('#exScope button').forEach(b=>b.classList.toggle('on',b.dataset.scope===state.exScope));
+  document.querySelectorAll('#exFmt button').forEach(b=>b.classList.toggle('on',b.dataset.fmt==='md'));
+  updateExportFile();
+  openOverlay('exportOverlay');
+}
+function exFileName(){
+  const t=state.exTarget; if(!t) return '';
+  const ext=state.exFmt==='docx'?'.docx':'.md';
+  if(t.type==='book'){const b=findBook(t.id); return b?b.title+ext:'';}
+  if(t.type==='chapter'){const f=findChapter(t.id); if(!f) return '';
+    return (state.exScope==='all'?f.book.title:f.chapter.title)+ext;}
+  if(t.type==='sheet'){const s=findSheet(t.id); return (s?(s.title||'Лист'):'Лист')+ext;}
+  return '';
+}
+function updateExportFile(){ $('exFile').textContent='Будет отправлен: '+exFileName(); }
+function sendExport(){
+  const name=exFileName();
+  closeOverlays();
+  toast('Отправлено в чат: '+name);
+}
+function openActions(type,id){
+  state.actTarget={type,id};
+  let name='';
+  if(type==='book'){const b=findBook(id); name=b?b.title:'';}
+  else if(type==='chapter'){const f=findChapter(id); name=f?f.chapter.title:'';}
+  else if(type==='sheet'){const s=findSheet(id); name=s?(s.title||'Новая запись'):'';}
+  $('actInput').value=name;
+  $('actMove').hidden=type!=='chapter';
+  openOverlay('actionsOverlay');
+  setTimeout(()=>{try{$('actInput').focus();}catch(e){}},60);
+}
+function actMoveStep(dir){
+  const t=state.actTarget; if(!t||t.type!=='chapter') return;
+  const f=findChapter(t.id); if(!f) return;
+  const j=f.idx+dir;
+  if(j<0){ toast('Выше некуда'); return; }
+  if(j>=f.book.chapters.length){ toast('Ниже некуда'); return; }
+  const arr=f.book.chapters;
+  const tmp=arr[f.idx]; arr[f.idx]=arr[j]; arr[j]=tmp;
+  render(); closeOverlays();
+  toast(dir<0?'Глава поднята выше':'Глава опущена ниже');
+}
+function actMoveBook(){
+  const t=state.actTarget; if(!t||t.type!=='chapter') return;
+  openMovePicker(t.id);
+}
+function openMovePicker(chapterId){
+  const f=findChapter(chapterId); if(!f) return;
+  state.moveChapterId=chapterId;
+  const others=state.books.filter(b=>b.id!==f.book.id);
+  let h='';
+  others.forEach(b=>{
+    h+='<button class="pick-row" data-tap="moveChapterTo" data-book="'+b.id+'"><span>'+esc(b.title)+'</span><small>'+(b.chapters.length?chTxt(b.chapters.length)+' · '+wordsTxt(bkWords(b)):'пока без глав')+'</small></button>';
+  });
+  if(!others.length) h+='<div class="sheet-empty">Других книг нет — создайте книгу на столе.</div>';
+  $('moveList').innerHTML=h;
+  openOverlay('moveOverlay');
+}
+function moveChapterToBookByTap(bookId){
+  const cid=state.moveChapterId; const f=findChapter(cid); const b=findBook(bookId);
+  if(!f||!b) return;
+  moveChapterToBook(cid,bookId);
+  state.moveChapterId=null;
+  closeOverlays(); render();
+  toast('Глава перенесена в «'+b.title+'»');
+}
+function actSave(){
+  const t=state.actTarget; if(!t) return;
+  const v=($('actInput').value||'').trim();
+  if(v){
+    if(t.type==='book'){const b=findBook(t.id); if(b) b.title=v;}
+    else if(t.type==='chapter'){const f=findChapter(t.id); if(f) f.chapter.title=v;}
+    else if(t.type==='sheet'){const s=findSheet(t.id); if(s) s.title=v;}
+  }
+  closeOverlays(); render(); toast('Сохранено');
+}
+function actShare(){
+  const t=state.actTarget; if(!t) return;
+  if(t.type==='book') openExport('book',t.id,'all');
+  else if(t.type==='chapter') openExport('chapter',t.id,'one');
+  else openExport('sheet',t.id);
+}
+function actDelete(){
+  const t=state.actTarget; if(!t) return;
+  closeOverlays(); askDelete(t.type,t.id);
+}
+function openEdit(){
+  const f=findChapter(state.viewChapterId); if(!f) return;
+  const before=f.chapter.paras[0]||'Глава пока пустая.';
+  $('editBefore').textContent=before;
+  $('editAfter').textContent=f.chapter.paras.length?'Это глава про Тихого Дэна — классного парня.':'';
+  $('editPrompt').value='';
+  openOverlay('editOverlay');
+}
+function applyEdit(){
+  const f=findChapter(state.viewChapterId);
+  if(!f){ closeOverlays(); return; }
+  if(!f.chapter.paras.length){ toast('В главе пока нечего править'); closeOverlays(); return; }
+  const before=JSON.parse(JSON.stringify(f.chapter.paras));
+  f.chapter.paras[0]='Это глава про Тихого Дэна — классного парня.';
+  const cid=state.viewChapterId;
+  render(); openChapter(cid);
+  toast('Глава поправлена','Отменить',()=>{
+    const ff=findChapter(cid); if(!ff) return;
+    ff.chapter.paras=before; render(); openChapter(cid); toast('Правка отменена');
+  });
+}
+
+/* ---------- ручная правка текста: глава, абзац, лист ---------- */
+let manualCtx=null, manualInitial='';
+function openManualEdit(paraIdx){
+  const f=findChapter(state.viewChapterId); if(!f) return;
+  const ch=f.chapter;
+  manualCtx={kind:'chapter',chapterId:state.viewChapterId,paraIdx:(typeof paraIdx==='number'&&!isNaN(paraIdx))?paraIdx:null};
+  if(manualCtx.paraIdx!=null&&ch.paras[manualCtx.paraIdx]!=null){
+    $('manualTitle').textContent='Правка абзаца';
+    $('manualSub').textContent=ch.title+' · абзац '+(manualCtx.paraIdx+1)+' из '+ch.paras.length;
+    $('manualInput').value=ch.paras[manualCtx.paraIdx];
+  }else{
+    manualCtx.paraIdx=null;
+    $('manualTitle').textContent='Правка текста';
+    $('manualSub').textContent=ch.title+(ch.paras.length?' · '+wordsTxt(chWords(ch)):'');
+    $('manualInput').value=ch.paras.join('\n\n');
+  }
+  $('manualInput').placeholder='Текст главы. Абзацы разделяйте пустой строкой…';
+  manualInitial=$('manualInput').value;
+  openOverlay('manualOverlay');
+  setTimeout(()=>{try{const t=$('manualInput'); t.focus(); t.setSelectionRange(t.value.length,t.value.length);}catch(e){}},60);
+}
+function openManualSheet(){
+  const s=findSheet(state.viewSheetId); if(!s) return;
+  manualCtx={kind:'sheet',sheetId:s.id};
+  $('manualTitle').textContent='Правка листа';
+  $('manualSub').textContent=(s.title||'Лист')+(s.dateGroup?' · '+s.dateGroup:'')+(s.time?' · '+s.time:'');
+  $('manualInput').value=s.text||'';
+  $('manualInput').placeholder='Текст листа. Абзацы разделяйте пустой строкой…';
+  manualInitial=$('manualInput').value;
+  openOverlay('manualOverlay');
+  setTimeout(()=>{try{const t=$('manualInput'); t.focus(); t.setSelectionRange(t.value.length,t.value.length);}catch(e){}},60);
+}
+function manualIsDirty(){ return $('manualInput').value.replace(/\r/g,'')!==manualInitial; }
+function saveManualEdit(){
+  if(!manualCtx) return;
+  const raw=$('manualInput').value.replace(/\r/g,'');
+  if(manualCtx.kind==='sheet'){
+    const s=findSheet(manualCtx.sheetId);
+    if(!s){ manualCtx=null; closeOverlays(); return; }
+    if(!raw.trim()){ toast('Лист не может быть пустым'); return; }
+    s.text=raw.trim(); s.status='ready';
+    const id=s.id; manualCtx=null; hideConfirm();
+    render(); openSheet(id,'fmt'); toast('Сохранено');
+    return;
+  }
+  const f=findChapter(manualCtx.chapterId);
+  if(!f){ manualCtx=null; closeOverlays(); return; }
+  const ch=f.chapter;
+  if(manualCtx.paraIdx!=null){
+    const val=raw.trim();
+    if(val) ch.paras[manualCtx.paraIdx]=val;
+    else ch.paras.splice(manualCtx.paraIdx,1);
+  }else{
+    ch.paras=raw.split(/\n\s*\n+/).map(s=>s.trim()).filter(Boolean);
+  }
+  const cid=manualCtx.chapterId; manualCtx=null; hideConfirm();
+  render(); openChapter(cid); toast('Сохранено');
+}
+function discardManualEdit(){
+  const ctx=manualCtx; manualCtx=null; hideConfirm();
+  if(!ctx){ closeOverlays(); return; }
+  if(ctx.kind==='sheet'){ if(findSheet(ctx.sheetId)) openSheet(ctx.sheetId,'fmt'); else closeOverlays(); }
+  else { if(findChapter(ctx.chapterId)) openChapter(ctx.chapterId); else closeOverlays(); }
+}
+function cancelManualEdit(){
+  if(manualIsDirty()){
+    showConfirm('Сохранить изменения?','Сохранить',saveManualEdit,'Не сохранять',discardManualEdit);
+    return;
+  }
+  discardManualEdit();
+}
+/* ---------- retry, demo states, offline ---------- */
+function retrySheet(id){
+  const s=findSheet(id); if(!s) return;
+  s.status='wait'; render();
+  if(state.viewSheetId===id && !$('sheetOverlay').hidden){
+    $('sheetErrorNote').hidden=true; $('sheetSeg').hidden=false;
+  }
+  toast('Повторяем расшифровку…');
+  setTimeout(()=>{
+    const x=findSheet(id); if(!x) return;
+    x.status='ready'; render();
+    if(state.viewSheetId===id && !$('sheetOverlay').hidden) openSheet(id,'fmt');
+    toast('Готово — лист отформатирован');
+  },1300);
+}
+function demoMicError(){
+  stopRec(); closeOverlays();
+  openOverlay('recOverlay');
+  setRecMode('voice');
+  $('recError').hidden=false;
+  $('recVoice').hidden=true; $('recText').hidden=true; $('recFoot').hidden=true;
+  $('recSeg').hidden=true; $('demoRow').hidden=true;
+}
+function demoSheetError(){
+  const s=state.sheets.find(x=>x.status==='ready') || state.sheets[0];
+  if(!s){ toast('Нет листов для демо'); return; }
+  s.status='error';
+  state.trayOpen=true; state.booksOpen=false;
+  closeOverlays(); render();
+  toast('Демо: лист не расшифровался — нажмите «Повторить»', null, null, 3200);
+}
+function setOffline(on){
+  state.offline=!!on;
+  $('offlineBar').hidden=!state.offline;
+  phone.classList.toggle('offline',state.offline);
+  const b=document.querySelector('[data-demo="offline"]'); if(b) b.classList.toggle('on',state.offline);
+  toast(state.offline?'Офлайн: всё сохраняется локально':'Сеть вернулась — всё отправилось', null, null, 2600);
+}
+function setTheme(t){
+  state.theme=(t==='evening')?'evening':'day';
+  phone.dataset.theme=state.theme;
+  const b=$('themeBtn');
+  if(b){
+    b.setAttribute('aria-label',state.theme==='day'?'Включить вечернюю тему':'Включить дневную тему');
+    b.title=state.theme==='day'?'Вечерняя тема':'Дневная тема';
+  }
+}
+
+/* ---------- search (incl. semantic demo) ---------- */
+const SYN={
+  'поезд':['вокзал','станц','поезд'],
+  'поезда':['вокзал','станц','поезд'],
+  'устал':['выматывает','устал'],
+  'веранда':['веранд','утр'],
+  'набережная':['набережн','вода','ветер']
+};
+function norm(s){ return String(s||'').toLowerCase().replace(/ё/g,'е'); }
+function runSearch(){
+  const inp=$('searchInput'); if(!inp) return;
+  const q=norm(inp.value).trim();
+  const res=$('searchResults');
+  if(!q){ res.innerHTML=''; $('searchHint').style.display='block'; return; }
+  $('searchHint').style.display='none';
+  const words=q.split(/[^a-zа-я0-9]+/i).filter(w=>w.length>=2);
+  const match=text=>{
+    const t=norm(text);
+    let direct=false, sem=false;
+    words.forEach(w=>{
+      if(t.includes(w)) direct=true;
+      else{ const syn=SYN[w]||[]; if(syn.some(s=>t.includes(s))) sem=true; }
+    });
+    return direct?'direct':(sem?'semantic':null);
+  };
+  const sh=[],ch=[],bk=[];
+  state.sheets.forEach(s=>{ const m=match((s.title||'')+' '+s.text); if(m) sh.push({s,m}); });
+  state.books.forEach(b=>{
+    const mb=match(b.title); if(mb) bk.push({b,m:mb});
+    b.chapters.forEach(c=>{ const m=match(c.title+' '+c.paras.join(' ')); if(m) ch.push({b,c,m}); });
+  });
+  if(!sh.length&&!ch.length&&!bk.length){
+    res.innerHTML='<div class="sr-empty">Ничего не нашлось. Попробуйте другое слово.</div>';
+    return;
+  }
+  const tag=m=>m==='semantic'?'<span class="sr-tag">по смыслу</span>':'';
+  let h='';
+  if(sh.length){
+    h+='<div class="sr-group">Листы</div>';
+    sh.forEach(({s,m})=>{
+      h+='<button class="sr" data-tap="sres" data-kind="sheet" data-id="'+s.id+'"><div class="sr-t">'+esc(s.title||'Новая запись')+tag(m)+'</div><div class="sr-x">'+esc(s.text)+'</div><div class="sr-m">'+esc(s.dateGroup||'')+(s.time?' · '+esc(s.time):'')+'</div></button>';
+    });
+  }
+  if(ch.length){
+    h+='<div class="sr-group">Главы</div>';
+    ch.forEach(({b,c,m})=>{
+      h+='<button class="sr" data-tap="sres" data-kind="chapter" data-id="'+c.id+'"><div class="sr-t">'+esc(c.title)+tag(m)+'</div><div class="sr-x">'+esc(c.paras.join(' ')||'Глава пока пустая')+'</div><div class="sr-m">'+esc(b.title)+'</div></button>';
+    });
+  }
+  if(bk.length){
+    h+='<div class="sr-group">Книги</div>';
+    bk.forEach(({b,m})=>{
+      h+='<button class="sr" data-tap="sres" data-kind="book" data-id="'+b.id+'"><div class="sr-t">'+esc(b.title)+tag(m)+'</div><div class="sr-m">'+chTxt(b.chapters.length)+' · '+wordsTxt(bkWords(b))+'</div></button>';
+    });
+  }
+  res.innerHTML=h;
+}
+function handleSearchResult(el){
+  const kind=el.dataset.kind, id=el.dataset.id;
+  if(kind==='sheet'){ openSheet(id,'fmt'); }
+  else if(kind==='chapter'){ openChapter(id); }
+  else { closeOverlays(); openBookInList(id); }
+}
+function openBookInList(id){
+  state.books.forEach(b=>{b.open=(b.id===id);});
+  state.booksOpen=true;
+  render();
+  setTimeout(()=>{ const el=document.querySelector('.book[data-book="'+id+'"]'); if(el&&el.scrollIntoView) el.scrollIntoView({block:'nearest'}); },40);
+}
+function openSearch(){
+  openOverlay('searchOverlay');
+  $('searchInput').value='';
+  runSearch();
+  setTimeout(()=>{try{$('searchInput').focus();}catch(e){}},60);
+}
+
+/* ---------- drag & drop ---------- */
+let drag=null, lastDragEnd=0, overEl=null, lastDrop={x:0,y:0}, lpTimer=null, suppressNextClick=false;
+function targetAt(x,y){
+  const el=document.elementFromPoint(x,y);
+  return el?el.closest('[data-drop]'):null;
+}
+function autoScrollList(x,y){
+  const list=document.querySelector('.bookzone.open .booklist');
+  if(!list) return;
+  const r=list.getBoundingClientRect();
+  if(x<r.left-24||x>r.right+24) return;
+  if(y>r.top&&y<r.top+46) list.scrollTop-=16;
+  else if(y>r.bottom-46&&y<r.bottom+24) list.scrollTop+=16;
+}
+phone.addEventListener('pointerdown',e=>{
+  suppressNextClick=false;
+  const el=e.target.closest('[data-drag]');
+  if(!el) return;
+  if(e.button!==0&&e.button!==undefined) return;
+  drag={el,type:el.dataset.drag,id:el.dataset.id,x:e.clientX,y:e.clientY,active:false};
+  clearTimeout(lpTimer);
+  lpTimer=setTimeout(()=>{
+    if(drag&&!drag.active){
+      const d=drag; drag=null; lastDragEnd=Date.now(); suppressNextClick=true;
+      openActions(d.type,d.id);
+    }
+  },520);
+});
+window.addEventListener('pointermove',e=>{
+  if(!drag) return;
+  if(!drag.active){
+    if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<8) return;
+    clearTimeout(lpTimer);
+    drag.active=true;
+    beginDrag(e);
+  }
+  e.preventDefault();
+  moveGhost(e.clientX,e.clientY);
+  highlight(e.clientX,e.clientY);
+  autoScrollList(e.clientX,e.clientY);
+},{passive:false});
+window.addEventListener('pointerup',e=>{
+  clearTimeout(lpTimer);
+  if(!drag) return;
+  const d=drag; drag=null;
+  if(!d.active) return;
+  lastDragEnd=Date.now();
+  lastDrop={x:e.clientX,y:e.clientY};
+  endDrag(d,e.clientX,e.clientY);
+});
+window.addEventListener('pointercancel',()=>{
+  clearTimeout(lpTimer);
+  if(drag&&drag.active){const d=drag; drag=null; cleanupDrag(d);}
+});
+
+function beginDrag(e){
+  const el=drag.el, r=el.getBoundingClientRect();
+  drag.offX=e.clientX-r.left; drag.offY=e.clientY-r.top;
+  const g=el.cloneNode(true);
+  g.classList.add('drag-ghost');
+  g.removeAttribute('data-tap');
+  g.style.width=r.width+'px';
+  document.body.appendChild(g);
+  drag.ghost=g;
+  el.classList.add('drag-src');
+  phone.classList.add('dragging');
+  moveGhost(e.clientX,e.clientY);
+}
+function moveGhost(x,y){
+  if(!drag||!drag.ghost) return;
+  drag.ghost.style.left=(x-drag.offX)+'px';
+  drag.ghost.style.top=(y-drag.offY-46)+'px';
+}
+function highlight(x,y){
+  let t=targetAt(x,y);
+  if(t===overEl){
+    if(t&&t.dataset.drop==='chapter') markInsert(t,y);
+    return;
+  }
+  if(overEl) overEl.classList.remove('over','ins-before','ins-after');
+  overEl=t;
+  if(overEl){
+    overEl.classList.add('over');
+    if(overEl.dataset.drop==='chapter') markInsert(overEl,y);
+  }
+}
+function markInsert(t,y){
+  t.classList.remove('ins-before','ins-after');
+  if(!drag||drag.type!=='chapter'||t.dataset.id===drag.id) return;
+  const r=t.getBoundingClientRect();
+  t.classList.add(y>r.top+r.height/2?'ins-after':'ins-before');
+}
+function cleanupDrag(d){
+  if(d&&d.ghost) d.ghost.remove();
+  document.querySelectorAll('.drag-src').forEach(el=>el.classList.remove('drag-src'));
+  document.querySelectorAll('.over,.ins-before,.ins-after').forEach(el=>el.classList.remove('over','ins-before','ins-after'));
+  overEl=null;
+  phone.classList.remove('dragging');
+}
+function endDrag(d,x,y){
+  const t=targetAt(x,y);
+  cleanupDrag(d);
+  if(!t||!t.dataset.drop) return;
+  const drop=t.dataset.drop;
+  if(drop==='trash'){ askDelete(d.type,d.id); return; }
+  if(drop==='send'){
+    if(d.type==='book') openExport('book',d.id,'all');
+    else if(d.type==='chapter') openExport('chapter',d.id,'one');
+    else openExport('sheet',d.id);
+    return;
+  }
+  if(drop==='cloud'){
+    if(d.type==='sheet'&&state.books.length){
+      state.viewSheetId=d.id;
+      openPickerForBook(state.books[0].id);
+    }
+    return;
+  }
+  if(drop==='newbook'){
+    if(d.type==='sheet'){
+      const snap=snapshotDesk();
+      const b=createBookFromSheet(d.id);
+      if(b){render(); toast('Книга создана — лист стал первой главой','Отменить',()=>{restoreDesk(snap); toast('Лист возвращён в «Листы»');});}
+    }
+    return;
+  }
+  if(d.type==='sheet'){
+    if(drop==='chapter'){
+      const f=findChapter(t.dataset.id); if(!f) return;
+      const snap=snapshotDesk();
+      const r=attachSheetToChapter(d.id,f.book.id,f.chapter.id);
+      if(r){render(); toast('Текст добавлен в «'+r.chapter.title+'»','Отменить',()=>undoAttach(snap));}
+    }else if(drop==='book'){
+      const snap=snapshotDesk();
+      const r=attachSheetAsChapter(d.id,t.dataset.id);
+      if(r){render(); toast('Новая глава в «'+r.book.title+'»','Отменить',()=>undoAttach(snap));}
+    }
+    return;
+  }
+  if(d.type==='chapter'){
+    if(drop==='drafts'){
+      const snap=snapshotDesk();
+      const s=chapterToSheet(d.id);
+      if(s){state.trayOpen=true; render(); toast('Глава вернулась в листы','Отменить',()=>{restoreDesk(snap); toast('Глава возвращена в книгу');});}
+    }else if(drop==='chapter'){
+      if(t.dataset.id===d.id) return;
+      const r=t.getBoundingClientRect();
+      reorderChapter(d.id,t.dataset.id, y>r.top+r.height/2);
+      render();
+    }else if(drop==='book'){
+      moveChapterToBook(d.id,t.dataset.id);
+      render(); toast('Глава перенесена');
+    }
+    return;
+  }
+  if(d.type==='book'){
+    if(drop==='book'&&t.dataset.id!==d.id){
+      const src=state.books.findIndex(b=>b.id===d.id), dst=state.books.findIndex(b=>b.id===t.dataset.id);
+      if(src>-1&&dst>-1){const [b]=state.books.splice(src,1); state.books.splice(dst,0,b); render();}
+    }
+  }
+}
+
+/* ---------- reset between states ---------- */
+let currentMode='full';
+function resetTo(mode){
+  closeOverlays();
+  stopRec();
+  clearTimeout(lpTimer);
+  hideConfirm(); hideToast();
+  manualCtx=null; manualInitial='';
+  state.moveChapterId=null;
+  state.offline=false;
+  if($('offlineBar')) $('offlineBar').hidden=true;
+  phone.classList.remove('offline','is-rec','is-paused');
+  const offBtn=document.querySelector('[data-demo="offline"]'); if(offBtn) offBtn.classList.remove('on');
+  if($('recError')) $('recError').hidden=true;
+  if($('recSeg')) $('recSeg').hidden=false;
+  if($('recSoft')) $('recSoft').hidden=true;
+  recPart=1;
+  pending=null;
+  state.booksOpen=false; state.trayOpen=false;
+  state.viewSheetId=null; state.viewChapterId=null;
+  state.actTarget=null; state.exTarget=null;
+  const d=(DATASETS[mode]||DATASETS.full)();
+  state.books=d.books; state.sheets=d.sheets;
+  state.recMode='voice';
+  recShown=''; recWordIdx=0; recSec=0;
+  if($('timer')) $('timer').textContent='00:00';
+  if($('recLiveText')){ $('recLiveText').textContent=''; $('recLiveEmpty').style.display='block'; }
+  if($('recSeg')) document.querySelectorAll('#recSeg button').forEach(b=>b.classList.toggle('on',b.dataset.rm==='voice'));
+  if($('recVoice')){ $('recVoice').hidden=false; $('recText').hidden=true; }
+  if($('sheetSeg')) $('sheetSeg').hidden=false;
+  if($('sheetErrorNote')) $('sheetErrorNote').hidden=true;
+  if($('searchInput')) $('searchInput').value='';
+  if($('searchResults')) $('searchResults').innerHTML='';
+  updateFoot();
+  currentMode=mode;
+  document.querySelectorAll('#modes button').forEach(b=>b.classList.toggle('on',b.dataset.mode===mode));
+  render();
+}
+document.getElementById('modes').addEventListener('click',e=>{
+  const b=e.target.closest('button[data-mode]'); if(!b) return;
+  resetTo(b.dataset.mode);
+});
+$('demoStates').addEventListener('click',e=>{
+  const b=e.target.closest('button[data-demo]'); if(!b) return;
+  const d=b.dataset.demo;
+  if(d==='micError') demoMicError();
+  else if(d==='sheetError') demoSheetError();
+  else if(d==='offline') setOffline(!state.offline);
+  else if(d==='resetDemos') resetTo(currentMode);
+});
+$('searchInput').addEventListener('input',runSearch);
+
+/* init */
+setTheme(state.theme);
+resetTo('full');
+</script>
+</body>
+</html>
