@@ -1004,7 +1004,7 @@ function ChapterTextView({
           <span>Диктовать</span>
         </Link>
         <Link
-          className="button button--secondary chapter-view__edit"
+          className="button button--secondary theme-desk-btn chapter-view__edit"
           to={PATHS.edit(chapter.id)}
         >
           <Icon name="auto_fix_high" />
@@ -1013,7 +1013,7 @@ function ChapterTextView({
         {/* Открывает экран экспорта с предвыбором этой книги и главы (T-016):
             файл уйдёт в чат бота, активная глава при этом не меняется. */}
         <Link
-          className="button button--secondary chapter-view__export"
+          className="button button--secondary theme-desk-btn chapter-view__export"
           to={exportFromChapter(bookId, chapter.id)}
           aria-label="Экспорт"
         >

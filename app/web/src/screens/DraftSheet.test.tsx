@@ -138,8 +138,10 @@ describe("шторка «Просмотр черновика»: состав и 
     });
     expect(titleHeading).toHaveClass(
       "drafts__sheet-title",
+      "drafts__sheet-title--untitled",
       "theme-paper-ink-2",
     );
+    expect(titleHeading).not.toHaveClass("theme-paper-ink");
     const editTitle = within(dialog).getByRole("button", {
       name: "Изменить название черновика",
     });
@@ -274,9 +276,17 @@ describe("шторка «Просмотр черновика»: название
     const first = lastCall(server, path, "PATCH");
     expect(JSON.parse(first.body ?? "{}")).toEqual({ title: "  Новое имя  " });
     expect(first.headers.get(IDEMPOTENCY_HEADER)).toBeNull();
-    expect(
-      await within(dialog).findByText("Новое имя"),
-    ).toBeInTheDocument();
+    const renamedHeading = await within(dialog).findByRole("heading", {
+      name: "Новое имя",
+    });
+    expect(renamedHeading).toHaveClass(
+      "drafts__sheet-title",
+      "theme-paper-ink",
+    );
+    expect(renamedHeading).not.toHaveClass(
+      "drafts__sheet-title--untitled",
+      "theme-paper-ink-2",
+    );
     expect(
       within(dialog).queryByRole("textbox", { name: "Название черновика" }),
     ).toBeNull();
@@ -1075,9 +1085,10 @@ describe("шторка «Просмотр черновика»: форматир
     const call = lastCall(server, path, "POST");
     expect(JSON.parse(call.body ?? "{}")).toEqual({});
     expect(call.headers.get(IDEMPOTENCY_HEADER)).toMatch(UUID_PATTERN);
-    expect(
-      await within(dialog).findByText("В очереди на форматирование"),
-    ).toBeInTheDocument();
+    const queuedStatus = await within(dialog).findByText(
+      "В очереди · форматируется",
+    );
+    expect(queuedStatus).toHaveClass("theme-active-badge");
     expect(
       within(dialog).queryByRole("button", { name: "Отформатировать" }),
     ).toBeNull();

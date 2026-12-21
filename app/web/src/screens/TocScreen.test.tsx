@@ -1381,12 +1381,21 @@ describe("«Оглавление»: выбор, переименование и 
     expect(await screen.findByText("Глава А")).toBeInTheDocument();
     expect(headerBookTitle()).toBe("Первая книга");
 
+    // Активная книга стоит первой карточкой и поднимается анимацией макета.
+    expect(bookRows()[0]).toHaveClass("book", "book-rising", "lamp-active");
+    expect(bookRows()[1]).toHaveClass("book", "lamp-shadow-card");
+
     await user.click(bookButton("Вторая книга", /^Выбрать/u));
 
     await waitFor(() => {
       expect(bookBadge("Вторая книга")).not.toBeNull();
     });
     expect(bookBadge("Первая книга")).toBeNull();
+    // После выбора активная книга поднимается наверх и остаётся одна.
+    expect(bookRows()[0]).toContainElement(bookCard("Вторая книга"));
+    expect(bookRows()[0]).toHaveClass("book", "book-rising", "lamp-active");
+    expect(bookRows()[1]).toHaveClass("book", "lamp-shadow-card");
+    expect(screen.getAllByText("Вторая книга")).not.toHaveLength(0);
     expect(
       within(bookCard("Первая книга")).getByRole("button", { name: /^Выбрать/u }),
     ).toBeInTheDocument();

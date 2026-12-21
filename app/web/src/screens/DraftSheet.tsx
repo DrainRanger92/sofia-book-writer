@@ -103,7 +103,7 @@ export const NO_TARGET_LABEL = "Цель не выбрана";
 
 const STATUS_UNCONFIRMED = "Не подтверждено";
 const STATUS_DRAFT = "Черновик";
-const STATUS_QUEUED = "В очереди на форматирование";
+const STATUS_QUEUED = "В очереди · форматируется";
 const STATUS_RUNNING = "Форматируется…";
 const STATUS_READY = "Готово: выберите вариант";
 const STATUS_FAILED = "Ошибка форматирования";
@@ -237,7 +237,9 @@ export function DraftStatusBadges({
           <StatusBadge
             tone={badgeTone(draftStageTone)}
             dot={false}
-            className={`drafts__stage drafts__stage--${draftStageTone}`}
+            className={`drafts__stage drafts__stage--${draftStageTone}${
+              draftStageTone === "busy" ? " theme-active-badge" : ""
+            }`}
           >
             {draftStage}
           </StatusBadge>
@@ -245,7 +247,9 @@ export function DraftStatusBadges({
       ) : (
         <StatusBadge
           tone={badgeTone(status.tone)}
-          className={`drafts__status drafts__status--${status.tone}`}
+          className={`drafts__status drafts__status--${status.tone}${
+            status.tone === "busy" ? " theme-active-badge" : ""
+          }`}
         >
           {status.primary}
         </StatusBadge>
@@ -751,6 +755,7 @@ export function DraftSheet({
   };
 
   const titleLabel = draftTitleLabel(item.title);
+  const untitledTitle = (item.title?.trim() ?? "") === "";
   const variantHintId = `${fieldId}-variant-hint`;
   const showFormatAction =
     item.formatStatus === "idle" || item.formatStatus === "failed";
@@ -909,7 +914,13 @@ export function DraftSheet({
                   setNotice(null);
                 }}
               >
-                <h2 className="drafts__sheet-title theme-paper-ink-2">
+                <h2
+                  className={
+                    untitledTitle
+                      ? "drafts__sheet-title drafts__sheet-title--untitled theme-paper-ink-2"
+                      : "drafts__sheet-title theme-paper-ink"
+                  }
+                >
                   {titleLabel}
                 </h2>
                 <span

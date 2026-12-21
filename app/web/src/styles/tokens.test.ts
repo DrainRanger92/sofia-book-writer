@@ -1424,6 +1424,20 @@ describe("вёрстка экранов «Черновики», «Правка»
     expect(ruleBody(COMPONENTS, ".drafts__card-title--untitled")).toMatch(
       /font-style:\s*italic/,
     );
+    // Заголовок в шторке: именованный — чернилами бумаги без курсива,
+    // «Без названия» — курсивом и вторичными чернилами (макет).
+    expect(ruleBody(COMPONENTS, ".drafts__sheet-title")).toMatch(
+      /color:\s*var\(--paper-ink\)/,
+    );
+    expect(ruleBody(COMPONENTS, ".drafts__sheet-title")).not.toMatch(
+      /font-style:\s*italic/,
+    );
+    const untitledSheetTitle = ruleBody(
+      COMPONENTS,
+      ".drafts__sheet-title--untitled",
+    );
+    expect(untitledSheetTitle).toMatch(/color:\s*var\(--paper-ink-2\)/);
+    expect(untitledSheetTitle).toMatch(/font-style:\s*italic/);
 
     const status = ruleBody(COMPONENTS, ".drafts__status");
     expect(status).toMatch(/border-radius:\s*var\(--radius-pill\)/);

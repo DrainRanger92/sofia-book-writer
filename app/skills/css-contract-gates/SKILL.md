@@ -166,3 +166,14 @@ T-008 обновил `tokens.test.ts` (+88/−18) в том же пакете, �
   стилей), `context-budget`, `cycle-cost-audit`.
 - Факты: `055`, `121`, `130`, `162`, `164`, `165`, `166`, `167`, `177`, `180`,
   `182`, `184`; ADR-062, ADR-066, ADR-080, ADR-087, ADR-089, ADR-090, ADR-091.
+
+- **Циклы T-011/T-012 (010):** «Экспорт» 1:1 — `tokens.test.ts` (+50/−32)
+  обновлён одним пакетом с CSS (+72/−75, новые `.export__card`/пилюли/селектор
+  и удалённые `.export__option*`/`.export__summary`/`.export__preview*`) —
+  0 красных при 5 гейтах; T-012 — `tokens.test.ts` +14 и `ui-gates` +753/−60
+  ловили расхождения покоя (неоднозначные `getByText` «Активная» у книги и
+  главы, `role=tab`, мета «Глава · время»), но проверка «Диктовки» в jsdom
+  потребовала стаба `MediaRecorder`/`navigator.mediaDevices`; удаление
+  документированных файлов (`edit-render.tsx`, `EditScreen.tsx`,
+  `EditPreviewScreen.tsx`) ловил не CSS-, а `test/docs.test.ts` (факты
+  `191`–`192`, ADR-094/095).

@@ -1,28 +1,28 @@
 /**
- * Рендер экранов правки в тестах (T-015).
+ * Рендер шторки «Правка главы» и предпросмотра в тестах (010/T-012).
  *
- * Экраны получают настоящий `ApiClientProvider` с фейковым `fetchImpl`, а
- * экран правки — ещё и `VoiceRecorder`/`AudioUploader` пропсами, поэтому тест не
- * использует ни микрофон, ни XHR, ни сеть. Маршруты повторяют `routes.tsx`,
- * чтобы `useParams`, `Header.backTo` и переходы между `/chapters/:id/edit`,
- * `/edits/:editId` и `/chapters/:id` работали как в приложении: после
- * «Применить» тест проверяет фактический путь и обновлённый текст главы.
+ * Шторка живёт поверх настоящего `ChapterScreen` на маршрутах приложения:
+ * `/chapters/:id/edit`, `/edits/:editId` и `/chapters/:id` используют один и
+ * тот же экран, поэтому тест проверяет фактические переходы, кэши главы и
+ * структуры и перезагрузку `/edits/:id`. Сеть не используется: экран получает
+ * `ApiClient` с фейковым `fetchImpl` (`FakeEditServer`) и общий ответ сессии,
+ * а порты записи и загрузки подставляются пропсами.
  */
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { render } from "@testing-library/react";
+import type { ChapterStructure } from "@contracts";
 import { ApiClient } from "../api/client";
 import { ApiClientProvider } from "../api/context";
-import { createAppQueryClient } from "../api/query";
+import { createAppQueryClient, queryKeys } from "../api/query";
 import type { AudioUploader } from "../api/upload";
 import type { VoiceRecorder } from "../media/recorder";
 import { ChapterScreen } from "../screens/ChapterScreen";
-import { EditPreviewScreen } from "../screens/EditPreviewScreen";
-import { EditScreen } from "../screens/EditScreen";
 import type { TelegramContext } from "../telegram/adapter";
 import { TelegramProvider } from "../telegram/context";
 import { fakeTelegram, TEST_INIT_DATA } from "./fakes";
 import type { FakeEditServer } from "./edit-fakes";
+import { withTestSession } from "./session";
 
 export interface RenderEditOptions {
   server: FakeEditServer;
@@ -31,73 +31,73 @@ export interface RenderEditOptions {
   recorder?: VoiceRecorder;
   uploader?: AudioUploader;
   telegram?: TelegramContext;
+  /** Готовая структура книги: предзаполняет кэш для проверок apply/undo. */
+  structure?: ChapterStructure;
 }
 
 export interface RenderedEdit {
   telegram: TelegramContext;
   router: ReturnType<typeof createMemoryRouter>;
+  queryClient: ReturnType<typeof createAppQueryClient>;
 }
 
 function renderTree(
-  server: FakeEditServer,
-  path: string,
-  routes: Parameters<typeof createMemoryRouter>[0],
-  telegram: TelegramContext,
+  options: RenderEditOptions,
+  initialEntries: string[],
 ): RenderedEdit {
+  const telegram = options.telegram ?? fakeTelegram(TEST_INIT_DATA);
   const client = new ApiClient({
     getInitData: () => telegram.initData,
-    fetchImpl: server.fetch as typeof fetch,
+    fetchImpl: withTestSession(options.server.fetch as typeof fetch),
   });
-  const router = createMemoryRouter(routes, { initialEntries: [path] });
-
+  const queryClient = createAppQueryClient();
+  if (options.structure) {
+    queryClient.setQueryData(
+      queryKeys.structure(options.structure.book.id),
+      options.structure,
+    );
+  }
+  const screenElement = (
+    <ChapterScreen
+      editRecorder={options.recorder}
+      editUploader={options.uploader}
+    />
+  );
+  const router = createMemoryRouter(
+    [
+      { path: "/", element: screenElement },
+      { path: "/chapters/:chapterId", element: screenElement },
+      { path: "/chapters/:chapterId/edit", element: screenElement },
+      { path: "/edits/:editId", element: screenElement },
+      { path: "/books", element: <p>Книги</p> },
+      { path: "/toc", element: <p>Оглавление</p> },
+    ],
+    { initialEntries },
+  );
   render(
     <TelegramProvider context={telegram}>
       <ApiClientProvider client={client}>
-        <QueryClientProvider client={createAppQueryClient()}>
+        <QueryClientProvider client={queryClient}>
           <RouterProvider router={router} />
         </QueryClientProvider>
       </ApiClientProvider>
     </TelegramProvider>,
   );
-  return { telegram, router };
+  return { telegram, router, queryClient };
 }
 
-/** Открывает экран правки с фейковым API, записью и загрузчиком из теста. */
+/** Открывает шторку «Правка главы» или её предпросмотр на настоящем ChapterScreen. */
 export function renderEdit(options: RenderEditOptions): RenderedEdit {
-  const telegram = options.telegram ?? fakeTelegram(TEST_INIT_DATA);
-  const chapterPath = `/chapters/${options.server.chapters[0]?.id ?? ""}/edit`;
+  const chapterId = options.server.chapters[0]?.id ?? "";
   return renderTree(
-    options.server,
-    options.path ?? chapterPath,
-    [
-      {
-        path: "/chapters/:chapterId/edit",
-        element: <EditScreen recorder={options.recorder} uploader={options.uploader} />,
-      },
-      { path: "/chapters", element: <EditScreen recorder={options.recorder} uploader={options.uploader} /> },
-      { path: "/edits/:editId", element: <EditPreviewScreen /> },
-      { path: "/chapters/:chapterId", element: <p>Экран главы</p> },
-      { path: "/books", element: <p>Книги</p> },
-      { path: "/toc", element: <p>Оглавление</p> },
-    ],
-    telegram,
+    options,
+    [options.path ?? `/chapters/${chapterId}/edit`],
   );
 }
 
-/** Открывает предпросмотр правки; `/chapters/:id` — настоящий экран «Глава». */
+/** Открывает предпросмотр сохранённой правки по `/edits/:editId`. */
 export function renderPreview(options: RenderEditOptions): RenderedEdit {
-  const telegram = options.telegram ?? fakeTelegram(TEST_INIT_DATA);
-  return renderTree(
-    options.server,
+  return renderTree(options, [
     options.path ?? `/edits/${options.server.editId}`,
-    [
-      { path: "/edits/:editId", element: <EditPreviewScreen /> },
-      { path: "/edits", element: <EditPreviewScreen /> },
-      { path: "/chapters/:chapterId", element: <ChapterScreen /> },
-      { path: "/chapters/:chapterId/edit", element: <p>Экран правки</p> },
-      { path: "/books", element: <p>Книги</p> },
-      { path: "/toc", element: <p>Оглавление</p> },
-    ],
-    telegram,
-  );
+  ]);
 }

@@ -22,7 +22,14 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { ApiClient } from "../api/client";
@@ -71,6 +78,12 @@ const SCREENS: readonly ScreenGate[] = [
       "отменяет последнюю правку",
       "Не найдено.",
       "кнопка в заголовке и back-кнопка Telegram",
+      "шторку действий",
+      "долгим нажатием",
+      "переименовывает главу",
+      "переставляет главу выше",
+      "удаляет главу",
+      "показывает отмену только при доступной метке",
     ],
   },
   {
@@ -96,6 +109,11 @@ const SCREENS: readonly ScreenGate[] = [
       "«выше»/«ниже»",
       "выбор активной главы",
       "открытие главы",
+      "запрещённых кнопок",
+      "пилюлей «Выбрать»",
+      "шторку действий",
+      "долгим нажатием",
+      "счётчик книг",
     ],
   },
   {
@@ -119,6 +137,8 @@ const SCREENS: readonly ScreenGate[] = [
       "не показывает промежуточную расшифровку",
       "повтор с тем же Idempotency-Key",
       "запрещённый микрофон",
+      "панели диктовки по макету",
+      "без MediaRecorder",
     ],
   },
   {
@@ -141,6 +161,8 @@ const SCREENS: readonly ScreenGate[] = [
       "«Применить» вызывает apply",
       "«Назад» вызывает reject",
       "восстанавливает предпросмотр после перезагрузки",
+      "переключает вкладки правки стрелками",
+      "не использует innerHTML",
     ],
   },
   {
@@ -159,6 +181,8 @@ const SCREENS: readonly ScreenGate[] = [
       "Markdown",
       "DOCX",
       "Telegram BackButton",
+      "активные сегменты",
+      "паритет имени в предпросмотре и квитанции",
     ],
   },
   {
@@ -182,6 +206,8 @@ const SCREENS: readonly ScreenGate[] = [
       "404 списка",
       "счётчик в меню",
       "ключ списка",
+      "оформляет строку поиска",
+      "длинные название и превью",
     ],
   },
   {
@@ -205,6 +231,8 @@ const SCREENS: readonly ScreenGate[] = [
       "удаляет с инлайн-подтверждением",
       "ошибки удаления 503 и сеть",
       "404 удаления",
+      "инлайн-подтверждением",
+      "переключает «Исходный»/«Отформатированный»",
     ],
   },
 ];
@@ -305,64 +333,166 @@ describe("семь экранов и шторок: компонентные те
   });
 });
 
+const INIT_DATA_MARKER = "init-data-marker-7f3a-do-not-leak";
+const BOOK_ID = "11111111-1111-4111-8111-111111111111";
+const SECOND_BOOK_ID = "55555555-5555-4555-8555-555555555555";
+const CHAPTER_ID = "22222222-2222-4222-8222-222222222222";
+const EDIT_ID = "33333333-3333-4333-8333-333333333333";
+const DRAFT_ID = "44444444-4444-4444-8444-444444444444";
+
+const BOOK = {
+  id: BOOK_ID,
+  title: "Тихая книга",
+  isActive: true,
+  createdAt: "2026-02-14T10:00:00.000Z",
+} as const;
+
+const SECOND_BOOK = {
+  id: SECOND_BOOK_ID,
+  title: "Вторая книга",
+  isActive: false,
+  createdAt: "2026-02-14T11:00:00.000Z",
+} as const;
+
+const STRUCTURE = {
+  book: BOOK,
+  activeChapterId: CHAPTER_ID,
+  chapters: [
+    {
+      id: CHAPTER_ID,
+      title: "Первая глава",
+      position: 0,
+      wordCount: 2,
+    },
+  ],
+  totalWords: 2,
+} as const;
+
+const SECOND_STRUCTURE = {
+  book: SECOND_BOOK,
+  activeChapterId: null,
+  chapters: [],
+  totalWords: 0,
+} as const;
+
+const CHAPTER_RESPONSE = {
+  book: BOOK,
+  chapter: {
+    id: CHAPTER_ID,
+    title: "Первая глава",
+    position: 0,
+    text: "Текст главы.",
+    wordCount: 2,
+  },
+  activeChapterId: CHAPTER_ID,
+} as const;
+
+const DRAFT_TARGET = {
+  bookId: BOOK_ID,
+  bookTitle: "Тихая книга",
+  chapterId: CHAPTER_ID,
+  chapterTitle: "Первая глава",
+} as const;
+
+const DRAFT_ITEM = {
+  id: DRAFT_ID,
+  title: null,
+  state: "draft",
+  formatStatus: "ready",
+  preview: "Превью черновика",
+  hasFormatted: true,
+  target: DRAFT_TARGET,
+  createdAt: "2026-02-14T10:00:00.000Z",
+  updatedAt: "2026-02-14T10:00:00.000Z",
+} as const;
+
+const DRAFT_DETAIL = {
+  id: DRAFT_ID,
+  title: null,
+  state: "draft",
+  formatStatus: "ready",
+  rawText: "Полный текст черновика",
+  formattedText: "Отформатированный черновик",
+  target: DRAFT_TARGET,
+  createdAt: "2026-02-14T10:00:00.000Z",
+  updatedAt: "2026-02-14T10:00:00.000Z",
+} as const;
+
+const EDIT_PREVIEW = {
+  editId: EDIT_ID,
+  chapterTitle: "Первая глава",
+  summary: "Сократить первый абзац.",
+  fragment: {
+    paragraphIndex: 0,
+    before: "Текст главы.",
+    after: "Текст.",
+  },
+} as const;
+
+/**
+ * Фейковый API UI-гейтов: полный состав данных для всех экранов и шторок,
+ * поэтому проверки initData и состава покоя идут по реальной разметке, а не по
+ * пустым состояниям.
+ */
+function gateFetch(): typeof fetch {
+  const impl = (async (
+    input: RequestInfo | URL,
+    init?: RequestInit,
+  ): Promise<Response> => {
+    const raw =
+      typeof input === "string"
+        ? input
+        : input instanceof URL
+          ? input.href
+          : input.url;
+    const path = (raw.split("?")[0] ?? raw).replace(/^https?:\/\/[^/]+/u, "");
+    const method = (init?.method ?? "GET").toUpperCase();
+    if (method === "GET" && path === "/api/books") {
+      return jsonResponse({ books: [BOOK, SECOND_BOOK], activeBookId: BOOK_ID });
+    }
+    if (method === "GET" && path === `/api/books/${BOOK_ID}/chapters`) {
+      return jsonResponse(STRUCTURE);
+    }
+    if (method === "GET" && path === `/api/books/${SECOND_BOOK_ID}/chapters`) {
+      return jsonResponse(SECOND_STRUCTURE);
+    }
+    if (method === "GET" && path === `/api/chapters/${CHAPTER_ID}`) {
+      return jsonResponse(CHAPTER_RESPONSE);
+    }
+    if (method === "POST" && path === `/api/books/${BOOK_ID}/activate`) {
+      return jsonResponse({ book: BOOK, activeBookId: BOOK_ID });
+    }
+    if (method === "POST" && path === `/api/chapters/${CHAPTER_ID}/activate`) {
+      return jsonResponse({
+        structure: STRUCTURE,
+        activeChapterId: CHAPTER_ID,
+      });
+    }
+    if (method === "GET" && path === "/api/dictation/texts") {
+      return jsonResponse({ items: [DRAFT_ITEM] });
+    }
+    if (method === "GET" && path === `/api/dictation/texts/${DRAFT_ID}`) {
+      return jsonResponse({ text: DRAFT_DETAIL });
+    }
+    if (method === "GET" && path === `/api/edits/${EDIT_ID}`) {
+      return jsonResponse(EDIT_PREVIEW);
+    }
+    return apiError(404, "not_found", "Не найдено.");
+  }) as typeof fetch;
+  return withTestSession(impl);
+}
+
+function renderGate(path: string): ReturnType<typeof render> {
+  const telegram = fakeTelegram(INIT_DATA_MARKER);
+  const client = new ApiClient({
+    getInitData: () => INIT_DATA_MARKER,
+    fetchImpl: gateFetch(),
+  });
+  window.history.pushState({}, "", path);
+  return render(<App telegram={telegram} client={client} />);
+}
+
 describe("initData не утекает в DOM и консоль", () => {
-  const INIT_DATA_MARKER = "init-data-marker-7f3a-do-not-leak";
-  const BOOK_ID = "11111111-1111-4111-8111-111111111111";
-  const CHAPTER_ID = "22222222-2222-4222-8222-222222222222";
-  const EDIT_ID = "33333333-3333-4333-8333-333333333333";
-  const DRAFT_ID = "44444444-4444-4444-8444-444444444444";
-
-  const DRAFT_ITEM = {
-    id: DRAFT_ID,
-    title: null,
-    state: "draft",
-    formatStatus: "idle",
-    preview: "Превью черновика",
-    hasFormatted: false,
-    target: null,
-    createdAt: "2026-02-14T10:00:00.000Z",
-    updatedAt: "2026-02-14T10:00:00.000Z",
-  } as const;
-
-  const DRAFT_DETAIL = {
-    id: DRAFT_ID,
-    title: null,
-    state: "draft",
-    formatStatus: "idle",
-    rawText: "Полный текст черновика",
-    formattedText: null,
-    target: null,
-    createdAt: "2026-02-14T10:00:00.000Z",
-    updatedAt: "2026-02-14T10:00:00.000Z",
-  } as const;
-
-  /** Фейковый API: пустые книги и один черновик для открытия шторки. */
-  function gateFetch(): typeof fetch {
-    const impl = (async (
-      input: RequestInfo | URL,
-      init?: RequestInit,
-    ): Promise<Response> => {
-      const raw =
-        typeof input === "string"
-          ? input
-          : input instanceof URL
-            ? input.href
-            : input.url;
-      const path = (raw.split("?")[0] ?? raw).replace(/^https?:\/\/[^/]+/u, "");
-      const method = (init?.method ?? "GET").toUpperCase();
-      if (method === "GET" && path === "/api/books") {
-        return jsonResponse({ books: [], activeBookId: null });
-      }
-      if (method === "GET" && path === "/api/dictation/texts") {
-        return jsonResponse({ items: [DRAFT_ITEM] });
-      }
-      if (method === "GET" && path === `/api/dictation/texts/${DRAFT_ID}`) {
-        return jsonResponse({ text: DRAFT_DETAIL });
-      }
-      return apiError(404, "not_found", "Не найдено.");
-    }) as typeof fetch;
-    return withTestSession(impl);
-  }
 
   interface GateRoute {
     readonly name: string;
@@ -375,7 +505,14 @@ describe("initData не утекает в DOM и консоль", () => {
     {
       name: "Глава (основной экран)",
       path: PATHS.home,
-      openSheet: async () => undefined,
+      openSheet: async () => {
+        const heading = await screen.findByRole("heading", {
+          level: 2,
+          name: "Первая глава",
+        });
+        fireEvent.contextMenu(heading, { button: 2 });
+        await screen.findByRole("dialog", { name: "Первая глава" });
+      },
     },
     {
       name: "Оглавление",
@@ -401,7 +538,50 @@ describe("initData не утекает в DOM и консоль", () => {
         await screen.findByRole("dialog", { name: "Новая книга" });
       },
     },
-    { name: "Глава", path: PATHS.chapter(CHAPTER_ID), openSheet: async () => undefined },
+    {
+      name: "Старая книга по id (редирект)",
+      path: `/books/${BOOK_ID}`,
+      openSheet: async () => {
+        fireEvent.click(await screen.findByRole("button", { name: "Новая книга" }));
+        await screen.findByRole("dialog", { name: "Новая книга" });
+      },
+    },
+    {
+      name: "Старые главы (редирект /chapters)",
+      path: "/chapters",
+      openSheet: async () => {
+        fireEvent.click(await screen.findByRole("button", { name: "Новая книга" }));
+        await screen.findByRole("dialog", { name: "Новая книга" });
+      },
+    },
+    {
+      name: "Старый предпросмотр (редирект /edits)",
+      path: "/edits",
+      openSheet: async () => {
+        fireEvent.click(await screen.findByRole("button", { name: "Новая книга" }));
+        await screen.findByRole("dialog", { name: "Новая книга" });
+      },
+    },
+    {
+      name: "Неизвестный маршрут (fallback)",
+      path: "/unknown/screen",
+      openSheet: async () => {
+        fireEvent.click(await screen.findByRole("button", { name: "Новая книга" }));
+        await screen.findByRole("dialog", { name: "Новая книга" });
+      },
+    },
+    {
+      name: "Глава",
+      path: PATHS.chapter(CHAPTER_ID),
+      openSheet: async () => {
+        const heading = await screen.findByRole("heading", {
+          level: 2,
+          name: "Первая глава",
+        });
+        fireEvent.contextMenu(heading, { button: 2 });
+        await screen.findByRole("dialog", { name: "Первая глава" });
+      },
+    },
     { name: "Диктовка", path: PATHS.dictation, openSheet: async () => undefined },
     {
       name: "Старый путь диктовки (редирект)",
@@ -498,5 +678,518 @@ describe("initData не утекает в DOM и консоль", () => {
       }
     }
     expect(screen.queryByText(INIT_DATA_MARKER)).toBeNull();
+  });
+});
+
+describe("состав покоя экранов, шторок и оболочки по макету", () => {
+  const BOOK_BUTTONS_FORBIDDEN = [
+    "Черновики",
+    "Главы",
+    "Открыть",
+    "Выше",
+    "Ниже",
+    "Переименовать",
+    "Удалить",
+    "Сделать активной",
+    "⋯",
+  ];
+
+  it("«Глава» и оболочка: мета, карточка с абзацами, три действия футера и шапка без лишних кнопок", async () => {
+    renderGate(PATHS.home);
+
+    const hiddenHeading = await screen.findByRole("heading", {
+      level: 1,
+      name: "Глава",
+    });
+    expect(hiddenHeading).toHaveClass("visually-hidden");
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "Первая глава" }),
+    ).toHaveClass("chapter-view__title", "theme-paper-ink", "long-press-target");
+    expect(screen.getByText("Позиция 1 · 2 слова")).toHaveClass(
+      "chapter-view__meta",
+      "theme-desk-ink-2",
+    );
+    expect(screen.getByRole("link", { name: "Все главы →" })).toHaveClass(
+      "chapter-view__all",
+      "theme-desk-ink-2",
+    );
+    const article = document.querySelector(".chapter-view");
+    expect(article).toHaveClass("chapter-view", "lamp-active");
+    expect(document.querySelector(".chapter-view__text")).not.toBeNull();
+    expect(document.querySelector(".chapter-view__paragraph")).toHaveClass(
+      "chapter-view__paragraph",
+      "theme-paper-ink",
+    );
+    expect(
+      screen.getByText("Нажмите на абзац, чтобы поправить текст"),
+    ).toHaveClass("chapter-view__hint", "theme-paper-ink-2");
+
+    const footer = document.querySelector(".chapter-view__actions");
+    expect(footer).toHaveClass("chapter-view__actions", "theme-footer");
+    expect(within(footer as HTMLElement).getAllByRole("link")).toHaveLength(3);
+    const dictate = screen.getByRole("link", { name: "Диктовать" });
+    expect(dictate).toHaveClass(
+      "button",
+      "button--primary",
+      "record-lit",
+      "chapter-view__dictate",
+    );
+    expect(dictate.querySelector('[data-icon="mic"]')).not.toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Правка" }),
+    ).toHaveClass("theme-desk-btn", "chapter-view__edit");
+    expect(
+      screen.getByRole("link", { name: "Экспорт" }),
+    ).toHaveClass("theme-desk-btn", "chapter-view__export");
+
+    for (const label of [
+      ...BOOK_BUTTONS_FORBIDDEN,
+      "Правка главы",
+      "Отменить последнюю правку",
+    ]) {
+      expect(screen.queryByRole("button", { name: label }), label).toBeNull();
+    }
+    expect(screen.queryByText("⋯")).toBeNull();
+    expect(document.querySelector(".header")).toBeNull();
+
+    expect(document.querySelector(".app-layout")).toHaveClass(
+      "app-layout",
+      "desk-vignette",
+    );
+    expect(document.querySelector("header")).toHaveClass(
+      "tma-header",
+      "theme-header",
+    );
+    expect(document.querySelector(".tma-header__book")).toHaveTextContent(
+      "Тихая книга",
+    );
+    expect(screen.getByRole("button", { name: "Раскрыть переплёт" })).toHaveClass(
+      "app-layout__spine",
+    );
+    const lamp = screen.getByRole("button", {
+      name: "Переключить свет лампы",
+    });
+    expect(lamp).toHaveClass("lamp-toggle", "lamp-toggle-on");
+    expect(lamp).toHaveTextContent("Лампа");
+  });
+
+  it("«Оглавление» и меню-переплёт: активная книга сверху, плоские главы, пилюли и без запрещённых кнопок", async () => {
+    const user = userEvent.setup();
+    renderGate(PATHS.toc);
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Оглавление" }),
+    ).toHaveClass("toc__title", "theme-desk-ink");
+    expect(await screen.findByText("2 книги")).toHaveClass(
+      "toc__count",
+      "theme-desk-ink-2",
+    );
+    const cards = Array.from(document.querySelectorAll<HTMLElement>("li.book"));
+    expect(cards).toHaveLength(2);
+    expect(cards[0]).toHaveClass("book", "book-rising", "lamp-active");
+    expect(cards[1]).toHaveClass("book", "lamp-shadow-card");
+    const bookBadge = cards[0]?.querySelector(
+      ".book__head .theme-active-badge",
+    );
+    expect(bookBadge).toHaveTextContent("Активная");
+    expect(bookBadge).toHaveClass("theme-active-badge", "self-start");
+    expect(
+      within(cards[0] as HTMLElement).getByText("Тихая книга"),
+    ).toHaveClass("book__title", "theme-paper-ink");
+    expect(
+      await within(cards[0] as HTMLElement).findByText("1 глава · 2 слова"),
+    ).toHaveClass("book__meta", "theme-paper-ink-2");
+    const chapterButton = within(cards[0] as HTMLElement).getByRole("button", {
+      name: "Глава 1: Первая глава",
+    });
+    expect(chapterButton).toHaveClass(
+      "chapter__button",
+      "theme-paper-btn",
+      "chapter__button--active",
+    );
+    expect(chapterButton.querySelector('[data-icon="drag_indicator"]')).not.toBeNull();
+    expect(chapterButton.querySelector('[data-icon="chevron_right"]')).not.toBeNull();
+    expect(
+      within(cards[0] as HTMLElement).getByRole("button", {
+        name: "Добавить главу",
+      }),
+    ).toHaveClass("toc__pill", "theme-paper-btn");
+    expect(
+      within(cards[1] as HTMLElement).getByText("Вторая книга"),
+    ).toHaveClass("book__title", "theme-desk-ink");
+    expect(
+      await within(cards[1] as HTMLElement).findByText("Пока без глав"),
+    ).toHaveClass("book__meta", "theme-desk-ink-2");
+    expect(
+      within(cards[1] as HTMLElement).getByRole("button", { name: "Выбрать" }),
+    ).toHaveClass("book__select", "theme-desk-btn");
+    expect(
+      screen.getByRole("button", { name: "Новая книга" }),
+    ).toHaveClass("toc__pill", "theme-desk-btn");
+
+    for (const label of BOOK_BUTTONS_FORBIDDEN) {
+      expect(screen.queryByRole("button", { name: label }), label).toBeNull();
+    }
+    expect(screen.queryByRole("link", { name: "Черновики" })).toBeNull();
+    expect(screen.queryByText("⋯")).toBeNull();
+    expect(screen.queryByText(/Позиция \d+ ·/u)).toBeNull();
+
+    await user.click(
+      screen.getByRole("button", { name: "Открыть меню блокнота" }),
+    );
+    const drawer = await screen.findByRole("dialog", {
+      name: "Навигация по блокноту",
+    });
+    expect(drawer).toHaveClass(
+      "binding-drawer__panel",
+      "notebook-spine",
+      "theme-menu",
+    );
+    expect(within(drawer).getByText("Блокнот · Sofia")).toHaveClass(
+      "binding-drawer__eyebrow",
+      "theme-desk-ink-2",
+    );
+    expect(
+      within(drawer).getByText("Тихая книга", {
+        selector: ".binding-drawer__title",
+      }),
+    ).toHaveClass("binding-drawer__title", "theme-desk-ink");
+    const chapterLink = within(drawer).getByRole("link", {
+      name: "Первая глава",
+    });
+    expect(chapterLink).toHaveAttribute("href", `/chapters/${CHAPTER_ID}`);
+    expect(within(chapterLink).getByText("Лист")).toBeInTheDocument();
+    const draftsLink = within(drawer).getByRole("link", { name: "Черновики" });
+    await waitFor(() => {
+      expect(within(draftsLink).getByText("1")).toHaveClass(
+        "binding-drawer__count",
+        "theme-active-badge",
+      );
+    });
+    expect(
+      within(drawer).getByRole("link", { name: "Оглавление" }),
+    ).toHaveClass("binding-drawer__link", "nav-bookmark-active");
+    expect(within(drawer).getByText("Книги и главы")).toBeInTheDocument();
+    expect(
+      within(drawer).getByRole("link", { name: "Экспорт" }),
+    ).toHaveAttribute("href", PATHS.export);
+    expect(
+      within(drawer).getByText(
+        "Переключайтесь между листами — активный всегда подсвечен лампой.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(drawer).queryByRole("button", { name: "Сделать активной" }),
+    ).toBeNull();
+    expect(within(drawer).queryByText("⋯")).toBeNull();
+  });
+
+  it("«Диктовка»: заголовок с главой, вкладки-пилюли и освещённые карточки без лишних кнопок", async () => {
+    const user = userEvent.setup();
+    // В jsdom нет MediaRecorder и микрофона: для состава покоя подставляем
+    // минимальный фейк и возвращаем окружение как было до конца теста.
+    const globals = globalThis as { MediaRecorder?: unknown };
+    const originalRecorder = globals.MediaRecorder;
+    const originalMediaDevices = Object.getOwnPropertyDescriptor(
+      navigator,
+      "mediaDevices",
+    );
+    class StubMediaRecorder {
+      static isTypeSupported = (): boolean => true;
+    }
+    globals.MediaRecorder = StubMediaRecorder;
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: async () => ({ getTracks: () => [] }),
+      },
+    });
+
+    try {
+      renderGate(PATHS.dictation);
+
+      expect(
+        await screen.findByRole("heading", { level: 1, name: "Диктовка" }),
+      ).toHaveClass("dictation__title", "theme-desk-ink");
+      expect(
+        await screen.findByText("Первая глава", {
+          selector: ".dictation__chapter",
+        }),
+      ).toHaveClass("dictation__chapter", "theme-desk-ink-2");
+      const voiceTab = await screen.findByRole("tab", { name: "Голос" });
+      const textTab = screen.getByRole("tab", { name: "Текст" });
+      expect(voiceTab.closest(".tabs__list")).toHaveClass("lamp-shadow-card");
+      expect(voiceTab).toHaveClass("theme-active-badge");
+      const voicePanel = document.getElementById(
+        voiceTab.getAttribute("aria-controls") ?? "",
+      );
+      const textPanel = document.getElementById(
+        textTab.getAttribute("aria-controls") ?? "",
+      );
+      expect(voicePanel).toHaveClass(
+        "tabs__panel",
+        "dictation__panel",
+        "dictation__panel--voice",
+        "lamp-active",
+      );
+      expect(textPanel).toHaveAttribute("hidden");
+      expect(screen.getByRole("timer")).toHaveClass(
+        "dictation__timer",
+        "theme-paper-ink",
+      );
+      expect(screen.getByRole("timer")).toHaveTextContent("00:00");
+      expect(
+        screen.getByText("До 10 минут · сначала попадёт в черновик"),
+      ).toHaveClass("dictation__hint", "theme-paper-ink-2");
+      const startButton = screen.getByRole("button", { name: "Начать запись" });
+      expect(startButton).toHaveClass(
+        "button",
+        "button--primary",
+        "dictation__record",
+        "record-lit",
+      );
+      expect(startButton.querySelector('[data-icon="mic"]')).not.toBeNull();
+      expect(startButton.querySelector(".rec-dot-pulse")).toBeNull();
+
+      await user.click(textTab);
+      expect(textPanel).not.toHaveAttribute("hidden");
+      const textbox = screen.getByRole("textbox", { name: "Текст диктовки" });
+      expect(textbox).toHaveClass("field__control", "theme-paper-input");
+      expect(textbox).toHaveAttribute(
+        "placeholder",
+        "Наговорите или введите текст — он попадёт в черновики",
+      );
+      expect(
+        screen.getByRole("button", { name: "Сохранить в черновики" }),
+      ).toHaveClass("button--primary", "dictation__submit", "record-lit");
+
+      expect(screen.queryByRole("link", { name: "Черновики" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Черновики" })).toBeNull();
+      expect(screen.queryByRole("link", { name: "Назад к главе" })).toBeNull();
+      expect(screen.queryByText("Готово к записи")).toBeNull();
+      expect(document.querySelector(".header")).toBeNull();
+    } finally {
+      if (originalRecorder === undefined) {
+        delete globals.MediaRecorder;
+      } else {
+        globals.MediaRecorder = originalRecorder;
+      }
+      if (originalMediaDevices === undefined) {
+        delete (navigator as unknown as { mediaDevices?: unknown }).mediaDevices;
+      } else {
+        Object.defineProperty(navigator, "mediaDevices", originalMediaDevices);
+      }
+    }
+  });
+
+  it("«Черновики» и шторка просмотра: статусы, поиск, цель, сегменты и действия макета", async () => {
+    const user = userEvent.setup();
+    renderGate(PATHS.drafts);
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Черновики" }),
+    ).toHaveClass("drafts__title", "theme-desk-ink");
+    expect(await screen.findByText("1 черновик")).toHaveClass(
+      "drafts__count",
+      "theme-desk-ink-2",
+    );
+    const search = screen.getByLabelText("Поиск по черновикам");
+    expect(search).toHaveClass("search-field__input", "lamp-shadow-card");
+    expect(search).toHaveAttribute(
+      "placeholder",
+      "Поиск по названию или тексту…",
+    );
+    const card = document.querySelector(".drafts__card");
+    expect(card).toHaveClass("drafts__card", "lamp-shadow-card");
+    expect(within(card as HTMLElement).getByText("Готово: выберите вариант"))
+      .toHaveClass("theme-diff-after", "theme-status-success");
+    const cardTitle = within(card as HTMLElement).getByRole("heading", {
+      name: "Без названия",
+    });
+    expect(cardTitle).toHaveClass(
+      "drafts__card-title",
+      "drafts__card-title--untitled",
+      "theme-desk-ink-2",
+    );
+    const meta = card?.querySelector(".drafts__meta");
+    expect(meta).toHaveClass("drafts__meta", "theme-desk-ink-2");
+    expect(meta?.textContent).toMatch(/^Первая глава · /u);
+    expect(meta?.querySelector("time")).not.toBeNull();
+    expect(within(card as HTMLElement).getByText("Превью черновика")).toHaveClass(
+      "drafts__preview",
+      "theme-desk-ink-2",
+    );
+    const writeButton = within(card as HTMLElement).getByRole("button", {
+      name: "Записать",
+    });
+    expect(writeButton).toHaveClass("button--primary");
+    expect(writeButton.querySelector('[data-icon="check"]')).not.toBeNull();
+    const openButton = within(card as HTMLElement).getByRole("button", {
+      name: "Открыть",
+    });
+    expect(openButton).toHaveClass("theme-desk-btn");
+    expect(screen.queryByText("Ваши записи")).toBeNull();
+
+    await user.click(openButton);
+    const dialog = await screen.findByRole("dialog", {
+      name: "Просмотр черновика",
+    });
+    expect(dialog).toHaveClass("sheet__panel", "theme-menu");
+    expect(dialog.closest(".sheet")).toHaveClass("draft-sheet");
+    expect(within(dialog).getByText("Черновик")).toHaveClass("theme-paper-btn");
+    expect(within(dialog).getByText("Готово: выберите вариант")).toHaveClass(
+      "theme-diff-after",
+      "theme-status-success",
+    );
+    const target = await within(dialog).findByLabelText("Целевая глава");
+    expect(target).toHaveClass("drafts__target-select", "theme-paper-input");
+    const title = within(dialog).getByRole("heading", { name: "Без названия" });
+    expect(title).toHaveClass(
+      "drafts__sheet-title",
+      "drafts__sheet-title--untitled",
+      "theme-paper-ink-2",
+    );
+    expect(
+      within(dialog).getByRole("button", { name: "Изменить название черновика" }),
+    ).toHaveClass("drafts__title-display");
+    expect(
+      within(dialog).getByRole("tab", { name: "Исходный" }),
+    ).toHaveClass("theme-active-badge");
+    expect(
+      within(dialog).getByRole("tab", { name: "Отформатированный" }),
+    ).toBeEnabled();
+    expect(document.querySelector(".drafts__text-card")).toHaveClass(
+      "theme-paper-btn",
+    );
+    expect(document.querySelector(".drafts__full-text")).toHaveTextContent(
+      "Полный текст черновика",
+    );
+    const deleteButton = within(dialog).getByRole("button", { name: "Удалить" });
+    expect(deleteButton).toHaveClass("drafts__delete-button", "theme-paper-btn");
+    expect(deleteButton.querySelector('[data-icon="delete"]')).toHaveClass(
+      "theme-status-danger",
+    );
+    expect(
+      within(dialog).getByRole("button", { name: "Записать в главу" }),
+    ).toHaveClass("drafts__commit-button", "record-lit");
+    expect(within(dialog).queryByText("Изменить название")).toBeNull();
+    expect(within(dialog).queryByText(/Целевая глава:/u)).toBeNull();
+    expect(within(dialog).queryByText(/Книга:/u)).toBeNull();
+    expect(within(dialog).queryByText("⋯")).toBeNull();
+  });
+
+  it("шторка «Правка главы» и предпросмотр: вкладки, дословное описание, «ДО»/«ПОСЛЕ» и кнопки", async () => {
+    const user = userEvent.setup();
+    const view = renderGate(PATHS.edit(CHAPTER_ID));
+
+    const dialog = await screen.findByRole("dialog", { name: "Правка главы" });
+    expect(dialog).toHaveClass("sheet__panel", "theme-menu");
+    expect(
+      await within(dialog).findByRole("heading", {
+        level: 2,
+        name: "Правка главы",
+      }),
+    ).toBeInTheDocument();
+    const voiceTab = await within(dialog).findByRole("tab", { name: "Голосом" });
+    const textTab = within(dialog).getByRole("tab", { name: "Текстом" });
+    expect(voiceTab.closest(".tabs__list")).toHaveClass("lamp-shadow-card");
+    expect(voiceTab).toHaveClass("theme-active-badge");
+    expect(
+      within(dialog).getByText(
+        "Скажите, что изменить: «сократи первый абзац» или «переставь финал в начало».",
+      ),
+    ).toHaveClass("edit__desc", "theme-paper-ink-2");
+    expect(screen.queryByText("Инструкция голосом")).toBeNull();
+    expect(screen.queryByText("Инструкция текстом")).toBeNull();
+
+    await user.click(textTab);
+    const textbox = within(dialog).getByRole("textbox", {
+      name: "Что изменить в главе",
+    });
+    expect(textbox).toHaveClass(
+      "field__control",
+      "theme-paper-input",
+      "edit__textarea",
+    );
+    expect(textbox).toHaveAttribute("placeholder", "Опишите правку текстом…");
+    const planButton = within(dialog).getByRole("button", {
+      name: "Составить план",
+    });
+    expect(planButton).toHaveClass("button--primary", "record-lit");
+    expect(planButton.querySelector('[data-icon="auto_fix_high"]')).not.toBeNull();
+    view.unmount();
+
+    renderGate(PATHS.editPreview(EDIT_ID));
+    const preview = await screen.findByRole("dialog", { name: "Правка главы" });
+    expect(
+      await within(preview).findByText(
+        "Абзац 1 · Сократить первый абзац.",
+      ),
+    ).toHaveClass("edit-preview__summary", "theme-paper-ink-2");
+    expect(within(preview).getByText("ДО")).toHaveClass(
+      "edit-preview__fragment-title",
+      "theme-paper-ink-2",
+    );
+    expect(within(preview).getByText("ПОСЛЕ")).toHaveClass(
+      "edit-preview__fragment-title",
+      "theme-status-success",
+    );
+    expect(
+      document.querySelector(".edit-preview__fragment-part--before"),
+    ).toHaveClass("theme-paper-btn");
+    expect(
+      document.querySelector(".edit-preview__fragment-part--after"),
+    ).toHaveClass("theme-diff-after");
+    const back = within(preview).getByRole("button", { name: "Назад" });
+    const apply = within(preview).getByRole("button", { name: "Применить" });
+    expect(back).toHaveClass("button--secondary", "theme-paper-btn");
+    expect(apply).toHaveClass("button--primary", "record-lit");
+    expect(within(preview).queryByText("Что изменится")).toBeNull();
+  });
+
+  it("«Экспорт»: освещённая карточка, пилюли, предпросмотр имени и кнопка отправки", async () => {
+    renderGate(PATHS.export);
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Экспорт" }),
+    ).toHaveClass("export__title", "theme-desk-ink");
+    const card = await waitFor(() => {
+      const element = document.querySelector(".export__card");
+      if (!(element instanceof HTMLElement)) {
+        throw new Error("Карточка экспорта не отрисована");
+      }
+      return element;
+    });
+    expect(card).toHaveClass("export__card", "lamp-active");
+    expect(screen.getByText("Что экспортировать")).toHaveClass(
+      "export__legend",
+      "theme-paper-ink-2",
+    );
+    expect(screen.getByText("Формат")).toHaveClass(
+      "export__legend",
+      "theme-paper-ink-2",
+    );
+    for (const radio of ["Вся книга", "Глава", "Markdown", "DOCX"]) {
+      expect(screen.getByRole("radio", { name: radio })).toHaveClass(
+        "theme-paper-radio",
+      );
+    }
+    expect(
+      screen.getByRole("radio", { name: "Вся книга" }).closest("label"),
+    ).toHaveClass("export__pill", "theme-active-badge");
+    expect(
+      screen.getByRole("radio", { name: "Глава" }).closest("label"),
+    ).toHaveClass("export__pill", "theme-paper-btn");
+    const preview = screen.getByText(/^Будет отправлен: /u);
+    expect(preview).toHaveClass("export__preview-name", "theme-paper-ink-2");
+    const send = screen.getByRole("button", {
+      name: "Отправить файл в чат",
+    });
+    expect(send).toHaveClass("export__send", "record-lit");
+    expect(send.querySelector('[data-icon="send"]')).not.toBeNull();
+    expect(screen.queryByText("Предпросмотр файла")).toBeNull();
+    expect(screen.queryByText(/^Будет отправлен файл/u)).toBeNull();
+    expect(screen.queryByText("⋯")).toBeNull();
+    expect(screen.queryByRole("link", { name: /Назад/u })).toBeNull();
   });
 });

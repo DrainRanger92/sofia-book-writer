@@ -136,6 +136,10 @@ describe("AppLayout: оболочка экранов TMA", () => {
       screen.getByRole("heading", { level: 1, name: "Книги" }),
     ).toBeInTheDocument();
     expect(screen.getByText("Список книг")).toBeInTheDocument();
+    expect(document.querySelector(".app-layout")).toHaveClass(
+      "app-layout",
+      "desk-vignette",
+    );
     expect(screen.getByText("Роман о Софии")).toHaveClass("tma-header__book");
     expect(document.querySelector("header")).toHaveClass(
       "tma-header",

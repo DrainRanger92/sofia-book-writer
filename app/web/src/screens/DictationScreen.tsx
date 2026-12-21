@@ -1036,6 +1036,10 @@ function DictationView({ recorder, uploader }: DictationViewProps): ReactNode {
                             void stopRecording();
                           }}
                         >
+                          <span
+                            className="rec-dot-pulse dictation__record-dot"
+                            aria-hidden="true"
+                          />
                           <Icon name="mic" className="dictation__record-icon" />
                           <span>Остановить и сохранить</span>
                         </Button>

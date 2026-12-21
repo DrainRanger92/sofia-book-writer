@@ -50,6 +50,8 @@ export function activeSectionForPath(pathname: string): TmaSection {
   }
   if (
     pathname === PATHS.home ||
+    pathname === PATHS.dictation ||
+    pathname.startsWith(`${PATHS.dictation}/`) ||
     pathname.startsWith("/chapters") ||
     pathname.startsWith("/edits") ||
     pathname.startsWith("/dictate")

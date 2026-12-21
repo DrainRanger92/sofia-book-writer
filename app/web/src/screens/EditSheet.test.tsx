@@ -16,30 +16,23 @@ import {
   act,
   cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChapterStructure, EditPreviewResponse } from "@contracts";
-import { ApiClient, ApiError } from "../api/client";
-import { ApiClientProvider } from "../api/context";
+import { ApiError } from "../api/client";
 import { EDITS_AUDIO_PATH, EDITS_TEXT_PATH } from "../api/edits";
-import { createAppQueryClient, queryKeys } from "../api/query";
-import type { AudioUploader } from "../api/upload";
+import { queryKeys } from "../api/query";
 import { rememberEditChapter, readEditChapter } from "../lib/edit-chapter";
 import { EDIT_INSTRUCTION_MAX_LENGTH } from "../lib/validation";
-import type { VoiceRecorder } from "../media/recorder";
-import { ChapterScreen } from "./ChapterScreen";
-import { TelegramProvider } from "../telegram/context";
 import {
   createRecorderHarness,
   type RecorderHarnessOptions,
 } from "../test/dictation-fakes";
+import { renderEdit } from "../test/edit-render";
 import {
   EDIT_BOOK_ID,
   EDIT_CHAPTER_ID,
@@ -48,14 +41,7 @@ import {
   FakeEditUploader,
   type FakeEditServerOptions,
 } from "../test/edit-fakes";
-import {
-  apiError,
-  deferred,
-  fakeTelegram,
-  jsonResponse,
-  TEST_INIT_DATA,
-} from "../test/fakes";
-import { withTestSession } from "../test/session";
+import { apiError, deferred, jsonResponse } from "../test/fakes";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
@@ -71,59 +57,7 @@ function createServer(
   return new FakeEditServer(overrides);
 }
 
-interface RenderSheetOptions {
-  server: FakeEditServer;
-  path?: string;
-  recorder?: VoiceRecorder;
-  uploader?: AudioUploader;
-  structure?: ChapterStructure;
-}
-
-function renderSheet(options: RenderSheetOptions): {
-  router: ReturnType<typeof createMemoryRouter>;
-  queryClient: ReturnType<typeof createAppQueryClient>;
-} {
-  const telegram = fakeTelegram(TEST_INIT_DATA);
-  const client = new ApiClient({
-    getInitData: () => telegram.initData,
-    fetchImpl: withTestSession(options.server.fetch as typeof fetch),
-  });
-  const queryClient = createAppQueryClient();
-  if (options.structure) {
-    queryClient.setQueryData(queryKeys.structure(EDIT_BOOK_ID), options.structure);
-  }
-  const screenElement = (
-    <ChapterScreen
-      editRecorder={options.recorder}
-      editUploader={options.uploader}
-    />
-  );
-  const router = createMemoryRouter(
-    [
-      { path: "/", element: screenElement },
-      { path: "/chapters/:chapterId", element: screenElement },
-      { path: "/chapters/:chapterId/edit", element: screenElement },
-      { path: "/edits/:editId", element: screenElement },
-      { path: "/books", element: <p>Книги</p> },
-      { path: "/toc", element: <p>Оглавление</p> },
-    ],
-    {
-      initialEntries: [
-        options.path ?? `/chapters/${EDIT_CHAPTER_ID}/edit`,
-      ],
-    },
-  );
-  render(
-    <TelegramProvider context={telegram}>
-      <ApiClientProvider client={client}>
-        <QueryClientProvider client={queryClient}>
-          <RouterProvider router={router} />
-        </QueryClientProvider>
-      </ApiClientProvider>
-    </TelegramProvider>,
-  );
-  return { router, queryClient };
-}
+const renderSheet = renderEdit;
 
 function sheetDialog(name = "Правка главы"): HTMLElement {
   return screen.getByRole("dialog", { name });
@@ -270,6 +204,27 @@ describe("шторка «Правка главы»: шаг инструкции"
       screen.getByText("Не удалось построить правку. Попробуйте ещё раз."),
     ).toBeInTheDocument();
     expect(field).toHaveValue("Сократи первый абзац.");
+  });
+
+  it("переключает вкладки правки стрелками, связывая их с панелями", async () => {
+    const user = userEvent.setup();
+    const server = createServer();
+    renderSheet({ server });
+
+    const voiceTab = await screen.findByRole("tab", { name: "Голосом" });
+    const textTab = screen.getByRole("tab", { name: "Текстом" });
+    expect(voiceTab).toHaveAttribute("aria-controls");
+    expect(textTab).toHaveAttribute("aria-controls");
+    voiceTab.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(textTab).toHaveAttribute("aria-selected", "true");
+    expect(textTab).toHaveFocus();
+    expect(
+      document.getElementById(textTab.getAttribute("aria-controls") ?? ""),
+    ).not.toHaveAttribute("hidden");
+    await user.keyboard("{ArrowLeft}");
+    expect(voiceTab).toHaveAttribute("aria-selected", "true");
+    expect(voiceTab).toHaveFocus();
   });
 
   it("пустая инструкция не уходит на сервер и не теряет ввод", async () => {
@@ -658,15 +613,17 @@ describe("шторка «Правка главы»: голосовая инст�
     expect(await screen.findByRole("button", { name: "Начать запись" })).toBeEnabled();
     expect(document.querySelector(".waveform")).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "Начать запись" }));
-    expect(
-      await screen.findByRole("timer", { name: "Длительность записи" }),
-    ).toHaveTextContent("00:00");
+    const timer = await screen.findByRole("timer", {
+      name: "Длительность записи",
+    });
+    expect(timer).toHaveTextContent("00:00");
+    expect(timer).toHaveClass("edit__timer");
     // Переключение вкладок не теряет начатую запись.
     await user.click(screen.getByRole("tab", { name: "Текстом" }));
     await user.click(screen.getByRole("tab", { name: "Голосом" }));
     expect(
       screen.getByRole("button", { name: "Остановить и отправить" }),
-    ).toBeInTheDocument();
+    ).toHaveClass("button", "button--primary");
     await user.click(
       screen.getByRole("button", { name: "Остановить и отправить" }),
     );
@@ -1220,6 +1177,22 @@ describe("шторка «Правка главы»: шаг предпросмо�
       await screen.findByRole("dialog", { name: "Правка абзаца 2" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Текстом" })).toBeInTheDocument();
+  });
+
+  it("«Назад» без подсказки о главе возвращает в «Оглавление» и не меняет текст", async () => {
+    const user = userEvent.setup();
+    const server = createServer();
+    server.registerPreview(previewResponse());
+    const originalText = server.chapters[0]?.text;
+    const { router } = renderSheet({ server, path: `/edits/${EDIT_ID}` });
+    await screen.findByText("Абзац 1 · Сократить первый абзац главы.");
+
+    await user.click(screen.getByRole("button", { name: "Назад" }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/toc");
+    });
+    expect(server.callsTo(`/api/edits/${EDIT_ID}/reject`)).toHaveLength(1);
+    expect(server.chapters[0]?.text).toBe(originalText);
   });
 
   it("ошибка отказа показывает русский текст, оставляет предпросмотр и даёт повторить", async () => {

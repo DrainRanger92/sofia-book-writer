@@ -63,6 +63,10 @@ describe("e2e TMA: шапка, меню и лампа", () => {
       );
     });
     await screen.findByText(/1 глава ·/u);
+    expect(document.querySelector(".app-layout")).toHaveClass(
+      "app-layout",
+      "desk-vignette",
+    );
 
     expect(document.documentElement.getAttribute("data-lamp")).toBe("evening");
     expect(

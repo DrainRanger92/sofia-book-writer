@@ -353,8 +353,15 @@ describe("e2e TMA: «Оглавление»", () => {
       expect(bookActiveBadge("Вторая книга")).toHaveTextContent("Активная");
     });
     expect(screen.getByText("2 книги")).toBeInTheDocument();
+    const cardOrder = (): string[] =>
+      Array.from(document.querySelectorAll("li.book .book__title")).map(
+        (node) => node.textContent ?? "",
+      );
+    // Активная книга поднимается первой карточкой и получает анимацию подъёма.
+    expect(cardOrder()).toEqual(["Вторая книга", "Первая книга"]);
+    expect(bookRow("Вторая книга")).toHaveClass("book", "book-rising", "lamp-active");
 
-    // Выбор активной книги обновляет сервер и шапку.
+    // Выбор активной книги обновляет сервер, порядок карточек и шапку.
     await user.click(
       within(bookRow("Первая книга")).getByRole("button", { name: "Выбрать" }),
     );
@@ -362,6 +369,13 @@ describe("e2e TMA: «Оглавление»", () => {
       expect(bookActiveBadge("Первая книга")).toHaveTextContent("Активная");
     });
     expect(bookActiveBadge("Вторая книга")).toBeNull();
+    expect(cardOrder()).toEqual(["Первая книга", "Вторая книга"]);
+    expect(bookRow("Первая книга")).toHaveClass(
+      "book",
+      "book-rising",
+      "lamp-active",
+    );
+    expect(bookRow("Вторая книга")).not.toHaveClass("book-rising");
     expect(await screen.findByText("Глава один")).toBeInTheDocument();
     const booksAfterSelect = await f.aliceClient.get<BooksResponse>(
       "/api/books",

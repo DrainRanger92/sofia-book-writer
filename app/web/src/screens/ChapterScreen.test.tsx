@@ -733,6 +733,7 @@ describe("экран «Глава»: чтение", () => {
     expect(edit).toHaveClass(
       "button",
       "button--secondary",
+      "theme-desk-btn",
       "chapter-view__edit",
     );
     expect(edit.querySelector('[data-icon="auto_fix_high"]')).not.toBeNull();
@@ -742,6 +743,7 @@ describe("экран «Глава»: чтение", () => {
     expect(exportLink).toHaveClass(
       "button",
       "button--secondary",
+      "theme-desk-btn",
       "chapter-view__export",
     );
     expect(exportLink).toHaveAttribute("aria-label", "Экспорт");

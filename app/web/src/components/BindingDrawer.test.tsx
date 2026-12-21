@@ -170,6 +170,25 @@ describe("BindingDrawer: меню-переплёт", () => {
     );
   });
 
+  it("на экране «Диктовка» подсвечивает раздел «Глава», а не «Оглавление»", () => {
+    render(
+      <DrawerHarness
+        initialOpen
+        initialPath="/dictation"
+        activeChapterTitle="Глава один"
+      />,
+    );
+
+    const chapter = within(drawer()).getByRole("link", {
+      name: "Глава один",
+    });
+    expect(chapter).toHaveAttribute("aria-current", "page");
+    expect(chapter).toHaveClass("nav-bookmark-active");
+    const toc = within(drawer()).getByRole("link", { name: "Оглавление" });
+    expect(toc).not.toHaveAttribute("aria-current");
+    expect(toc).not.toHaveClass("nav-bookmark-active");
+  });
+
   it("без активной главы ведёт раздел «Глава» на /toc и подсвечивает «Оглавление»", () => {
     render(
       <DrawerHarness

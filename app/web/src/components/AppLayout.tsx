@@ -113,7 +113,7 @@ export function AppLayout({
 
   return (
     <TmaLayoutContext.Provider value={controls}>
-      <div className="app-layout">
+      <div className="app-layout desk-vignette">
         <div
           className="app-layout__content"
           aria-hidden={menuOpen ? "true" : undefined}

@@ -1077,8 +1077,11 @@ describe("экран «Черновики»: опрос статусов и сч
       name: "Просмотр черновика",
     });
     expect(
-      within(dialog).getByText("В очереди на форматирование"),
+      within(dialog).getByText("В очереди · форматируется"),
     ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText("В очереди · форматируется"),
+    ).toHaveClass("theme-active-badge");
 
     firstItem.formatStatus = "ready";
     firstItem.hasFormatted = true;

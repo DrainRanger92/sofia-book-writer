@@ -242,6 +242,11 @@ export function TocScreen(): ReactNode {
     queryFn: ({ signal }) => booksApi.list({ signal }),
   });
   const books = booksQuery.data?.books ?? [];
+  // Активная книга поднимается первой карточкой (как в макете): после выбора
+  // она «встаёт» наверх и подсвечивается лампой.
+  const orderedBooks = [...books].sort(
+    (left, right) => Number(right.isActive) - Number(left.isActive),
+  );
 
   // После удаления книги её карточка размонтируется (книги больше нет в
   // снимке), и только затем снимаем кэш структуры: удаление запроса у
@@ -264,14 +269,14 @@ export function TocScreen(): ReactNode {
   }, [booksQuery.isSuccess, booksQuery.data, queryClient]);
 
   const structureQueries = useQueries({
-    queries: books.map((book) => ({
+    queries: orderedBooks.map((book) => ({
       queryKey: queryKeys.structure(book.id),
       queryFn: ({ signal }: { signal: AbortSignal }) =>
         chaptersApi.structure(book.id, { signal }),
     })),
   });
   const structureById = new Map(
-    books.flatMap((book, index) => {
+    orderedBooks.flatMap((book, index) => {
       const query = structureQueries[index];
       return query ? [[book.id, query] as const] : [];
     }),
@@ -1041,7 +1046,7 @@ export function TocScreen(): ReactNode {
           </h2>
           {/* Жёсткого лимита нет: список растёт и прокручивается страницей. */}
           <ul className="books__list">
-            {books.map((book) => {
+            {orderedBooks.map((book) => {
               const structureQuery = structureById.get(book.id);
               const structure = structureQuery?.data;
               const chapters = [...(structure?.chapters ?? [])].sort(
@@ -1060,7 +1065,7 @@ export function TocScreen(): ReactNode {
                   key={book.id}
                   className={
                     book.isActive
-                      ? "book lamp-active"
+                      ? "book book-rising lamp-active"
                       : "book lamp-shadow-card"
                   }
                   aria-current={book.isActive ? "true" : undefined}

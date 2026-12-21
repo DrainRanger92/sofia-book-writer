@@ -298,6 +298,7 @@ describe("экран «Диктовка»: открытие, загрузка и
     const micIcon = startButton.querySelector('[data-icon="mic"]');
     expect(micIcon).not.toBeNull();
     expect(micIcon).toHaveAttribute("aria-hidden", "true");
+    expect(startButton.querySelector(".rec-dot-pulse")).toBeNull();
 
     await user.click(screen.getByRole("tab", { name: "Текст" }));
     const textbox = screen.getByRole("textbox", { name: "Текст диктовки" });
@@ -416,6 +417,10 @@ describe("экран «Диктовка»: запись, таймер и лим�
       "record-lit",
     );
     expect(stopButton.querySelector('[data-icon="mic"]')).not.toBeNull();
+    // В покое точки записи нет; во время записи она пульсирует по макету.
+    expect(stopButton.querySelector(".rec-dot-pulse")).toHaveClass(
+      "dictation__record-dot",
+    );
 
     await advance(5_000);
     expect(screen.getByRole("timer")).toHaveTextContent("00:05");
