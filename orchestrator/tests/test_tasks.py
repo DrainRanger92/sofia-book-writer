@@ -454,3 +454,23 @@ def test_pull_from_backlog_with_duplicate_ids(dup_repo):
     assert [t.id for t in load_tasks(dup_repo) if t.spec == "003-tma"] == [
         "T-001", "T-005", "T-006",
     ]
+
+
+def test_pull_batch_with_in_batch_dependencies(repo):
+    from aidevteam.tasks import pull_batch_from_backlog
+
+    f = repo / "specs" / "001-mvp" / "tasks.md"
+    text = f.read_text(encoding="utf-8") + (
+        "\n### T-004: Зависит от предыдущей\n- тип: app\n"
+        "- статус: pending\n- зависит: T-003\n\n**Описание**\nx\n\n"
+        "**Критерии приёмки**\n- x\n"
+    )
+    f.write_text(text, encoding="utf-8")
+    for t in [t for t in load_tasks(repo) if t.bucket == "current"]:
+        mark_done(t)
+    pulled = pull_batch_from_backlog(repo, 2)
+    assert [t.id for t in pulled] == ["T-003", "T-004"]
+    assert pending_current(load_tasks(repo)) and not [
+        t for t in load_tasks(repo) if t.bucket == "backlog" and t.status == "pending"
+    ]
+    assert lint(repo) == []

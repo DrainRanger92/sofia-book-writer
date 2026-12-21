@@ -114,15 +114,29 @@ def run_cycle(root: Path, cfg: Config, ui: UI, agent=team.run_agent) -> int:
             dirty = [p for p in gitops.dirty_paths(root) if not p.startswith(".aidevteam/")]
             inbox = [p for p in dirty if p.startswith("specs/inbox/")]
             other = [p for p in dirty if not p.startswith("specs/inbox/")]
-            if other:
+            failure_pending = read_failure(root)
+            if other and not failure_pending:
                 st.fail(
                     f"незакоммиченные изменения вне specs/inbox: {other[:3]} — закоммитьте или уберите"
                 )
                 return 1
+            if other and any(p.startswith(cfg.protected_paths) for p in other):
+                st.fail(
+                    f"после сбоя изменены защищённые пути: {other[:3]} — уберите вручную"
+                )
+                return 1
+            name, email = gitops.user_identity(root)
             if inbox:
-                name, email = gitops.user_identity(root)
                 gitops.commit_paths(root, inbox, "docs(inbox): заявки пользователя", name, email)
                 st.ok(f"inbox закоммичен от вашего имени ({name})")
+            if other:
+                # Сбой цикла оставил частичные изменения: сохраняем их WIP-коммитом,
+                # чтобы следующий цикл разобрал отчёт ANALYZE и продолжил работу,
+                # а не падал вечно в PREFLIGHT на грязной рабочей копии.
+                sha = gitops.commit_all(
+                    root, "wip: незавершённая работа после сбоя цикла", name, email
+                )
+                st.ok(f"незавершённые изменения после сбоя сохранены коммитом {sha[:7]}")
             st.ok("рабочая копия чистая")
             lint_problems = taskmod.lint(root)
             if lint_problems:
@@ -142,9 +156,13 @@ def run_cycle(root: Path, cfg: Config, ui: UI, agent=team.run_agent) -> int:
         all_tasks = taskmod.load_tasks(root)
         inc = taskmod.pending_current(all_tasks)
         if not inc:
-            if pulled := taskmod.pull_from_backlog(root):
+            pulled = taskmod.pull_batch_from_backlog(root, cfg.batch_size)
+            if pulled:
                 state.increment_no += 1
-                ui.plain(f"  ↻ из бэклога взята {pulled.id} «{pulled.title}» (инкремент #{state.increment_no})")
+                ui.plain(
+                    f"  ↻ из бэклога взято задач: {len(pulled)} "
+                    f"({', '.join(t.id for t in pulled)}; инкремент #{state.increment_no})"
+                )
             all_tasks = taskmod.load_tasks(root)
             inc = taskmod.pending_current(all_tasks)
         drafts = taskmod.load_drafts(root)
@@ -234,7 +252,7 @@ def run_cycle(root: Path, cfg: Config, ui: UI, agent=team.run_agent) -> int:
         all_tasks = taskmod.load_tasks(root)
         inc = taskmod.pending_current(all_tasks)
         if not inc:
-            if taskmod.pull_from_backlog(root):
+            if taskmod.pull_batch_from_backlog(root, cfg.batch_size):
                 state.increment_no += 1
             inc = taskmod.pending_current(taskmod.load_tasks(root))
 

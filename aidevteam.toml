@@ -3,6 +3,8 @@
 max_agent_calls = 40
 max_review_iterations = 2
 stage_timeout_sec = 9000
+# Автоматически поднимать из бэклога пачку до 5 задач в текущий инкремент
+batch_size = 5
 
 [watch]
 interval_sec = 300

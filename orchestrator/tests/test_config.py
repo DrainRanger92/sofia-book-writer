@@ -129,3 +129,18 @@ def test_validate_checks_model_spec(tmp_path):
     cfg = Config.load(tmp_path)
     with pytest.raises(ValueError, match="agents.models.analyst"):
         cfg.validate()
+
+
+def test_batch_size_from_cycle(tmp_path: Path):
+    (tmp_path / "aidevteam.toml").write_text(
+        "[cycle]\nbatch_size = 5\n", encoding="utf-8"
+    )
+    assert Config.load(tmp_path).batch_size == 5
+
+
+def test_batch_size_must_be_positive(tmp_path: Path):
+    (tmp_path / "aidevteam.toml").write_text(
+        "[cycle]\nbatch_size = 0\n", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="batch_size"):
+        Config.load(tmp_path).validate()

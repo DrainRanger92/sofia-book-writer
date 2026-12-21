@@ -73,6 +73,11 @@ def cmd_watch(root: Path, args: list[str], ui: UI) -> int:
                 if code == 2:
                     worked = False
                     ui.plain("  ⚠ цикл упал — наблюдение продолжается, отчёт в .aidevteam/last-failure.md")
+                elif code != 0:
+                    # код 1 (PREFLIGHT/линт) или 130 (прервано): повтор не поможет,
+                    # а немедленный цикл в while превращался в бесконечный спам.
+                    ui.plain(f"  ⏹ цикл не завершён (код {code}) — наблюдение остановлено")
+                    return code
             else:
                 ui.plain(
                     f"  жду изменений… следующая проверка через {cfg.watch_interval_sec // 60} мин (Ctrl+C — выход)"

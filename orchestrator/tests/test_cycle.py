@@ -293,3 +293,21 @@ def test_version_stage_fails_when_gates_go_red_after_bump(repo, monkeypatch):
     agent, _ = make_agent(repo)
     assert run_cycle(repo, Config(), UI(), agent=agent) == 2
     assert "VERSION" in read_failure(repo).upper()
+
+
+def test_failed_cycle_dirty_worktree_auto_wip(repo, monkeypatch):
+    monkeypatch.setenv("AIDEVTEAM_OPENCODE_BIN", FAKE_OPENCODE)
+
+    def failing_agent(root, role, prompt, timeout=0, session=None):
+        if role == "developer":
+            (repo / "app" / "wip.txt").write_text("частичная работа\n")
+        return AgentResult(False, "", None, "сеть недоступна")
+
+    assert run_cycle(repo, Config(), UI(), agent=failing_agent) == 2
+    assert "EXECUTE" in read_failure(repo)
+    assert (repo / "app" / "wip.txt").exists()  # изменения остались в рабочей копии
+
+    agent, _ = make_agent(repo)
+    assert run_cycle(repo, Config(), UI(), agent=agent) == 0
+    log = gitops.run_git(repo, "log", "--format=%s")
+    assert "wip: незавершённая работа после сбоя цикла" in log

@@ -386,28 +386,50 @@ def reorder_task(root: Path, task_id: str, where: str, anchor_id: str) -> Task:
     return after[(task.spec, task.id)]
 
 
-def pull_from_backlog(root: Path) -> Task | None:
-    """Взять из свободных заданий первую задачу с выполненными зависимостями.
-
-    Перенос идёт по полному ID `<spec>/T-NNN`: короткий ID мог бы совпасть с
-    задачей другой спеки и перенести не ту (или упасть на «уже в секции»).
-    """
-    tasks = load_tasks(root)
-    if pending_current(tasks):
-        return None
+def _pullable_batch(tasks: list[Task], limit: int) -> list[Task]:
+    """Готовый к работе префикс бэклога: зависимости done или в этом же наборе."""
+    if limit < 1 or pending_current(tasks):
+        return []
     by_id = {(t.spec, t.id): t for t in tasks}
+    chosen: list[Task] = []
+    keys: set[tuple[str, str]] = set()
     for t in tasks:
+        if len(chosen) >= limit:
+            break
         if t.status != "pending" or t.bucket != "backlog":
             continue
-        deps_done = all(
-            (dep := by_id.get((t.spec, d))) is not None and dep.status == "done"
-            for d in t.depends
-        )
-        if not deps_done:
-            continue
-        if moved := move_task(root, f"{t.spec}/{t.id}", "current"):
-            return moved[0]
-    return None
+        for d in t.depends:
+            dep = by_id.get((t.spec, d))
+            if dep is None:
+                return chosen
+            if dep.status == "done" or (dep.spec, dep.id) in keys:
+                continue
+            # Перепрыгнуть заблокированную задачу нельзя: move_task каскадом
+            # перенёс бы её вместе с выбранной.
+            return chosen
+        chosen.append(t)
+        keys.add((t.spec, t.id))
+    return chosen
+
+
+def pull_batch_from_backlog(root: Path, limit: int = 1) -> list[Task]:
+    """Поднять из бэклога до `limit` задач одним каскадом move_task.
+
+    Берётся только связный префикс pending-задач бэклога, у которых зависимости
+    уже done или идут раньше в этом же наборе. Возвращает перенесённые задачи
+    (в порядке выполнения) или [].
+    """
+    chosen = _pullable_batch(load_tasks(root), limit)
+    if not chosen:
+        return []
+    last = chosen[-1]
+    return move_task(root, f"{last.spec}/{last.id}", "current")
+
+
+def pull_from_backlog(root: Path) -> Task | None:
+    """Взять из свободных заданий первую задачу с выполненными зависимостями."""
+    pulled = pull_batch_from_backlog(root, 1)
+    return pulled[0] if pulled else None
 
 
 def mark_done(task: Task) -> None:

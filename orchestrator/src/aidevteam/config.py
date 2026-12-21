@@ -40,6 +40,7 @@ class Config:
     max_agent_calls: int = 40
     max_review_iterations: int = 2
     stage_timeout_sec: int = 1800
+    batch_size: int = 1  # сколько задач бэклога поднимать в текущий инкремент
     app_port: int = 3000
     protected_paths: tuple[str, ...] = DEFAULT_PROTECTED
     agent_author_name: str = "aidevteam-agent"
@@ -67,6 +68,8 @@ class Config:
         return self.max_agent_calls
 
     def validate(self) -> None:
+        if self.batch_size < 1:
+            raise ValueError("cycle.batch_size должен быть положительным")
         if self.agents_backend not in SUPPORTED_BACKENDS:
             raise ValueError(
                 "agents.backend должен быть opencode или dsh, "
@@ -89,7 +92,7 @@ class Config:
         cycle = data.get("cycle", {})
         watch = data.get("watch", {})
         app = data.get("app", {})
-        for key in ("max_review_iterations", "stage_timeout_sec"):
+        for key in ("max_review_iterations", "stage_timeout_sec", "batch_size"):
             if key in cycle:
                 setattr(cfg, key, int(cycle[key]))
         if "max_agent_calls" in cycle:
