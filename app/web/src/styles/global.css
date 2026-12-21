@@ -1,7 +1,9 @@
 /*
- * Базовая вёрстка и сброс: без внешних шрифтов, иконок и ресурсов.
- * Цвета, типографика, отступы, тени, радиусы и движение берутся из tokens.css.
- * Заголовки — Lora (--font-display), текст и интерфейс — Manrope (--font-body).
+ * Базовая вёрстка и сброс темы «Рукопись»: без внешних шрифтов, иконок и
+ * ресурсов. Цвета, типографика, отступы, тени, радиусы и движение берутся из
+ * tokens.css. Заголовки и названия — Old Standard TT (--font-display),
+ * художественный текст — PT Serif (--font-serif), интерфейс — Manrope
+ * (--font-body).
  */
 
 *,
@@ -26,9 +28,10 @@ body {
   background-image: var(--bg-gradient);
   color: var(--text);
   font-family: var(--font-body);
-  font-size: var(--font-size-body-lg);
+  font-size: var(--font-size-body);
   font-weight: var(--font-weight-regular);
   line-height: var(--line-height-body);
+  text-wrap: pretty;
   overscroll-behavior-y: none;
   -webkit-tap-highlight-color: transparent;
 }
@@ -46,33 +49,32 @@ p {
 
 h1 {
   font-family: var(--font-display);
-  font-size: var(--font-size-display-lg-mobile);
+  font-size: var(--font-size-page-title);
   font-weight: var(--font-weight-bold);
-  line-height: var(--line-height-display);
-  letter-spacing: var(--letter-spacing-display-lg-mobile);
+  line-height: var(--line-height-page-title);
+  letter-spacing: var(--letter-spacing-page-title);
+  text-wrap: balance;
 }
 
 h2 {
   font-family: var(--font-display);
-  font-size: var(--font-size-headline-md);
+  font-size: var(--font-size-sheet-title);
   font-weight: var(--font-weight-bold);
   line-height: var(--line-height-tight);
   letter-spacing: var(--letter-spacing-headline-md);
+  text-wrap: balance;
 }
 
 h3 {
   font-family: var(--font-body);
-  font-size: var(--font-size-title-md);
+  font-size: var(--font-size-book-title);
   font-weight: var(--font-weight-semibold);
   line-height: var(--line-height-tight);
+  text-wrap: balance;
 }
 
-@media (min-width: 380px) {
-  h1 {
-    font-size: var(--font-size-display-lg);
-    line-height: var(--line-height-display-lg);
-    letter-spacing: var(--letter-spacing-display-lg);
-  }
+p {
+  text-wrap: pretty;
 }
 
 small {
@@ -93,7 +95,7 @@ hr {
 a {
   color: var(--accent);
   text-decoration: none;
-  transition: color var(--transition-base) var(--ease-standard);
+  transition: color var(--transition-fast) var(--ease-standard);
 }
 
 a:hover,
@@ -109,13 +111,13 @@ select {
   color: inherit;
   transition:
     border-color var(--transition-fast) var(--ease-standard),
-    background-color var(--transition-fast) var(--ease-standard),
+    background-color var(--transition-base) var(--ease-standard),
     color var(--transition-fast) var(--ease-standard),
     box-shadow var(--transition-fast) var(--ease-standard);
 }
 
 ::placeholder {
-  color: var(--muted);
+  color: var(--faint);
 }
 
 ::selection {

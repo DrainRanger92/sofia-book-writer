@@ -769,7 +769,9 @@ describe("состав покоя экранов, шторок и оболочк
     const lamp = screen.getByRole("button", {
       name: "Переключить свет лампы",
     });
-    expect(lamp).toHaveClass("lamp-toggle", "lamp-toggle-on");
+    expect(lamp).toHaveClass("lamp-toggle", "theme-desk-btn");
+    expect(lamp).not.toHaveClass("lamp-toggle-on");
+    expect(lamp).toHaveAttribute("aria-pressed", "false");
     expect(lamp).toHaveTextContent("Лампа");
   });
 

@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const read = (path: string): string =>
@@ -8,6 +10,7 @@ const TOKENS = read("./tokens.css");
 const GLOBAL = read("./global.css");
 const COMPONENTS = read("./components.css");
 const INDEX_HTML = read("../../index.html");
+const LAMP_SOURCE = read("../theme/lamp.ts");
 
 const stripComments = (css: string): string =>
   css.replace(/\/\*[\s\S]*?\*\//gu, "");
@@ -241,187 +244,261 @@ const contrastRatio = (
 };
 
 describe("дизайн-токены", () => {
-  it("содержит палитры Evening Lamp и Daylight под data-lamp без data-theme", () => {
+  it("содержит палитры дня «Бумага» по умолчанию и вечера «Свеча» под data-lamp без data-theme", () => {
     expect(TOKENS).not.toMatch(/\[data-theme/u);
     expect(TOKENS).toMatch(/:root\[data-lamp="evening"\]/u);
     expect(TOKENS).toMatch(/:root\[data-lamp="daylight"\]/u);
 
-    expect(themeBlock(TOKENS, ":root")).toMatch(/color-scheme:\s*dark/u);
-    expect(themeBlock(TOKENS, ':root[data-lamp="evening"]')).toMatch(
-      /color-scheme:\s*dark/u,
-    );
+    // Дневная тема — по умолчанию: :root совпадает с [data-lamp="daylight"].
+    expect(themeBlock(TOKENS, ":root")).toMatch(/color-scheme:\s*light/u);
     expect(themeBlock(TOKENS, ':root[data-lamp="daylight"]')).toMatch(
       /color-scheme:\s*light/u,
     );
+    expect(themeBlock(TOKENS, ':root[data-lamp="evening"]')).toMatch(
+      /color-scheme:\s*dark/u,
+    );
 
-    const evening: ReadonlyArray<readonly [string, string]> = [
-      ["--bg", "#1E1915"],
-      ["--surface", "#25201B"],
-      ["--surface-muted", "#3E3326"],
-      ["--surface-elevated", "#30281E"],
-      ["--paper-lit", "#30281E"],
-      ["--text", "#FBF4EA"],
-      ["--muted", "#C8B9A6"],
-      ["--text-dim", "#A69B8E"],
-      ["--border", "#362E26"],
-      ["--lamp-glow", "rgba(248, 218, 130, 0.20)"],
-      ["--lamp-border", "rgba(235, 200, 108, 0.38)"],
-      ["--accent", "#F2D27A"],
-      ["--accent-strong", "#EED078"],
-      ["--accent-text", "#221A0B"],
-      ["--accent-soft", "rgba(235, 200, 108, 0.14)"],
-      ["--success", "#6EC48C"],
-      ["--danger", "#F28B82"],
-      ["--warning", "#E7B75F"],
+    // Точные значения §3 design-system.md: день «Бумага».
+    const daylight: ReadonlyArray<readonly [string, string]> = [
+      ["--bg", "#EBE3D2"],
+      ["--ink", "#1E1A14"],
+      ["--muted", "#5F5443"],
+      ["--faint", "#6B5D48"],
+      ["--line", "#D3C7B0"],
+      ["--line-strong", "#B5A88F"],
+      ["--surface", "#FBF6EA"],
+      ["--surface-2", "#F4EDDD"],
+      ["--track", "#E7DECD"],
+      ["--seg-on", "#FFFDF7"],
+      ["--accent", "#A8452F"],
+      ["--accent-ink", "#FFF6F0"],
+      ["--accent-soft", "rgba(168,69,47,.10)"],
+      ["--accent-soft-2", "rgba(168,69,47,.18)"],
+      ["--danger", "#B03A2E"],
+      ["--danger-ink", "#FFF7F2"],
+      ["--paper", "#FAF5E9"],
+      ["--paper-back", "#E2D7C2"],
+      ["--paper-line", "#D8CCB6"],
+      ["--paper-ink", "#1D1A15"],
+      ["--paper-muted", "#5F5443"],
+      ["--scrim", "rgba(40,28,16,.38)"],
     ];
-    for (const [token, value] of evening) {
-      expect(EVENING_VARS[token], `evening: ${token}`).toBe(value);
-      expect(ROOT_VARS[token], `:root должен задавать Evening Lamp: ${token}`).toBe(
+    for (const [token, value] of daylight) {
+      expect(DAYLIGHT_VARS[token], `daylight: ${token}`).toBe(value);
+      expect(ROOT_VARS[token], `:root должен задавать день «Бумага»: ${token}`).toBe(
         value,
       );
     }
 
-    const daylight: ReadonlyArray<readonly [string, string]> = [
-      ["--bg", "#F7F3EB"],
-      ["--surface", "#FFFDF9"],
-      ["--surface-elevated", "#FFFDF9"],
-      ["--paper-lit", "#FFFDF9"],
-      ["--surface-muted", "#EFE9DD"],
-      ["--text", "#221E1A"],
-      ["--muted", "#6B6258"],
-      ["--text-dim", "#766C60"],
-      ["--border", "#DFD6C7"],
-      ["--accent", "#8C3B2B"],
-      ["--accent-text", "#FFFDF9"],
-      ["--accent-soft", "#F4E4DE"],
-      ["--secondary", "#4A6150"],
-      ["--tertiary", "#B8863B"],
-      ["--lamp-glow", "rgba(140, 59, 43, 0.10)"],
-      ["--lamp-border", "#8C3B2B"],
-      ["--success", "#2E6B45"],
-      ["--warning", "#B87D14"],
-      ["--danger", "#B33A3A"],
+    // Точные значения §3 design-system.md: вечер «Свеча».
+    const evening: ReadonlyArray<readonly [string, string]> = [
+      ["--bg", "#18130E"],
+      ["--ink", "#F3E9D8"],
+      ["--muted", "#BFAF99"],
+      ["--faint", "#A2917B"],
+      ["--line", "#3A2D21"],
+      ["--line-strong", "#54422F"],
+      ["--surface", "#221B15"],
+      ["--surface-2", "#2A211A"],
+      ["--track", "#2F251C"],
+      ["--seg-on", "#43362A"],
+      ["--accent", "#E0A24A"],
+      ["--accent-ink", "#241408"],
+      ["--accent-soft", "rgba(224,162,74,.14)"],
+      ["--accent-soft-2", "rgba(224,162,74,.24)"],
+      ["--danger", "#B5442F"],
+      ["--danger-ink", "#FFF7F2"],
+      ["--paper", "#EBDFC6"],
+      ["--paper-back", "#D9CCB1"],
+      ["--paper-line", "#C9B999"],
+      ["--paper-ink", "#221B13"],
+      ["--paper-muted", "#66573F"],
+      ["--scrim", "rgba(0,0,0,.55)"],
     ];
-    for (const [token, value] of daylight) {
-      expect(DAYLIGHT_VARS[token], `daylight: ${token}`).toBe(value);
+    for (const [token, value] of evening) {
+      expect(EVENING_VARS[token], `evening: ${token}`).toBe(value);
     }
 
     // Палитры различаются по ключевым поверхностям и чернилам.
     for (const token of [
       "--bg",
-      "--surface",
-      "--surface-muted",
-      "--text",
+      "--ink",
       "--muted",
+      "--faint",
+      "--line",
+      "--surface",
+      "--surface-2",
+      "--track",
+      "--seg-on",
       "--accent",
-      "--bg-gradient",
+      "--accent-ink",
+      "--danger",
+      "--paper",
+      "--paper-back",
+      "--paper-ink",
+      "--paper-muted",
+      "--scrim",
     ]) {
       expect(DAYLIGHT_VARS[token], token).not.toBe(EVENING_VARS[token]);
     }
+
+    // Дневная тема — по умолчанию и в чистом ядре лампы.
+    expect(LAMP_SOURCE).toMatch(/DEFAULT_LAMP_MODE:\s*LampMode\s*=\s*"daylight"/u);
+    expect(LAMP_SOURCE).toContain('daylight: "#EBE3D2"');
+    expect(LAMP_SOURCE).toContain('evening: "#18130E"');
   });
 
-  it("добавляет токены макета Evening Lamp и Daylight с точными значениями code.html", () => {
-    const eveningLayout: ReadonlyArray<readonly [string, string]> = [
-      ["--bg-desk", "#1E1915"],
-      ["--bg-header", "rgba(36, 30, 25, 0.94)"],
-      ["--border-header", "#382F27"],
-      ["--ink-desk", "#F5EFE6"],
-      ["--ink-desk-2", "#A69B8E"],
-      ["--card-shadow-bg", "#25201B"],
-      ["--card-shadow-border", "#362E26"],
-      ["--btn-shadow-bg", "#312922"],
-      ["--btn-shadow-border", "#463B31"],
-      ["--paper-bg", "#30281E"],
-      ["--paper-2-bg", "#3E3326"],
-      ["--paper-border", "rgba(235, 200, 108, 0.38)"],
-      ["--paper-line", "#574835"],
-      ["--paper-ink", "#FBF4EA"],
-      ["--paper-ink-2", "#C8B9A6"],
-      ["--badge-bg", "rgba(235, 200, 108, 0.14)"],
-      ["--badge-border", "rgba(235, 200, 108, 0.42)"],
-      ["--badge-ink", "#F2D27A"],
-      ["--lamp-accent", "#EED078"],
-      ["--menu-bg", "#2C241B"],
-      ["--menu-border", "#4D3F2F"],
-      ["--ink-success", "#6EC48C"],
-      ["--ink-danger", "#F28B82"],
-    ];
-    for (const [token, value] of eveningLayout) {
-      expect(EVENING_VARS[token], `evening: ${token}`).toBe(value);
-      expect(ROOT_VARS[token], `:root должен задавать Evening Lamp: ${token}`).toBe(
-        value,
-      );
-    }
-
-    const daylightLayout: ReadonlyArray<readonly [string, string]> = [
-      ["--bg-desk", "#F7F3EB"],
-      ["--bg-header", "rgba(255, 253, 249, 0.95)"],
-      ["--border-header", "#DFD6C7"],
-      ["--ink-desk", "#221E1A"],
-      ["--ink-desk-2", "#6B6258"],
-      ["--card-shadow-bg", "#FFFDF9"],
-      ["--card-shadow-border", "#DFD6C7"],
-      ["--btn-shadow-bg", "#EFE9DD"],
-      ["--btn-shadow-border", "#DFD6C7"],
-      ["--paper-bg", "#FFFDF9"],
-      ["--paper-2-bg", "#EFE9DD"],
-      ["--paper-border", "rgba(140, 59, 43, 0.6)"],
-      ["--paper-line", "#DFD6C7"],
-      ["--paper-ink", "#221E1A"],
-      ["--paper-ink-2", "#6B6258"],
-      ["--badge-bg", "#F4E4DE"],
-      ["--badge-border", "rgba(140, 59, 43, 0.4)"],
-      ["--badge-ink", "#8C3B2B"],
-      ["--lamp-accent", "#8C3B2B"],
-      ["--menu-bg", "#FFFDF9"],
-      ["--menu-border", "#DFD6C7"],
-      ["--ink-success", "#2E6B45"],
-      ["--ink-danger", "#B33A3A"],
-    ];
-    for (const [token, value] of daylightLayout) {
-      expect(DAYLIGHT_VARS[token], `daylight: ${token}`).toBe(value);
-    }
-
-    // Значения макета для радиального стола, ореола и теней хранятся в токенах
-    // (без жёстких цветов в components.css) и совпадают с code.html.
-    expect(EVENING_VARS["--desk-vignette-image"]).toContain(
-      "rgba(242, 208, 112, 0.14)",
-    );
-    expect(EVENING_VARS["--desk-vignette-image"]).toContain(
-      "rgba(0, 0, 0, 0.34)",
-    );
-    expect(EVENING_VARS["--lamp-active-shadow"]).toContain(
-      "inset 0 1px 0 rgba(255, 232, 164, 0.24)",
-    );
-    expect(EVENING_VARS["--lamp-active-shadow"]).toContain(
-      "0 16px 36px -8px rgba(0, 0, 0, 0.52)",
-    );
-    expect(EVENING_VARS["--lamp-active-shadow"]).toContain(
-      "0 0 36px -6px rgba(242, 208, 112, 0.18)",
-    );
-    expect(EVENING_VARS["--lamp-active-glow"]).toContain(
-      "rgba(248, 218, 130, 0.20)",
-    );
-    expect(DAYLIGHT_VARS["--desk-vignette-image"]).toBe("none");
-    expect(DAYLIGHT_VARS["--lamp-active-shadow"]).toBe("none");
-    expect(DAYLIGHT_VARS["--lamp-active-glow"]).toBe("none");
-  });
-
-  it("задаёт типографику Lora/Manrope стеками и шкалу дизайн-системы", () => {
+  it("переводит прежние токены «Ясной Поляны» на «Рукопись» без цветного ореола и старых заливок", () => {
     for (const theme of THEMES) {
-      expect(theme.vars["--font-display"], `${theme.name}: --font-display`).toMatch(
-        /Lora/u,
+      const vars = theme.vars;
+      expect(vars["--bg-desk"], `${theme.name}: --bg-desk`).toBe(vars["--bg"]);
+      expect(vars["--ink-desk"], `${theme.name}: --ink-desk`).toBe(vars["--ink"]);
+      expect(vars["--ink-desk-2"], `${theme.name}: --ink-desk-2`).toBe(
+        vars["--muted"],
       );
-      expect(theme.vars["--font-display"]).toMatch(/serif/u);
-      expect(theme.vars["--font-body"], `${theme.name}: --font-body`).toMatch(
-        /Manrope/u,
+      expect(vars["--card-shadow-bg"], `${theme.name}: --card-shadow-bg`).toBe(
+        vars["--surface"],
       );
-      expect(theme.vars["--font-body"]).toMatch(/sans-serif/u);
-      expect(theme.vars["--font-family"], `${theme.name}: --font-family`).toMatch(
-        /Manrope/u,
+      expect(
+        vars["--card-shadow-border"],
+        `${theme.name}: --card-shadow-border`,
+      ).toBe(vars["--line"]);
+      expect(vars["--btn-shadow-bg"], `${theme.name}: --btn-shadow-bg`).toBe(
+        vars["--surface-2"],
+      );
+      expect(
+        vars["--btn-shadow-border"],
+        `${theme.name}: --btn-shadow-border`,
+      ).toBe(vars["--line-strong"]);
+      expect(vars["--paper-bg"], `${theme.name}: --paper-bg`).toBe(vars["--paper"]);
+      expect(vars["--paper-2-bg"], `${theme.name}: --paper-2-bg`).toBe(
+        vars["--paper-back"],
+      );
+      expect(vars["--paper-border"], `${theme.name}: --paper-border`).toBe(
+        vars["--paper-line"],
+      );
+      expect(vars["--paper-ink-2"], `${theme.name}: --paper-ink-2`).toBe(
+        theme.name === "daylight" ? vars["--paper-muted"] : "#5A4C36",
+      );
+      expect(vars["--menu-bg"], `${theme.name}: --menu-bg`).toBe(vars["--paper"]);
+      expect(vars["--menu-border"], `${theme.name}: --menu-border`).toBe(
+        vars["--paper-line"],
+      );
+      for (const token of [
+        "--paper-accent",
+        "--paper-success",
+        "--paper-danger",
+        "--paper-focus",
+        "--danger-text",
+        "--success-text",
+        "--diff-after-ink",
+      ]) {
+        expect(vars[token], `${theme.name}: нет ${token}`).toBeDefined();
+      }
+      expect(vars["--lamp-accent"], `${theme.name}: --lamp-accent`).toBe(
+        vars["--paper-accent"],
+      );
+      expect(vars["--lamp-border"], `${theme.name}: --lamp-border`).toBe(
+        vars["--line-strong"],
+      );
+      expect(vars["--backdrop"], `${theme.name}: --backdrop`).toBe(vars["--scrim"]);
+      expect(vars["--surface-elevated"], `${theme.name}: --surface-elevated`).toBe(
+        vars["--seg-on"],
+      );
+      expect(vars["--surface-muted"], `${theme.name}: --surface-muted`).toBe(
+        vars["--surface-2"],
+      );
+      expect(vars["--text"], `${theme.name}: --text`).toBe(vars["--ink"]);
+      expect(vars["--accent-text"], `${theme.name}: --accent-text`).toBe(
+        vars["--accent-ink"],
+      );
+      expect(vars["--accent-strong"], `${theme.name}: --accent-strong`).toBe(
+        vars["--accent"],
+      );
+      expect(vars["--border"], `${theme.name}: --border`).toBe(vars["--line"]);
+      expect(vars["--border-strong"], `${theme.name}: --border-strong`).toBe(
+        vars["--line-strong"],
+      );
+      expect(vars["--text-dim"], `${theme.name}: --text-dim`).toBe(vars["--faint"]);
+      expect(vars["--ink-success"], `${theme.name}: --ink-success`).toBe(
+        vars["--success-text"],
+      );
+      expect(vars["--ink-danger"], `${theme.name}: --ink-danger`).toBe(
+        vars["--danger-text"],
+      );
+      expect(vars["--success-text"], `${theme.name}: --success-text`).toBe(
+        vars["--success"],
+      );
+
+      // Цветной ореол, радиальные градиенты и старые светящиеся тени удалены.
+      expect(vars["--desk-vignette-image"], `${theme.name}: виньетка`).toBe("none");
+      expect(vars["--lamp-active-glow"], `${theme.name}: ореол`).toBe("none");
+      expect(vars["--nav-bookmark-shadow"], `${theme.name}: закладка`).toBe("none");
+      expect(vars["--lamp-toggle-on-shadow"], `${theme.name}: лампа`).toBe("none");
+      expect(vars["--focus-ring-shadow"], `${theme.name}: фокус`).toBe("none");
+      expect(vars["--lamp-glow"], `${theme.name}: свет лампы`).toBe("transparent");
+      expect(vars["--shadow"], `${theme.name}: --shadow`).toMatch(/rgb\(0 0 0/u);
+      for (const token of [
+        "--shadow-sm",
+        "--shadow-md",
+        "--shadow-lg",
+        "--lamp-active-shadow",
+        "--lamp-toggle-on-shadow",
+        "--nav-bookmark-shadow",
+        "--notebook-spine-shadow",
+        "--record-glow-shadow-start",
+        "--record-glow-shadow-mid",
+      ]) {
+        const value = vars[token] ?? "";
+        expect(value, `${theme.name}: ${token} задан`).not.toBe("");
+        expect(
+          value,
+          `${theme.name}: ${token} только нейтральная тень`,
+        ).not.toMatch(/#[0-9a-f]{3,8}|rgba?\((?!0\s+0\s+0)/iu);
+      }
+    }
+
+    // В tokens.css нет старых янтарных/терракотовых ореолов и радиальных фонов.
+    expect(TOKENS).not.toMatch(/radial-gradient/iu);
+    expect(TOKENS).not.toMatch(/rgba?\(\s*(?:248|242|235|224|232),\s*(?:218|208|200|190|198),/u);
+  });
+
+  it("задаёт типографику «Рукописи» Old Standard TT/PT Serif/Manrope и размеры макета §4", () => {
+    for (const theme of THEMES) {
+      const display = theme.vars["--font-display"] ?? "";
+      expect(display, `${theme.name}: --font-display`).toMatch(/Old Standard TT/u);
+      expect(display).toMatch(/Iowan Old Style/u);
+      expect(display).toMatch(/Palatino Linotype/u);
+      expect(display).toMatch(/Georgia/u);
+      expect(display).toMatch(/Times New Roman/u);
+      expect(display).toMatch(/serif/u);
+
+      const serif = theme.vars["--font-serif"] ?? "";
+      expect(serif, `${theme.name}: --font-serif`).toMatch(/PT Serif/u);
+      expect(serif).toMatch(/Iowan Old Style/u);
+      expect(serif).toMatch(/Palatino Linotype/u);
+      expect(serif).toMatch(/Georgia/u);
+      expect(serif).toMatch(/Times New Roman/u);
+      expect(serif).toMatch(/serif/u);
+      expect(theme.vars["--font-prose"], `${theme.name}: --font-prose`).toMatch(
+        /PT Serif/u,
+      );
+
+      const body = theme.vars["--font-body"] ?? "";
+      expect(body, `${theme.name}: --font-body`).toMatch(/Manrope/u);
+      expect(body).toMatch(/system-ui/u);
+      expect(body).toMatch(/-apple-system/u);
+      expect(body).toMatch(/Segoe UI/u);
+      expect(body).toMatch(/Roboto/u);
+      expect(body).toMatch(/Helvetica Neue/u);
+      expect(body).toMatch(/Arial/u);
+      expect(body).toMatch(/sans-serif/u);
+      expect(theme.vars["--font-family"], `${theme.name}: --font-family`).toBe(
+        body,
       );
     }
 
+    // Прежняя шкала сохранена для существующих компонентов.
     const scale: ReadonlyArray<readonly [string, string]> = [
       ["--font-size-display-lg", "36px"],
       ["--font-size-display-lg-mobile", "28px"],
@@ -459,9 +536,48 @@ describe("дизайн-токены", () => {
       }
     }
 
-    // Внешние шрифты и @font-face с URL не подключаются.
+    // Размеры из макета §4: 29/18/19/16/14.5/12.5/17.5/17 px, таймер 46/58 px,
+    // лейблы 11 px и минимальный текст 12 px.
+    const manuscriptScale: ReadonlyArray<readonly [string, string]> = [
+      ["--font-size-body", "14px"],
+      ["--font-size-page-title", "29px"],
+      ["--font-size-sheet-title", "18px"],
+      ["--font-size-cloud-title", "19px"],
+      ["--font-size-book-title", "16px"],
+      ["--font-size-sheet-item", "14.5px"],
+      ["--font-size-meta-sm", "12.5px"],
+      ["--font-size-prose", "17.5px"],
+      ["--font-size-editor", "17px"],
+      ["--font-size-timer", "46px"],
+      ["--font-size-timer-lg", "58px"],
+      ["--font-size-button", "14px"],
+      ["--font-size-button-sheet", "16px"],
+      ["--font-size-label", "11px"],
+      ["--font-size-min", "12px"],
+      ["--font-weight-heavy", "800"],
+      ["--line-height-page-title", "1.15"],
+      ["--line-height-prose", "1.58"],
+      ["--line-height-prose-relaxed", "1.62"],
+      ["--line-height-editor", "1.6"],
+      ["--line-height-meta-sm", "1.4"],
+      ["--line-height-timer", "1.1"],
+      ["--letter-spacing-page-title", "-0.025em"],
+      ["--letter-spacing-section", "0.1em"],
+      ["--letter-spacing-section-tight", "0.08em"],
+      ["--radius-sheet", "24px"],
+      ["--radius-cloud", "18px"],
+    ];
+    for (const theme of THEMES) {
+      for (const [token, value] of manuscriptScale) {
+        expect(theme.vars[token], `${theme.name}: ${token}`).toBe(value);
+      }
+    }
+
+    // Внешние шрифты, CDN и @import не подключаются. @font-face допустим
+    // только в tokens.css и только с локальными путями /fonts/... того же
+    // origin; global.css, components.css и index.html не содержат @font-face,
+    // url() и внешних URL.
     for (const [name, css] of [
-      ["tokens.css", stripComments(TOKENS)],
       ["global.css", stripComments(GLOBAL)],
       ["components.css", stripComments(COMPONENTS)],
       ["index.html", INDEX_HTML],
@@ -472,15 +588,139 @@ describe("дизайн-токены", () => {
       expect(css, `${name}: внешний URL`).not.toMatch(/https?:\/\//iu);
       expect(css, `${name}: CDN`).not.toMatch(/\bcdn\b|googleapis|cloudflare|unpkg|jsdelivr/iu);
     }
+    const tokensCss = stripComments(TOKENS);
+    expect(tokensCss, "tokens.css: @import").not.toMatch(/@import/iu);
+    expect(tokensCss, "tokens.css: внешний URL").not.toMatch(/https?:\/\//iu);
+    expect(tokensCss, "tokens.css: CDN").not.toMatch(
+      /\bcdn\b|googleapis|gstatic|cloudflare|unpkg|jsdelivr/iu,
+    );
+    for (const match of tokensCss.matchAll(/url\(\s*([^)]*?)\s*\)/giu)) {
+      expect(match[1], "tokens.css: url() только локальный /fonts/...").toMatch(
+        /^["']?\/fonts\/[\w.-]+\.woff2["']?$/u,
+      );
+    }
   });
 
-  it("задаёт радиусы, ритм, поверхности лампы и токены движения", () => {
+  it("подключает локальные woff2-шрифты «Рукописи» через @font-face с OFL-лицензиями", () => {
+    const FONT_DIR = join(
+      dirname(fileURLToPath(import.meta.url)),
+      "..",
+      "..",
+      "public",
+      "fonts",
+    );
+    const tokensCss = stripComments(TOKENS);
+
+    const expectedFaces: ReadonlyArray<{
+      readonly family: "Old Standard TT" | "PT Serif" | "Manrope";
+      readonly style: "normal" | "italic";
+      readonly weight: string;
+      readonly file: string;
+    }> = [
+      { family: "Old Standard TT", style: "normal", weight: "400", file: "old-standard-tt-400.woff2" },
+      { family: "Old Standard TT", style: "normal", weight: "700", file: "old-standard-tt-700.woff2" },
+      { family: "Old Standard TT", style: "italic", weight: "400", file: "old-standard-tt-400-italic.woff2" },
+      { family: "PT Serif", style: "normal", weight: "400", file: "pt-serif-400.woff2" },
+      { family: "PT Serif", style: "normal", weight: "700", file: "pt-serif-700.woff2" },
+      { family: "PT Serif", style: "italic", weight: "400", file: "pt-serif-400-italic.woff2" },
+      { family: "PT Serif", style: "italic", weight: "700", file: "pt-serif-700-italic.woff2" },
+      { family: "Manrope", style: "normal", weight: "400", file: "manrope-400.woff2" },
+      { family: "Manrope", style: "normal", weight: "500", file: "manrope-500.woff2" },
+      { family: "Manrope", style: "normal", weight: "600", file: "manrope-600.woff2" },
+      { family: "Manrope", style: "normal", weight: "700", file: "manrope-700.woff2" },
+      { family: "Manrope", style: "normal", weight: "800", file: "manrope-800.woff2" },
+    ];
+
+    const faceBodies = [
+      ...tokensCss.matchAll(/@font-face\s*\{([^{}]*)\}/gu),
+    ].map((match) => match[1] ?? "");
+    expect(faceBodies).toHaveLength(expectedFaces.length);
+
+    for (const expected of expectedFaces) {
+      const face = faceBodies.find(
+        (body) =>
+          new RegExp(
+            `font-family:\\s*["']${expected.family.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}["']\\s*;`,
+            "u",
+          ).test(body) &&
+          new RegExp(`font-style:\\s*${expected.style}\\s*;`, "u").test(body) &&
+          new RegExp(`font-weight:\\s*${expected.weight}\\s*;`, "u").test(body),
+      );
+      expect(
+        face,
+        `@font-face ${expected.family} ${expected.weight} ${expected.style}`,
+      ).toBeDefined();
+      expect(face, `${expected.file}: font-display: swap`).toMatch(
+        /font-display:\s*swap\s*;/u,
+      );
+      expect(face, `${expected.file}: локальный src`).toMatch(
+        new RegExp(
+          `src:\\s*url\\(\\s*["']?/fonts/${expected.file.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}["']?\\s*\\)\\s*format\\(\\s*["']woff2["']\\s*\\)\\s*;`,
+          "u",
+        ),
+      );
+      expect(face, `${expected.file}: без внешнего URL`).not.toMatch(
+        /https?:|googleapis|gstatic|\/\/[^/]/iu,
+      );
+      const fontFile = join(FONT_DIR, expected.file);
+      expect(existsSync(fontFile), `нет файла ${expected.file}`).toBe(true);
+      const bytes = readFileSync(fontFile);
+      expect(bytes.byteLength, `${expected.file}: размер`).toBeGreaterThan(1024);
+      expect(bytes.subarray(0, 4).toString("ascii"), `${expected.file}: woff2`).toBe(
+        "wOF2",
+      );
+    }
+
+    // В каталоге только перечисленные woff2 и файлы лицензий OFL.
+    const entries = readdirSync(FONT_DIR, { withFileTypes: true });
+    expect(entries.every((entry) => entry.isFile())).toBe(true);
+    const woff2Names = entries
+      .map((entry) => entry.name)
+      .filter((name) => name.endsWith(".woff2"))
+      .sort();
+    expect(woff2Names).toEqual(
+      expectedFaces.map((face) => face.file).sort(),
+    );
+    for (const [license, holder] of [
+      ["OFL-Old-Standard-TT.txt", "Old Standard"],
+      ["OFL-PT-Serif.txt", "PT Serif"],
+      ["OFL-Manrope.txt", "Manrope"],
+    ] as const) {
+      const licensePath = join(FONT_DIR, license);
+      expect(existsSync(licensePath), `нет лицензии ${license}`).toBe(true);
+      expect(statSync(licensePath).size, `${license}: не пустая`).toBeGreaterThan(100);
+      const text = readFileSync(licensePath, "utf8");
+      expect(text, `${license}: OFL 1.1`).toMatch(/SIL OPEN FONT LICENSE\s+Version 1\.1/iu);
+      expect(text, `${license}: ${holder}`).toContain(holder);
+    }
+
+    // Fallback-стеки сохранены после локальных семейств: при отсутствии
+    // файлов браузер использует системные шрифты.
+    for (const theme of THEMES) {
+      expect(theme.vars["--font-display"]).toMatch(
+        /^"Old Standard TT",\s*"Iowan Old Style",\s*"Palatino Linotype",\s*Georgia,\s*"Times New Roman",\s*serif$/u,
+      );
+      expect(theme.vars["--font-serif"]).toMatch(
+        /^"PT Serif",\s*"Iowan Old Style",\s*"Palatino Linotype",\s*Georgia,\s*"Times New Roman",\s*serif$/u,
+      );
+      expect(theme.vars["--font-body"]).toMatch(
+        /^"Manrope",\s*system-ui,\s*-apple-system,\s*"Segoe UI",\s*Roboto,\s*"Helvetica Neue",\s*Arial,\s*sans-serif$/u,
+      );
+    }
+    expect(tokensCss).not.toMatch(/font-display:\s*(?:block|fallback|optional)/iu);
+  });
+
+  it("задаёт радиусы §5, ритм, поверхности, тач-цели и токены движения", () => {
     const shapes: ReadonlyArray<readonly [string, string]> = [
-      ["--radius-sm", "8px"],
+      ["--radius-sm", "12px"],
       ["--radius", "14px"],
-      ["--radius-lg", "20px"],
+      ["--radius-lg", "16px"],
       ["--radius-xl", "24px"],
-      ["--radius-pill", "9999px"],
+      ["--radius-sheet", "24px"],
+      ["--radius-card", "16px"],
+      ["--radius-field", "12px"],
+      ["--radius-cloud", "18px"],
+      ["--radius-pill", "999px"],
       ["--space-1", "4px"],
       ["--space-2", "8px"],
       ["--space-3", "12px"],
@@ -516,6 +756,22 @@ describe("дизайн-токены", () => {
       }
     }
 
+    // Тач-цели §5: основные кнопки 42–54 px, круглые 44–46, строки 48,
+    // чипы ≥36, минимальная зона 44.
+    const taps: ReadonlyArray<readonly [string, string]> = [
+      ["--tap-min", "44px"],
+      ["--tap-button-min", "42px"],
+      ["--tap-button-max", "54px"],
+      ["--tap-round", "46px"],
+      ["--tap-row", "48px"],
+      ["--tap-chip", "36px"],
+    ];
+    for (const theme of THEMES) {
+      for (const [token, value] of taps) {
+        expect(theme.vars[token], `${theme.name}: ${token}`).toBe(value);
+      }
+    }
+
     const motion: ReadonlyArray<readonly [string, string]> = [
       ["--motion-state", "150ms"],
       ["--motion-surface", "220ms"],
@@ -523,6 +779,8 @@ describe("дизайн-токены", () => {
       ["--motion-page-in", "280ms"],
       ["--motion-book-rise", "320ms"],
       ["--motion-wave", "720ms"],
+      ["--motion-wave-fast", "700ms"],
+      ["--motion-wave-slow", "1200ms"],
       ["--motion-lamp", "5.5s"],
       ["--motion-record", "4.5s"],
       ["--motion-rec-dot", "1s"],
@@ -531,8 +789,10 @@ describe("дизайн-токены", () => {
       ["--ease-page-out", "ease-in"],
       ["--ease-state", "ease-out"],
       ["--ease-surface", "cubic-bezier(0.2, 0, 0, 1)"],
+      ["--ease-manuscript", "ease"],
       ["--transition-fast", "150ms"],
       ["--transition-base", "220ms"],
+      ["--transition-slow", "300ms"],
       ["--ease-standard", "cubic-bezier(0.2, 0, 0, 1)"],
       ["--motion-enter-y", "4px"],
       ["--motion-press-scale", "0.98"],
@@ -541,9 +801,17 @@ describe("дизайн-токены", () => {
       for (const [token, value] of motion) {
         expect(theme.vars[token], `${theme.name}: ${token}`).toBe(value);
       }
-      const baseDuration = theme.vars["--transition-base"] ?? "";
-      expect(baseDuration).toMatch(/^\d+ms$/u);
-      expect(Number.parseInt(baseDuration, 10)).toBeLessThanOrEqual(250);
+      for (const token of [
+        "--transition-fast",
+        "--transition-base",
+        "--transition-slow",
+      ]) {
+        const duration = theme.vars[token] ?? "";
+        expect(duration, `${theme.name}: ${token}`).toMatch(/^\d+ms$/u);
+        const ms = Number.parseInt(duration, 10);
+        expect(ms, `${theme.name}: ${token} 150–300 ms`).toBeGreaterThanOrEqual(150);
+        expect(ms, `${theme.name}: ${token} 150–300 ms`).toBeLessThanOrEqual(300);
+      }
     }
   });
 
@@ -552,6 +820,10 @@ describe("дизайн-токены", () => {
       expect(TOKENS).toContain(`--safe-${edge}: env(safe-area-inset-${edge}`);
     }
     expect(TOKENS).toContain("--tap-min: 44px");
+    expect(TOKENS).toContain("--tap-button-min: 42px");
+    expect(TOKENS).toContain("--tap-round: 46px");
+    expect(TOKENS).toContain("--tap-row: 48px");
+    expect(TOKENS).toContain("--tap-chip: 36px");
   });
 
   it("ограничивает вёрстку mobile-first 320–430 px", () => {
@@ -563,14 +835,31 @@ describe("дизайн-токены", () => {
   it("сохраняет обязательные токены и задаёт палитру обеих мод", () => {
     const required = [
       "--bg",
+      "--ink",
+      "--muted",
+      "--faint",
+      "--line",
+      "--line-strong",
       "--surface",
+      "--surface-2",
+      "--track",
+      "--seg-on",
+      "--accent",
+      "--accent-ink",
+      "--accent-soft",
+      "--accent-soft-2",
+      "--danger",
+      "--danger-ink",
+      "--paper",
+      "--paper-back",
+      "--paper-line",
+      "--paper-ink",
+      "--paper-muted",
+      "--scrim",
       "--surface-muted",
       "--text",
-      "--muted",
       "--border",
-      "--accent",
       "--accent-text",
-      "--danger",
       "--success",
       "--shadow",
       "--radius",
@@ -582,11 +871,19 @@ describe("дизайн-токены", () => {
       "--space-5",
       "--space-6",
       "--font-family",
+      "--font-display",
+      "--font-serif",
+      "--font-body",
       "--font-size-sm",
       "--font-size-md",
       "--font-size-lg",
       "--font-size-xl",
       "--line-height",
+      "--focus-ring",
+      "--focus-ring-offset",
+      "--motion-state",
+      "--transition-fast",
+      "--transition-base",
     ];
     for (const theme of THEMES) {
       for (const token of required) {
@@ -613,7 +910,23 @@ describe("дизайн-токены", () => {
     const palette = [
       "--bg",
       "--bg-gradient",
+      "--ink",
+      "--faint",
+      "--line",
+      "--line-strong",
       "--surface",
+      "--surface-2",
+      "--track",
+      "--seg-on",
+      "--accent-ink",
+      "--accent-soft-2",
+      "--danger-ink",
+      "--paper",
+      "--paper-back",
+      "--paper-line",
+      "--paper-ink",
+      "--paper-muted",
+      "--scrim",
       "--surface-elevated",
       "--paper-lit",
       "--surface-muted",
@@ -651,10 +964,15 @@ describe("дизайн-токены", () => {
     }
 
     expect(EVENING_VARS["--bg"]).not.toBe(DAYLIGHT_VARS["--bg"]);
+    expect(EVENING_VARS["--ink"]).not.toBe(DAYLIGHT_VARS["--ink"]);
     expect(EVENING_VARS["--surface"]).not.toBe(DAYLIGHT_VARS["--surface"]);
     expect(EVENING_VARS["--text"]).not.toBe(DAYLIGHT_VARS["--text"]);
     expect(EVENING_VARS["--accent"]).not.toBe(DAYLIGHT_VARS["--accent"]);
-    expect(EVENING_VARS["--bg-gradient"]).not.toBe(DAYLIGHT_VARS["--bg-gradient"]);
+    expect(EVENING_VARS["--paper"]).not.toBe(DAYLIGHT_VARS["--paper"]);
+    expect(EVENING_VARS["--scrim"]).not.toBe(DAYLIGHT_VARS["--scrim"]);
+    // В «Рукописи» фон плоский: градиент отключён в обеих темах.
+    expect(DAYLIGHT_VARS["--bg-gradient"]).toBe("none");
+    expect(EVENING_VARS["--bg-gradient"]).toBe("none");
   });
 
   it("добавляет токены нового стиля и использует их в базовых стилях", () => {
@@ -749,13 +1067,29 @@ describe("дизайн-токены", () => {
     expect(globalCss).not.toMatch(/@import|url\(|https?:/iu);
   });
 
-  it("держит контраст ключевых пар в обеих модах", () => {
-    const pairs: ReadonlyArray<readonly [string, string, number]> = [
+  it("держит контраст AA ключевых пар §3 и прежних классов в дне и вечере", () => {
+    // Стол, поверхность и карточки: базовые токены §3 и прежние пары
+    // (прежние проверки сохранены; для текста опасности вместо нечитаемого
+    // на тёмной вечерней поверхности --danger используется --ink-danger).
+    const rootPairs: ReadonlyArray<readonly [string, string, number]> = [
+      ["--ink", "--bg", 4.5],
+      ["--muted", "--bg", 4.5],
+      ["--faint", "--bg", 4.5],
+      ["--muted", "--surface", 4.5],
+      ["--ink", "--surface", 4.5],
+      ["--ink", "--surface-2", 4.5],
+      ["--muted", "--surface-2", 4.5],
+      ["--faint", "--surface", 4.5],
+      ["--accent-ink", "--accent", 4.5],
+      ["--danger-ink", "--danger", 4.5],
+      ["--paper-ink", "--paper", 4.5],
+      ["--paper-muted", "--paper", 4.5],
+      ["--paper-ink", "--paper-back", 4.5],
+      ["--accent", "--bg", 3],
+      ["--accent", "--surface", 3],
       ["--text", "--bg", 4.5],
       ["--text", "--surface", 4.5],
       ["--text", "--surface-muted", 4.5],
-      ["--muted", "--bg", 4.5],
-      ["--muted", "--surface", 4.5],
       ["--muted", "--surface-muted", 4.5],
       ["--text-dim", "--bg", 4.5],
       ["--text-dim", "--surface", 4.5],
@@ -768,12 +1102,12 @@ describe("дизайн-токены", () => {
       ["--danger", "--surface", 3],
       ["--success", "--surface", 3],
       ["--warning", "--surface", 3],
-      ["--danger", "--surface-elevated", 4.5],
+      ["--ink-danger", "--surface-elevated", 4.5],
       ["--success", "--surface-elevated", 4.5],
       ["--accent", "--accent-soft", 4.5],
       ["--text", "--accent-soft", 4.5],
       ["--success", "--success-soft", 4.5],
-      ["--danger", "--danger-soft", 4.5],
+      ["--ink-danger", "--danger-soft", 4.5],
       ["--text", "--success-soft", 4.5],
       ["--ink-desk", "--bg-desk", 4.5],
       ["--ink-desk-2", "--bg-desk", 4.5],
@@ -785,17 +1119,61 @@ describe("дизайн-токены", () => {
       ["--paper-ink-2", "--paper-2-bg", 4.5],
       ["--paper-ink", "--menu-bg", 4.5],
       ["--paper-ink-2", "--menu-bg", 4.5],
-      ["--paper-ink", "--diff-after-bg", 4.5],
+      ["--diff-after-ink", "--diff-after-bg", 4.5],
       ["--badge-ink", "--badge-bg", 4.5],
       ["--badge-ink", "--bg-desk", 4.5],
       ["--lamp-accent", "--paper-bg", 4.5],
-      ["--ink-success", "--paper-bg", 4.5],
-      ["--ink-danger", "--paper-bg", 4.5],
       ["--ink-success", "--card-shadow-bg", 4.5],
       ["--ink-danger", "--card-shadow-bg", 4.5],
     ];
+    // Светлая бумага (lamp-active, theme-menu, theme-paper-*): те же
+    // семантические токены получают бумажные значения из components.css.
+    const paperPairs: ReadonlyArray<readonly [string, string, number]> = [
+      ["--paper-ink", "--paper", 4.5],
+      ["--paper-muted", "--paper", 4.5],
+      ["--paper-ink", "--paper-back", 4.5],
+      ["--text", "--paper", 4.5],
+      ["--text", "--paper-back", 4.5],
+      ["--muted", "--paper", 4.5],
+      ["--muted", "--paper-back", 4.5],
+      ["--text-dim", "--paper-back", 4.5],
+      ["--faint", "--paper-back", 4.5],
+      ["--ink-desk", "--paper", 4.5],
+      ["--ink-desk-2", "--paper-back", 4.5],
+      ["--paper-ink", "--paper-bg", 4.5],
+      ["--paper-ink-2", "--paper-bg", 4.5],
+      ["--paper-ink", "--paper-2-bg", 4.5],
+      ["--paper-ink-2", "--paper-2-bg", 4.5],
+      ["--paper-ink", "--menu-bg", 4.5],
+      ["--paper-ink-2", "--menu-bg", 4.5],
+      ["--badge-ink", "--badge-bg", 4.5],
+      ["--lamp-accent", "--paper-bg", 4.5],
+      ["--ink-success", "--paper-bg", 4.5],
+      ["--ink-danger", "--paper-bg", 4.5],
+      ["--ink-success", "--paper-2-bg", 4.5],
+      ["--ink-danger", "--paper-2-bg", 4.5],
+      ["--ink-success", "--success-soft", 4.5],
+      ["--ink-danger", "--danger-soft", 4.5],
+      ["--paper-ink", "--diff-after-bg", 4.5],
+    ];
+    const paperContextVars = (vars: Record<string, string>): Record<string, string> => ({
+      ...vars,
+      "--text": vars["--paper-ink"] ?? "",
+      "--muted": vars["--paper-ink-2"] ?? "",
+      "--text-dim": vars["--paper-ink-2"] ?? "",
+      "--faint": vars["--paper-ink-2"] ?? "",
+      "--ink-desk": vars["--paper-ink"] ?? "",
+      "--ink-desk-2": vars["--paper-ink-2"] ?? "",
+      "--badge-ink": vars["--paper-accent"] ?? "",
+      "--lamp-accent": vars["--paper-accent"] ?? "",
+      "--ink-success": vars["--paper-success"] ?? "",
+      "--ink-danger": vars["--paper-danger"] ?? "",
+      "--danger": vars["--paper-danger"] ?? "",
+      "--diff-after-ink": vars["--paper-ink"] ?? "",
+      "--success": vars["--paper-success"] ?? "",
+    });
     for (const theme of THEMES) {
-      for (const [foreground, background, minimum] of pairs) {
+      for (const [foreground, background, minimum] of rootPairs) {
         const fg = theme.vars[foreground];
         const bg = theme.vars[background];
         expect(fg, `${theme.name}: нет ${foreground}`).toBeDefined();
@@ -806,10 +1184,84 @@ describe("дизайн-токены", () => {
           `${theme.name}: ${foreground} на ${background} = ${ratio.toFixed(2)}:1`,
         ).toBeGreaterThanOrEqual(minimum);
       }
+      const paperVars = paperContextVars(theme.vars);
+      for (const [foreground, background, minimum] of paperPairs) {
+        const fg = paperVars[foreground];
+        const bg = paperVars[background];
+        expect(fg, `${theme.name}: бумага, нет ${foreground}`).toBeDefined();
+        expect(bg, `${theme.name}: бумага, нет ${background}`).toBeDefined();
+        const ratio = contrastRatio(
+          fg ?? "",
+          bg ?? "",
+          theme.vars["--paper"] ?? "",
+        );
+        expect(
+          ratio,
+          `${theme.name}: бумага, ${foreground} на ${background} = ${ratio.toFixed(2)}:1`,
+        ).toBeGreaterThanOrEqual(minimum);
+      }
+    }
+
+    // Контекстные переопределения в components.css совпадают с проверенными
+    // выше бумажными значениями: старые классы не теряют контраст на бумаге.
+    const paperRule = cssRules(COMPONENTS).find(
+      (rule) =>
+        selectorsOf(rule).includes(".lamp-active") &&
+        /--paper-focus/u.test(rule.body),
+    );
+    expect(paperRule, "components.css: нет правила бумажного контекста").toBeDefined();
+    for (const declaration of [
+      "--text: var(--paper-ink)",
+      "--muted: var(--paper-ink-2)",
+      "--faint: var(--paper-ink-2)",
+      "--ink-desk: var(--paper-ink)",
+      "--ink-desk-2: var(--paper-ink-2)",
+      "--badge-ink: var(--paper-accent)",
+      "--lamp-accent: var(--paper-accent)",
+      "--ink-success: var(--paper-success)",
+      "--ink-danger: var(--paper-danger)",
+      "--danger: var(--paper-danger)",
+      "--diff-after-ink: var(--paper-ink)",
+      "--focus-ring: 2px solid var(--paper-focus)",
+      "--success: var(--paper-success)",
+    ]) {
+      expect(paperRule?.body, `бумажный контекст: ${declaration}`).toContain(
+        declaration,
+      );
+    }
+    for (const selector of [
+      ".theme-menu:not(.notebook-spine)",
+      ".theme-paper-btn",
+      ".theme-paper-input",
+    ]) {
+      expect(selectorsOf(paperRule ?? { selector: "", body: "" })).toContain(
+        selector,
+      );
+    }
+    const surfaceRule = cssRules(COMPONENTS).find(
+      (rule) =>
+        selectorsOf(rule).includes(".lamp-shadow-card") &&
+        /--diff-after-ink:\s*var\(--ink\)/u.test(rule.body),
+    );
+    expect(surfaceRule, "components.css: нет правила карточек на поверхности").toBeDefined();
+    for (const declaration of [
+      "--text: var(--desk-text)",
+      "--muted: var(--desk-muted)",
+      "--faint: var(--desk-faint)",
+      "--ink-desk: var(--desk-ink-desk)",
+      "--ink-desk-2: var(--desk-ink-desk-2)",
+      "--ink-success: var(--success-text)",
+      "--ink-danger: var(--danger-text)",
+      "--diff-after-ink: var(--ink)",
+      "--focus-ring: 2px solid var(--accent)",
+    ]) {
+      expect(surfaceRule?.body, `поверхность: ${declaration}`).toContain(
+        declaration,
+      );
     }
   });
 
-  it("оформляет бумажный фон, типографику и ::selection из токенов", () => {
+  it("оформляет бумажный фон, типографику, text-wrap и ::selection из токенов", () => {
     expect(GLOBAL).toMatch(
       /body\s*\{[^}]*background-color:\s*var\(--bg\)/su,
     );
@@ -821,8 +1273,25 @@ describe("дизайн-токены", () => {
       /body\s*\{[^}]*font-family:\s*var\(--font-body\)/su,
     );
     expect(GLOBAL).toMatch(
+      /body\s*\{[^}]*font-size:\s*var\(--font-size-body\)/su,
+    );
+    expect(GLOBAL).toMatch(
       /h1\s*\{[^}]*font-family:\s*var\(--font-display\)/su,
     );
+    expect(GLOBAL).toMatch(
+      /h1\s*\{[^}]*font-size:\s*var\(--font-size-page-title\)/su,
+    );
+    expect(GLOBAL).toMatch(
+      /h1\s*\{[^}]*text-wrap:\s*balance/su,
+    );
+    expect(GLOBAL).toMatch(
+      /h2\s*\{[^}]*font-family:\s*var\(--font-display\)/su,
+    );
+    expect(GLOBAL).toMatch(
+      /h2\s*\{[^}]*font-size:\s*var\(--font-size-sheet-title\)/su,
+    );
+    expect(GLOBAL).toMatch(/p\s*\{[^}]*text-wrap:\s*pretty/su);
+    expect(GLOBAL).toMatch(/body\s*\{[^}]*text-wrap:\s*pretty/su);
     expect(GLOBAL).toMatch(
       /::selection\s*\{[^}]*background:\s*var\(--accent-soft\)/su,
     );
@@ -831,7 +1300,7 @@ describe("дизайн-токены", () => {
     );
   });
 
-  it("делает фокус видимым из --focus-ring", () => {
+  it("делает фокус видимым: 2 px --accent offset 2 px из --focus-ring", () => {
     expect(GLOBAL).toMatch(
       /:focus-visible\s*\{[^}]*outline:\s*var\(--focus-ring\)/su,
     );
@@ -841,6 +1310,15 @@ describe("дизайн-токены", () => {
     expect(GLOBAL).toMatch(
       /:focus-visible\s*\{[^}]*box-shadow:\s*var\(--focus-ring-shadow\)/su,
     );
+    for (const theme of THEMES) {
+      expect(theme.vars["--focus-ring"], `${theme.name}: --focus-ring`).toBe(
+        `2px solid ${theme.vars["--accent"]}`,
+      );
+      expect(theme.vars["--focus-ring-offset"], `${theme.name}: offset`).toBe(
+        "2px",
+      );
+      expect(theme.vars["--focus-ring-shadow"], `${theme.name}: тор`).toBe("none");
+    }
   });
 
   it("добавляет prefers-reduced-motion, отключающий анимации, переходы и трансформации", () => {
@@ -870,6 +1348,26 @@ describe("дизайн-токены", () => {
     expect(reducedMotion).not.toMatch(
       /\.loading__label\s*\{[^}]*(?:display:\s*none|opacity:\s*0\b)/su,
     );
+
+    // Новые классы «Рукописи» (шторка, тост, волна) статичны при reduce.
+    const componentsStart = COMPONENTS.indexOf(
+      "@media (prefers-reduced-motion: reduce)",
+    );
+    expect(componentsStart).toBeGreaterThan(-1);
+    const componentsReduced = stripComments(COMPONENTS.slice(componentsStart));
+    for (const selector of [
+      ".desk-toast",
+      ".desk-sheet__panel",
+      ".desk-sheet__scrim",
+      ".desk-wave__bar",
+    ]) {
+      expect(componentsReduced, selector).toContain(selector);
+    }
+    expect(componentsReduced).toMatch(/\.desk-wave__bar\s*\{[^}]*opacity:\s*0\.85/su);
+    expect(COMPONENTS).toMatch(
+      /\.desk-wave--paused \.desk-wave__bar[^{]*\{[^}]*animation-play-state:\s*paused/su,
+    );
+    expect(COMPONENTS).toMatch(/@keyframes wave\s*\{/u);
   });
 });
 
@@ -1256,7 +1754,7 @@ describe("вёрстка экранов «Книги», «Главы», «Гла
     expect(confirmBody).toMatch(/background:\s*var\(--danger-soft\)/);
     expect(confirmBody).toMatch(/border-radius:\s*var\(--radius-lg\)/);
     expect(ruleBody(COMPONENTS, ".inline-confirm__question")).toMatch(
-      /color:\s*var\(--danger\)/,
+      /color:\s*var\(--ink-danger\)/,
     );
   });
 
@@ -1463,7 +1961,10 @@ describe("вёрстка экранов «Черновики», «Правка»
       /background:\s*var\(--danger-soft\)/,
     );
     expect(ruleBody(COMPONENTS, ".drafts__stage--failed")).toMatch(
-      /color:\s*var\(--danger\)/,
+      /color:\s*var\(--ink-danger\)/,
+    );
+    expect(ruleBody(COMPONENTS, ".drafts__status--failed")).toMatch(
+      /color:\s*var\(--ink-danger\)/,
     );
     expect(ruleBody(COMPONENTS, ".drafts__status--draft")).toMatch(
       /background:\s*var\(--surface-elevated\)/,
@@ -1871,7 +2372,6 @@ describe("переходы, микро-анимации и reduced-motion", () =
       ".waveform__bar",
       ".loading__skeleton-line",
       ".button__spinner",
-      ".lamp-active::before",
       ".record-lit",
       ".book-rising",
       ".page-turning-out",
@@ -2030,13 +2530,14 @@ describe("движение дизайн-системы", () => {
 });
 
 describe("доступность и мобильные контракты 320–430 px", () => {
-  it("держит фокусное кольцо контрастным на поверхностях обеих мод", () => {
+  it("держит фокусное кольцо контрастным на поверхностях обеих мод и на бумаге", () => {
     for (const theme of THEMES) {
       expect(theme.vars["--focus-ring"]).toContain(
         theme.vars["--accent"] ?? "",
       );
       expect(theme.vars["--focus-ring-offset"]).toBeDefined();
       expect(theme.vars["--focus-ring-shadow"]).toBeDefined();
+      expect(theme.vars["--paper-focus"], `${theme.name}: --paper-focus`).toBeDefined();
       for (const surface of ["--bg", "--surface", "--surface-elevated"]) {
         const ratio = contrastRatio(
           theme.vars["--accent"] ?? "",
@@ -2048,7 +2549,32 @@ describe("доступность и мобильные контракты 320–
           `${theme.name}: фокусное кольцо на ${surface} = ${ratio.toFixed(2)}:1`,
         ).toBeGreaterThanOrEqual(3);
       }
+      for (const surface of ["--paper", "--paper-back"]) {
+        const ratio = contrastRatio(
+          theme.vars["--paper-focus"] ?? "",
+          theme.vars[surface] ?? "",
+          theme.vars["--paper"],
+        );
+        expect(
+          ratio,
+          `${theme.name}: бумажное фокусное кольцо на ${surface} = ${ratio.toFixed(2)}:1`,
+        ).toBeGreaterThanOrEqual(3);
+      }
     }
+    // Фокус на бумажных поверхностях берёт контрастный бумажный токен, а
+    // собственная панель шторки поверх тёмной подложки — акцент темы.
+    expect(COMPONENTS).toMatch(
+      /--focus-ring:\s*2px solid var\(--paper-focus\)/u,
+    );
+    const sheetPanelFocus = cssRules(COMPONENTS).find(
+      (rule) =>
+        selectorsOf(rule).includes(".sheet__panel:focus-visible") &&
+        /--focus-ring:\s*2px solid var\(--accent\)/u.test(rule.body),
+    );
+    expect(
+      sheetPanelFocus,
+      "панель шторки поверх подложки: фокус --accent",
+    ).toBeDefined();
   });
 
   it("даёт видимый фокус всем интерактивным элементам и шторкам в обеих модах", () => {
@@ -2359,9 +2885,18 @@ describe("дизайн-слой макета «Yasnaya Polyana & Lamp»", () => 
     expect(deskBtn).toMatch(/border-color:\s*var\(--btn-shadow-border\)/);
     expect(deskBtn).toMatch(/color:\s*var\(--ink-desk\)/);
     expect(deskBtn).toMatch(/transition:[\s\S]*var\(--motion-state\)/);
-    expect(ruleBody(COMPONENTS, ".theme-desk-icon")).toMatch(
-      /color:\s*var\(--lamp-accent\)/,
+    const deskIcon = ruleBody(COMPONENTS, ".theme-desk-icon");
+    expect(deskIcon).toMatch(/color:\s*var\(--ink\)/);
+    expect(deskIcon).toMatch(/fill:\s*none/);
+    expect(ruleBody(COMPONENTS, ".lamp-toggle-on .theme-desk-icon")).toMatch(
+      /fill:\s*var\(--accent\)/,
     );
+    expect(
+      ruleBody(
+        COMPONENTS,
+        ':root[data-lamp="evening"] .lamp-toggle .theme-desk-icon',
+      ),
+    ).toMatch(/fill:\s*var\(--accent\)/);
 
     const success = ruleBody(COMPONENTS, ".theme-status-success");
     expect(success).toMatch(/color:\s*var\(--ink-success\)/);
@@ -2416,7 +2951,7 @@ describe("дизайн-слой макета «Yasnaya Polyana & Lamp»", () => 
     const diffAfter = ruleBody(COMPONENTS, ".theme-diff-after");
     expect(diffAfter).toMatch(/background-color:\s*var\(--diff-after-bg\)/);
     expect(diffAfter).toMatch(/border-color:\s*var\(--ink-success\)/);
-    expect(diffAfter).toMatch(/color:\s*var\(--paper-ink\)/);
+    expect(diffAfter).toMatch(/color:\s*var\(--diff-after-ink\)/);
 
     const menu = ruleBody(COMPONENTS, ".theme-menu");
     expect(menu).toMatch(/background-color:\s*var\(--menu-bg\)/);
@@ -2446,7 +2981,7 @@ describe("дизайн-слой макета «Yasnaya Polyana & Lamp»", () => 
     expect(COMPONENTS).toContain(".lamp-toggle.lamp-toggle-on");
   });
 
-  it("оформляет освещённую карточку с ореолом и отключает ореол/тени в Daylight", () => {
+  it("оформляет освещённую карточку на бумаге без цветного ореола и старых теней", () => {
     const active = ruleBody(COMPONENTS, ".lamp-active");
     expect(active).toMatch(/position:\s*relative/);
     expect(active).toMatch(/overflow:\s*hidden/);
@@ -2454,25 +2989,13 @@ describe("дизайн-слой макета «Yasnaya Polyana & Lamp»", () => 
     expect(active).toMatch(/border-color:\s*var\(--paper-border\)/);
     expect(active).toMatch(/box-shadow:\s*var\(--lamp-active-shadow\)/);
 
-    const activeBefore = ruleBody(COMPONENTS, ".lamp-active::before");
-    expect(activeBefore).toMatch(/content:\s*""/);
-    expect(activeBefore).toMatch(/position:\s*absolute/);
-    expect(activeBefore).toMatch(/inset:\s*0/);
-    expect(activeBefore).toMatch(/pointer-events:\s*none/);
-    expect(activeBefore).toMatch(/background:\s*var\(--lamp-active-glow\)/);
-    expect(activeBefore).toMatch(
-      /animation:\s*lamp-breathe var\(--motion-lamp\) var\(--ease-motion\) infinite/,
-    );
-
-    expect(
-      ruleBody(COMPONENTS, ':root[data-lamp="daylight"] .lamp-active'),
-    ).toMatch(/box-shadow:\s*none/);
-    const daylightBefore = ruleBody(
-      COMPONENTS,
-      ':root[data-lamp="daylight"] .lamp-active::before',
-    );
-    expect(daylightBefore).toMatch(/opacity:\s*0/);
-    expect(daylightBefore).toMatch(/animation:\s*none/);
+    // Цветной ореол и пульсация удалены: псевдоэлемента и lamp-breathe нет.
+    expect(COMPONENTS).not.toContain(".lamp-active::before");
+    expect(stripComments(COMPONENTS)).not.toMatch(/lamp-breathe/u);
+    expect(EVENING_VARS["--lamp-active-glow"]).toBe("none");
+    expect(DAYLIGHT_VARS["--lamp-active-glow"]).toBe("none");
+    expect(EVENING_VARS["--desk-vignette-image"]).toBe("none");
+    expect(DAYLIGHT_VARS["--desk-vignette-image"]).toBe("none");
 
     const shadowCard = ruleBody(COMPONENTS, ".lamp-shadow-card");
     expect(shadowCard).toMatch(/background-color:\s*var\(--card-shadow-bg\)/);
@@ -2540,24 +3063,21 @@ describe("дизайн-слой макета «Yasnaya Polyana & Lamp»", () => 
     );
   });
 
-  it("задаёт движение макета: lamp-breathe, record-glow, page-turn, подъём и волну", () => {
+  it("задаёт движение: record-glow, page-turn, подъём, волну 14 полос и паузу", () => {
     const css = stripComments(COMPONENTS);
     for (const keyframes of [
-      "lamp-breathe",
       "record-glow",
       "recDotPulse",
       "pageTurnOut",
       "pageTurnIn",
       "bookRise",
       "wavePulse",
+      "wave",
     ]) {
       expect(css, `нет @keyframes ${keyframes}`).toMatch(
         new RegExp(`@keyframes\\s+${keyframes}\\s*\\{`, "u"),
       );
     }
-    expect(css).toMatch(
-      /@keyframes lamp-breathe\s*\{[^}]*0%,\s*100%\s*\{[^}]*opacity:\s*0\.88;[^}]*transform:\s*scale\(1\);[^}]*\}[^}]*50%\s*\{[^}]*opacity:\s*1;[^}]*transform:\s*scale\(1\.02\);/su,
-    );
     expect(css).toMatch(
       /@keyframes record-glow\s*\{\s*0%,\s*100%\s*\{\s*box-shadow:\s*var\(--record-glow-shadow-start\);\s*\}\s*50%\s*\{\s*box-shadow:\s*var\(--record-glow-shadow-mid\);\s*\}\s*\}/su,
     );
@@ -2604,5 +3124,227 @@ describe("дизайн-слой макета «Yasnaya Polyana & Lamp»", () => 
       expect(EVENING_VARS[token], token).toBeDefined();
       expect(DAYLIGHT_VARS[token], token).toBeDefined();
     }
+  });
+});
+
+describe("слой темы «Рукопись»", () => {
+  it("задаёт новые классы стола, бумаги, шторок, полей, пилюль и тостов на токенах §3–§5", () => {
+    const css = stripComments(COMPONENTS);
+    expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/iu);
+    expect(css).not.toMatch(/\b(?:rgb|rgba|hsl|hsla)\(/iu);
+    expect(css).not.toMatch(/radial-gradient/iu);
+
+    expect(ruleBody(COMPONENTS, ".desk")).toMatch(/background-color:\s*var\(--bg\)/u);
+    expect(ruleBody(COMPONENTS, ".desk")).toMatch(/color:\s*var\(--ink\)/u);
+    expect(ruleBody(COMPONENTS, ".desk")).toMatch(/font-family:\s*var\(--font-body\)/u);
+    expect(ruleBody(COMPONENTS, ".desk__title")).toMatch(
+      /font-family:\s*var\(--font-display\)/u,
+    );
+    expect(ruleBody(COMPONENTS, ".desk__title")).toMatch(
+      /font-size:\s*var\(--font-size-page-title\)/u,
+    );
+    expect(ruleBody(COMPONENTS, ".desk__title")).toMatch(
+      /text-wrap:\s*balance/u,
+    );
+    expect(ruleBody(COMPONENTS, ".desk__sheet-title")).toMatch(
+      /font-size:\s*var\(--font-size-sheet-title\)/u,
+    );
+    const sectionLabel = ruleBody(COMPONENTS, ".desk-section-label");
+    expect(sectionLabel).toMatch(/font-size:\s*var\(--font-size-label\)/u);
+    expect(sectionLabel).toMatch(
+      /letter-spacing:\s*var\(--letter-spacing-section\)/u,
+    );
+    expect(sectionLabel).toMatch(/text-transform:\s*uppercase/u);
+    expect(ruleBody(COMPONENTS, ".desk-field__label")).toMatch(
+      /font-size:\s*var\(--font-size-min\)/u,
+    );
+    const timer = ruleBody(COMPONENTS, ".desk-timer");
+    expect(timer).toMatch(/font-variant-numeric:\s*tabular-nums/u);
+    expect(timer).toMatch(/font-size:\s*var\(--font-size-timer-lg\)/u);
+    expect(ruleBody(COMPONENTS, ".desk-timer--sheet")).toMatch(
+      /font-size:\s*var\(--font-size-timer\)/u,
+    );
+
+    const paper = ruleBody(COMPONENTS, ".paper");
+    expect(paper).toMatch(/background-color:\s*var\(--paper\)/u);
+    expect(paper).toMatch(/color:\s*var\(--paper-ink\)/u);
+    expect(paper).toMatch(/border:\s*1px solid var\(--paper-line\)/u);
+    expect(paper).toMatch(/border-radius:\s*var\(--radius-card\)/u);
+    expect(ruleBody(COMPONENTS, ".paper__back")).toMatch(
+      /background-color:\s*var\(--paper-back\)/u,
+    );
+    expect(ruleBody(COMPONENTS, ".paper__face")).toMatch(
+      /border-radius:\s*var\(--radius-cloud\)/u,
+    );
+    expect(ruleBody(COMPONENTS, ".paper__title")).toMatch(
+      /font-size:\s*var\(--font-size-cloud-title\)/u,
+    );
+    expect(ruleBody(COMPONENTS, ".paper__meta")).toMatch(
+      /color:\s*var\(--paper-muted\)/u,
+    );
+    expect(ruleBody(COMPONENTS, ".paper__prose")).toMatch(
+      /font-family:\s*var\(--font-prose\)/u,
+    );
+    expect(ruleBody(COMPONENTS, ".paper__prose")).toMatch(
+      /font-size:\s*var\(--font-size-prose\)/u,
+    );
+    expect(ruleBody(COMPONENTS, ".paper__prose")).toMatch(
+      /text-wrap:\s*pretty/u,
+    );
+
+    const sheetScrim = ruleBody(COMPONENTS, ".desk-sheet__scrim");
+    expect(sheetScrim).toMatch(/background:\s*var\(--scrim\)/u);
+    const sheetPanel = ruleBody(COMPONENTS, ".desk-sheet__panel");
+    expect(sheetPanel).toMatch(
+      /border-radius:\s*var\(--radius-sheet\) var\(--radius-sheet\) 0 0/u,
+    );
+    expect(sheetPanel).toMatch(/background-color:\s*var\(--surface\)/u);
+    expect(sheetPanel).toMatch(/color:\s*var\(--ink\)/u);
+
+    const field = ruleBody(COMPONENTS, ".desk-field__control");
+    expect(field).toMatch(/border:\s*1px solid var\(--line\)/u);
+    expect(field).toMatch(/border-radius:\s*var\(--radius-field\)/u);
+    expect(field).toMatch(/background-color:\s*var\(--surface\)/u);
+    expect(field).toMatch(/color:\s*var\(--ink\)/u);
+    expect(field).toMatch(/font-size:\s*var\(--font-size-editor\)/u);
+    expect(ruleBody(COMPONENTS, ".desk-field__control::placeholder")).toMatch(
+      /color:\s*var\(--faint\)/u,
+    );
+    expect(ruleBody(COMPONENTS, ".desk-field__control:focus-visible")).toMatch(
+      /outline:\s*var\(--focus-ring\)/u,
+    );
+
+    expect(ruleBody(COMPONENTS, ".desk-pill")).toMatch(
+      /border-radius:\s*var\(--radius-pill\)/u,
+    );
+    expect(ruleBody(COMPONENTS, ".desk-pill--accent")).toMatch(
+      /background-color:\s*var\(--accent\)/u,
+    );
+    expect(ruleBody(COMPONENTS, ".desk-segmented")).toMatch(
+      /background-color:\s*var\(--track\)/u,
+    );
+    expect(ruleBody(COMPONENTS, ".desk-segmented__option[aria-selected=\"true\"]")).toMatch(
+      /background-color:\s*var\(--seg-on\)/u,
+    );
+
+    const toast = ruleBody(COMPONENTS, ".desk-toast");
+    expect(toast).toMatch(/background-color:\s*var\(--ink\)/u);
+    expect(toast).toMatch(/color:\s*var\(--bg\)/u);
+    expect(toast).toMatch(/border-radius:\s*var\(--radius-cloud\)/u);
+    expect(toast).toMatch(/text-wrap:\s*pretty/u);
+    expect(ruleBody(COMPONENTS, ".desk-toast__action")).toMatch(
+      /text-decoration:\s*underline/u,
+    );
+  });
+
+  it("держит тач-цели §5 в новых классах и старых кнопках", () => {
+    const button = ruleBody(COMPONENTS, ".desk-button");
+    expect(button).toMatch(/min-height:\s*var\(--tap-button-min\)/u);
+    expect(ruleBody(COMPONENTS, ".desk-button--sheet")).toMatch(
+      /min-height:\s*var\(--tap-button-max\)/u,
+    );
+    const round = ruleBody(COMPONENTS, ".desk-round-button");
+    expect(round).toMatch(/width:\s*var\(--tap-round\)/u);
+    expect(round).toMatch(/height:\s*var\(--tap-round\)/u);
+    expect(round).toMatch(/min-width:\s*var\(--tap-min\)/u);
+    expect(round).toMatch(/min-height:\s*var\(--tap-min\)/u);
+    expect(ruleBody(COMPONENTS, ".desk-row")).toMatch(
+      /min-height:\s*var\(--tap-row\)/u,
+    );
+    expect(ruleBody(COMPONENTS, ".desk-pill")).toMatch(
+      /min-height:\s*var\(--tap-chip\)/u,
+    );
+    expect(ruleBody(COMPONENTS, ".desk-field__control")).toMatch(
+      /min-height:\s*var\(--tap-row\)/u,
+    );
+    expect(ruleBody(COMPONENTS, ".desk-button:focus-visible")).toMatch(
+      /outline:\s*var\(--focus-ring\)/u,
+    );
+    expect(ruleBody(COMPONENTS, ".desk-pill:focus-visible")).toMatch(
+      /outline:\s*var\(--focus-ring\)/u,
+    );
+  });
+
+  it("рисует волну записи из 14 полос: wave 700–1200 ms alternate, пауза и покой", () => {
+    const css = stripComments(COMPONENTS);
+    for (let bar = 1; bar <= 14; bar += 1) {
+      expect(css, `полоса ${bar}`).toContain(
+        `.desk-wave__bar:nth-child(${bar})`,
+      );
+    }
+    expect(css).not.toMatch(/\.desk-wave__bar:nth-child\(15\)/u);
+    const recording = ruleBody(
+      COMPONENTS,
+      ".desk-wave--recording .desk-wave__bar",
+    );
+    expect(recording).toMatch(
+      /animation:\s*wave var\(--motion-wave\) var\(--ease-motion\) infinite alternate/u,
+    );
+    expect(
+      ruleBody(
+        COMPONENTS,
+        ".desk-wave--recording .desk-wave__bar:nth-child(1)",
+      ),
+    ).toMatch(/animation-duration:\s*var\(--motion-wave-fast\)/u);
+    expect(
+      ruleBody(
+        COMPONENTS,
+        ".desk-wave--recording .desk-wave__bar:nth-child(2)",
+      ),
+    ).toMatch(/animation-duration:\s*var\(--motion-wave-slow\)/u);
+    for (const selector of [
+      ".desk-wave--paused .desk-wave__bar",
+      ".desk-wave.is-paused .desk-wave__bar",
+    ]) {
+      expect(ruleBody(COMPONENTS, selector), selector).toMatch(
+        /animation-play-state:\s*paused/u,
+      );
+    }
+    expect(ruleBody(COMPONENTS, ".desk-wave")).toMatch(
+      /color:\s*var\(--accent\)/u,
+    );
+
+    // reduced-motion: волна статична, но видима.
+    const reduced = stripComments(
+      COMPONENTS.slice(
+        COMPONENTS.indexOf("@media (prefers-reduced-motion: reduce)"),
+      ),
+    );
+    expect(reduced).toContain(".desk-wave__bar");
+    expect(reduced).toMatch(/\.desk-wave__bar\s*\{[^}]*animation:\s*none/su);
+    expect(reduced).toMatch(/\.desk-wave__bar\s*\{[^}]*opacity:\s*0\.85/su);
+  });
+
+  it("не содержит цветного glow в тенях и старых классах", () => {
+    const css = stripComments(COMPONENTS);
+    expect(css).not.toMatch(/box-shadow:[^;]*(?:rgba?\(|#)/iu);
+    expect(css).not.toMatch(/text-shadow:/iu);
+    expect(css).not.toMatch(/filter:\s*drop-shadow/iu);
+    for (const theme of THEMES) {
+      for (const name of [
+        "--shadow-sm",
+        "--shadow-md",
+        "--shadow-lg",
+        "--shadow",
+        "--lamp-active-shadow",
+        "--lamp-toggle-on-shadow",
+        "--nav-bookmark-shadow",
+        "--notebook-spine-shadow",
+        "--record-glow-shadow-start",
+        "--record-glow-shadow-mid",
+        "--focus-ring-shadow",
+        "--lamp-glow",
+      ]) {
+        const value = theme.vars[name] ?? "";
+        if (value === "none" || value === "transparent") {
+          continue;
+        }
+        expect(
+          value,
+          `${theme.name}: ${name} должно быть нейтральным`,
+        ).not.toMatch(/#[0-9a-f]{3,8}|rgba?\((?!0\s+0\s+0)/iu);
+      }
+    }
+    expect(TOKENS).not.toMatch(/lamp-breathe/iu);
   });
 });

@@ -6,7 +6,7 @@
  * Тесты идут на реальном сервере в loopback, `pg-mem`, фейковых ASR/LLM/часах
  * и `initData`: сеть наружу, реальные токены, Telegram и `.env` не нужны.
  *
- * Проверяются: голос 600/601 с, MIME и размер, `413`/`408`/обрыв с пустым
+ * Проверяются: голос 3600/3601 с, MIME и размер, `413`/`408`/обрыв с пустым
  * каталогом временных загрузок сразу после ответа, `download_ms` из времени
  * приёма загрузки, `recognized` с не подтверждённым текстом в `dictation_texts`
  * без вызова LLM и без изменения главы/фрагментов/`pending_dictations`,
@@ -541,7 +541,7 @@ describe("HTTP API диктовки TMA (T-010)", () => {
     expect(await fragments()).toHaveLength(0);
   });
 
-  it("601 с, 0 с и отсутствие заголовка длительности дают 400 без файла и записи", async () => {
+  it("3601 с, 0 с и отсутствие заголовка длительности дают 400 без файла и записи", async () => {
     const harness = await createHarness();
     const { author } = await seedActiveChapter(ALICE);
     const server = await startServer(harness);

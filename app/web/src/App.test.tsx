@@ -77,20 +77,22 @@ describe("App: корень приложения", () => {
       name: "Переключить свет лампы",
     });
     expect(lamp).toHaveTextContent("Лампа");
-    expect(lamp).toHaveAttribute("aria-pressed", "true");
-    expect(lamp).toHaveClass("lamp-toggle-on");
-    expect(lamp).not.toHaveClass("theme-desk-btn");
-    expect(lamp.querySelector(".lamp-toggle__icon")).toHaveClass(
-      "theme-desk-icon",
-    );
-
-    // Переключение лампы локальное: data-lamp меняется, сеть не вызывается.
-    fireEvent.click(lamp);
+    // Дневная тема «Бумага» — по умолчанию, вечер включается лампой.
     expect(lamp).toHaveAttribute("aria-pressed", "false");
     expect(lamp).toHaveClass("theme-desk-btn");
     expect(lamp).not.toHaveClass("lamp-toggle-on");
+    expect(lamp.querySelector(".lamp-toggle__icon")).toHaveClass(
+      "theme-desk-icon",
+    );
     expect(document.documentElement).toHaveAttribute("data-lamp", "daylight");
-    expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBe("daylight");
+
+    // Переключение лампы локальное: data-lamp меняется, сеть не вызывается.
+    fireEvent.click(lamp);
+    expect(lamp).toHaveAttribute("aria-pressed", "true");
+    expect(lamp).toHaveClass("lamp-toggle-on");
+    expect(lamp).not.toHaveClass("theme-desk-btn");
+    expect(document.documentElement).toHaveAttribute("data-lamp", "evening");
+    expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBe("evening");
     expect(fetchMock).toHaveBeenCalledTimes(2);
 
     // initData не попадает в разметку.

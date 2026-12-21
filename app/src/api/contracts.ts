@@ -31,7 +31,7 @@ import { TITLE_MAX_LENGTH } from "../domain/title.js";
 /** Предел названия книги/главы — тот же, что у схемы БД (`char_length(btrim(...))`). */
 export const BOOK_TITLE_MAX_LENGTH = TITLE_MAX_LENGTH;
 
-/** Предел длительности загрузки TMA: те же 600 с, что и у голосового бота. */
+/** Предел длительности загрузки TMA: те же 3600 с, что и у голосового бота. */
 export const MAX_AUDIO_UPLOAD_DURATION_SEC = MAX_VOICE_DURATION_SEC;
 
 export const BOOK_TITLE_REQUIRED_MESSAGE = "Введите название книги.";
@@ -262,7 +262,7 @@ export type ChapterTextResponse = z.output<typeof chapterTextResponseSchema>;
  *
  * Голосовой запрос — сырое аудио, поэтому вместо JSON-схемы проверяются
  * заголовки: `Content-Type` (только `audio/webm`, `audio/mp4`, `audio/ogg`,
- * параметры `codecs` отбрасываются) и `X-Audio-Duration-Sec` (1…600, из
+ * параметры `codecs` отбрасываются) и `X-Audio-Duration-Sec` (1…3600, из
  * таймера MediaRecorder). Пустое тело — отказ, а не пустая диктовка.
  *
  * Успешный ответ общий для голоса и текста: обновлённая глава с полным текстом
@@ -273,13 +273,13 @@ export type ChapterTextResponse = z.output<typeof chapterTextResponseSchema>;
 export const AUDIO_DURATION_HEADER = "x-audio-duration-sec";
 
 export const DICTATION_TEXT_REQUIRED_MESSAGE = "Введите текст.";
-export const AUDIO_DURATION_MESSAGE = "Длительность записи — от 1 до 600 секунд.";
+export const AUDIO_DURATION_MESSAGE = `Длительность записи — от 1 до ${MAX_AUDIO_UPLOAD_DURATION_SEC} секунд.`;
 export const AUDIO_MIME_MESSAGE =
   "Поддерживаются записи audio/webm, audio/mp4 и audio/ogg.";
 export const AUDIO_EMPTY_MESSAGE = "Запись пустая. Попробуйте ещё раз.";
 export const PENDING_CHAPTER_MESSAGE = "Выберите главу.";
 
-/** Длительность голосовой загрузки: целые секунды 1…600 из заголовка. */
+/** Длительность голосовой загрузки: целые секунды 1…3600 из заголовка. */
 export const audioDurationHeaderSchema = z.coerce
   .number({ error: AUDIO_DURATION_MESSAGE })
   .int(AUDIO_DURATION_MESSAGE)

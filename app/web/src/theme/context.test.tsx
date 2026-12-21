@@ -68,7 +68,7 @@ describe("LampProvider: режим по умолчанию и переключе
     vi.restoreAllMocks();
   });
 
-  it("без сохранённого значения стартует в evening и не пишет в хранилище", () => {
+  it("без сохранённого значения стартует в дневной daylight и не пишет в хранилище", () => {
     const meta = setThemeColorMeta();
     render(
       <LampProvider>
@@ -76,10 +76,10 @@ describe("LampProvider: режим по умолчанию и переключе
       </LampProvider>,
     );
 
-    expect(screen.getByTestId("lamp-mode")).toHaveTextContent("evening");
-    expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBe("evening");
-    expect(meta).toHaveAttribute("content", "#1E1915");
-    expect(toggleButton()).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("lamp-mode")).toHaveTextContent("daylight");
+    expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBe("daylight");
+    expect(meta).toHaveAttribute("content", "#EBE3D2");
+    expect(toggleButton()).toHaveAttribute("aria-pressed", "false");
     expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBeNull();
   });
 
@@ -92,17 +92,18 @@ describe("LampProvider: режим по умолчанию и переключе
     );
 
     fireEvent.click(toggleButton());
-    expect(screen.getByTestId("lamp-mode")).toHaveTextContent("daylight");
-    expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBe("daylight");
-    expect(meta).toHaveAttribute("content", "#F7F3EB");
-    expect(toggleButton()).toHaveAttribute("aria-pressed", "false");
-    expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBe("daylight");
-
-    fireEvent.click(toggleButton());
     expect(screen.getByTestId("lamp-mode")).toHaveTextContent("evening");
     expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBe("evening");
-    expect(meta).toHaveAttribute("content", "#1E1915");
+    expect(meta).toHaveAttribute("content", "#18130E");
+    expect(toggleButton()).toHaveAttribute("aria-pressed", "true");
     expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBe("evening");
+
+    fireEvent.click(toggleButton());
+    expect(screen.getByTestId("lamp-mode")).toHaveTextContent("daylight");
+    expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBe("daylight");
+    expect(meta).toHaveAttribute("content", "#EBE3D2");
+    expect(toggleButton()).toHaveAttribute("aria-pressed", "false");
+    expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBe("daylight");
   });
 
   it("не берёт состояние из aria-pressed: переключение идёт от режима провайдера", () => {
@@ -113,11 +114,11 @@ describe("LampProvider: режим по умолчанию и переключе
     );
 
     const button = toggleButton();
-    button.setAttribute("aria-pressed", "false");
+    button.setAttribute("aria-pressed", "true");
     fireEvent.click(button);
 
-    expect(screen.getByTestId("lamp-mode")).toHaveTextContent("daylight");
-    expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBe("daylight");
+    expect(screen.getByTestId("lamp-mode")).toHaveTextContent("evening");
+    expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBe("evening");
   });
 
   it("setMode записывает выбор только при явном вызове", () => {
@@ -128,13 +129,13 @@ describe("LampProvider: режим по умолчанию и переключе
     );
     expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Включить день" }));
-    expect(screen.getByTestId("lamp-mode")).toHaveTextContent("daylight");
-    expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBe("daylight");
-
     fireEvent.click(screen.getByRole("button", { name: "Включить вечер" }));
     expect(screen.getByTestId("lamp-mode")).toHaveTextContent("evening");
     expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBe("evening");
+
+    fireEvent.click(screen.getByRole("button", { name: "Включить день" }));
+    expect(screen.getByTestId("lamp-mode")).toHaveTextContent("daylight");
+    expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBe("daylight");
   });
 
   it("переживает повторное монтирование и перезагрузку страницы", () => {
@@ -144,7 +145,7 @@ describe("LampProvider: режим по умолчанию и переключе
       </LampProvider>,
     );
     fireEvent.click(toggleButton());
-    expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBe("daylight");
+    expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBe("evening");
     first.unmount();
 
     // Новое монтирование читает sessionStorage, как после перезагрузки TMA.
@@ -153,8 +154,8 @@ describe("LampProvider: режим по умолчанию и переключе
         <LampProbe />
       </LampProvider>,
     );
-    expect(screen.getByTestId("lamp-mode")).toHaveTextContent("daylight");
-    expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBe("daylight");
+    expect(screen.getByTestId("lamp-mode")).toHaveTextContent("evening");
+    expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBe("evening");
   });
 
   it("при недоступном sessionStorage работает в памяти и сбрасывается при новом монтировании", () => {
@@ -174,12 +175,12 @@ describe("LampProvider: режим по умолчанию и переключе
           <LampProbe />
         </LampProvider>,
       );
-      expect(screen.getByTestId("lamp-mode")).toHaveTextContent("evening");
-      expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBe("evening");
-
-      fireEvent.click(toggleButton());
       expect(screen.getByTestId("lamp-mode")).toHaveTextContent("daylight");
       expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBe("daylight");
+
+      fireEvent.click(toggleButton());
+      expect(screen.getByTestId("lamp-mode")).toHaveTextContent("evening");
+      expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBe("evening");
       first.unmount();
 
       render(
@@ -187,8 +188,8 @@ describe("LampProvider: режим по умолчанию и переключе
           <LampProbe />
         </LampProvider>,
       );
-      expect(screen.getByTestId("lamp-mode")).toHaveTextContent("evening");
-      expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBe("evening");
+      expect(screen.getByTestId("lamp-mode")).toHaveTextContent("daylight");
+      expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBe("daylight");
     } finally {
       getItem.mockRestore();
       setItem.mockRestore();
@@ -241,10 +242,10 @@ describe("LampProvider: независимость от Telegram и контек
           </LampProvider>
         </TelegramProvider>,
       );
-      expect(screen.getByTestId("lamp-mode")).toHaveTextContent("evening");
-      expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBe("evening");
+      expect(screen.getByTestId("lamp-mode")).toHaveTextContent("daylight");
+      expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBe("daylight");
       expect(document.documentElement.dataset["theme"]).toBeUndefined();
-      expect(meta).toHaveAttribute("content", "#1E1915");
+      expect(meta).toHaveAttribute("content", "#EBE3D2");
       view.unmount();
     }
 
@@ -256,21 +257,21 @@ describe("LampProvider: независимость от Telegram и контек
       </TelegramProvider>,
     );
     fireEvent.click(toggleButton());
-    expect(screen.getByTestId("lamp-mode")).toHaveTextContent("daylight");
-    expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBe("daylight");
+    expect(screen.getByTestId("lamp-mode")).toHaveTextContent("evening");
+    expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBe("evening");
     expect(document.documentElement.dataset["theme"]).toBeUndefined();
     view.unmount();
   });
 
-  it("вне LampProvider даёт evening с no-op и не падает", () => {
+  it("вне LampProvider даёт дневной daylight с no-op и не падает", () => {
     render(<LampProbe />);
 
-    expect(screen.getByTestId("lamp-mode")).toHaveTextContent("evening");
+    expect(screen.getByTestId("lamp-mode")).toHaveTextContent("daylight");
     expect(() => {
       fireEvent.click(toggleButton());
-      fireEvent.click(screen.getByRole("button", { name: "Включить день" }));
+      fireEvent.click(screen.getByRole("button", { name: "Включить вечер" }));
     }).not.toThrow();
-    expect(screen.getByTestId("lamp-mode")).toHaveTextContent("evening");
+    expect(screen.getByTestId("lamp-mode")).toHaveTextContent("daylight");
     expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBeNull();
   });
 });

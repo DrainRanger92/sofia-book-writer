@@ -310,7 +310,7 @@ describe("вход аудио и текста (T-006, T-010, 007/T-007)", () => 
       return buildDictation().intake;
     }
 
-    it("600 с сохраняется с правами 0600, telegram_file_id = null и TTL 24 ч", async () => {
+    it("3600 с сохраняется с правами 0600, telegram_file_id = null и TTL 24 ч", async () => {
       const author = await createAuthor(app, 920_201);
 
       const saved = await buildIntake().handleAudioUpload(author, {
@@ -348,6 +348,26 @@ describe("вход аудио и текста (T-006, T-010, 007/T-007)", () => 
       expect(await readdir(directory)).toHaveLength(1);
     });
 
+    it("старые 600 с по-прежнему принимаются", async () => {
+      const author = await createAuthor(app, 920_220);
+
+      const saved = await buildIntake().handleAudioUpload(author, {
+        data: uploadBytes,
+        mimeType: "audio/webm",
+        durationSec: 600,
+        uploadMs: 10,
+      });
+
+      expect(saved.kind).toBe("audio-saved");
+      if (saved.kind !== "audio-saved") {
+        throw new Error("загрузка 600 с не принята");
+      }
+      expect(saved.audioFile.durationSec).toBe(600);
+      const rows = await audioRows(app, author.id);
+      expect(rows).toHaveLength(1);
+      expect(Number(rows[0]?.duration_sec)).toBe(600);
+    });
+
     it("1 с и MIME с параметрами codecs принимаются, расширение — по MIME", async () => {
       const intake = buildIntake();
       const cases = [
@@ -375,7 +395,7 @@ describe("вход аудио и текста (T-006, T-010, 007/T-007)", () => 
       }
     });
 
-    it("0 и 601 с, чужой MIME, пустое тело и больше 20 МБ отклоняются без файла и записи", async () => {
+    it("0 и 3601 с, чужой MIME, пустое тело и больше 20 МБ отклоняются без файла и записи", async () => {
       const intake = buildIntake();
       const author = await createAuthor(app, 920_202);
 
@@ -386,7 +406,10 @@ describe("вход аудио и текста (T-006, T-010, 007/T-007)", () => 
           durationSec: MAX_VOICE_DURATION_SEC + 1,
           uploadMs: 10,
         }),
-      ).resolves.toEqual({ kind: "audio-too-long", durationSec: 601 });
+      ).resolves.toEqual({
+        kind: "audio-too-long",
+        durationSec: MAX_VOICE_DURATION_SEC + 1,
+      });
 
       await expect(
         intake.handleAudioUpload(author, {

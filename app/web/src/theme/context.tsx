@@ -22,8 +22,8 @@ import {
  * Состояние инициализируется сохранённым значением (`resolveLampMode`),
  * запись в `sessionStorage` идёт только при явном переключении. Если
  * хранилище недоступно, режим продолжает работать в памяти до конца жизни
- * провайдера. Вне `LampProvider` контекст даёт `evening` с no-op, чтобы
- * компоненты в изоляции не падали.
+ * провайдера. Вне `LampProvider` контекст даёт дневной режим `daylight` с
+ * no-op, чтобы компоненты в изоляции не падали.
  */
 export interface LampModeValue {
   readonly mode: LampMode;
@@ -59,7 +59,7 @@ export function LampProvider({ children }: LampProviderProps): ReactNode {
   }, []);
 
   const toggle = useCallback(() => {
-    setMode(mode === DEFAULT_LAMP_MODE ? "daylight" : "evening");
+    setMode(mode === "daylight" ? "evening" : "daylight");
   }, [mode, setMode]);
 
   const value = useMemo(

@@ -26,6 +26,32 @@ const APP_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const WEB_ROOT = join(APP_ROOT, "web");
 const VITE_BIN = join(APP_ROOT, "node_modules", "vite", "bin", "vite.js");
 
+/** Локальные шрифты «Рукописи» (specs/011-sofia-desk/plan.md §2.2): стабильные имена. */
+const LOCAL_FONT_FILES = [
+  "old-standard-tt-400.woff2",
+  "old-standard-tt-700.woff2",
+  "old-standard-tt-400-italic.woff2",
+  "pt-serif-400.woff2",
+  "pt-serif-700.woff2",
+  "pt-serif-400-italic.woff2",
+  "pt-serif-700-italic.woff2",
+  "manrope-400.woff2",
+  "manrope-500.woff2",
+  "manrope-600.woff2",
+  "manrope-700.woff2",
+  "manrope-800.woff2",
+] as const;
+
+const LOCAL_OFL_FILES = [
+  "OFL-Old-Standard-TT.txt",
+  "OFL-PT-Serif.txt",
+  "OFL-Manrope.txt",
+] as const;
+
+/** Внешние источники шрифтов и CDN запрещены в UI, CSS и сборке. */
+const EXTERNAL_FONT_PATTERN =
+  /fonts\.googleapis\.com|fonts\.gstatic\.com|googleapis|gstatic|\bcdn\b|cdnjs|unpkg|jsdelivr|cloudflare/iu;
+
 /**
  * Значения секретов, если они заданы в окружении разработчика/CI. Гейт должен
  * проходить без `.env` и токенов, но не пропускать их в бандл, когда они есть.
@@ -165,6 +191,75 @@ describe("исходники UI: границы адаптера и безопа
     expect(indexHtml).not.toMatch(/telegram\.org|telegram-web-app/);
   });
 
+  it("index.html, CSS и исходники не подключают внешние URL, @import и Google Fonts", () => {
+    const indexHtml = readText(join(WEB_ROOT, "index.html"));
+    expect(indexHtml).not.toMatch(/https?:\/\//);
+    expect(indexHtml).not.toMatch(/@import/iu);
+    expect(indexHtml).not.toMatch(EXTERNAL_FONT_PATTERN);
+
+    for (const entry of productionSources) {
+      if (entry.path.endsWith(".css")) {
+        // Комментарии не являются объявлениями: проверяем сами правила.
+        const css = entry.text.replace(/\/\*[\s\S]*?\*\//gu, "");
+        expect(css, `${entry.path}: @import`).not.toMatch(/@import/iu);
+        expect(css, `${entry.path}: внешний URL`).not.toMatch(
+          /https?:\/\//iu,
+        );
+        expect(css, `${entry.path}: CDN`).not.toMatch(
+          EXTERNAL_FONT_PATTERN,
+        );
+        for (const match of css.matchAll(/url\(\s*([^)]*?)\s*\)/giu)) {
+          expect(match[1], `${entry.path}: url() только локальный`).toMatch(
+            /^["']?\/fonts\/[\w.-]+\.woff2["']?$/u,
+          );
+        }
+      }
+      if (entry.path.endsWith(".html")) {
+        expect(entry.text, `${entry.path}: внешний URL`).not.toMatch(
+          /https?:\/\//iu,
+        );
+        expect(entry.text, `${entry.path}: @import`).not.toMatch(/@import/iu);
+        expect(entry.text, `${entry.path}: CDN`).not.toMatch(
+          EXTERNAL_FONT_PATTERN,
+        );
+      }
+    }
+  });
+
+  it("хранит локальные woff2 и лицензии OFL в web/public/fonts", () => {
+    const fontDir = join(WEB_ROOT, "public", "fonts");
+    const entries = readdirSync(fontDir, { withFileTypes: true });
+    expect(entries.every((entry) => entry.isFile())).toBe(true);
+    const woff2 = entries
+      .map((entry) => entry.name)
+      .filter((name) => name.endsWith(".woff2"))
+      .sort();
+    expect(woff2).toEqual([...LOCAL_FONT_FILES].sort());
+
+    for (const name of LOCAL_FONT_FILES) {
+      const bytes = readFileSync(join(fontDir, name));
+      expect(bytes.byteLength, `${name}: размер`).toBeGreaterThan(1024);
+      expect(bytes.subarray(0, 4).toString("ascii"), `${name}: woff2`).toBe(
+        "wOF2",
+      );
+    }
+    for (const name of LOCAL_OFL_FILES) {
+      const text = readText(join(fontDir, name));
+      expect(text, `${name}: OFL`).toMatch(
+        /SIL OPEN FONT LICENSE\s+Version 1\.1/iu,
+      );
+    }
+
+    const tokensCss = readText(join(WEB_ROOT, "src", "styles", "tokens.css"));
+    const faces = [...tokensCss.matchAll(/@font-face\s*\{([^{}]*)\}/gu)];
+    expect(faces.length).toBeGreaterThanOrEqual(LOCAL_FONT_FILES.length);
+    for (const name of LOCAL_FONT_FILES) {
+      expect(tokensCss, `${name}: указан в @font-face`).toContain(
+        `/fonts/${name}`,
+      );
+    }
+  });
+
   it("не использует innerHTML, outerHTML и dangerouslySetInnerHTML", () => {
     for (const entry of productionSources) {
       expect(entry.text, entry.path).not.toMatch(/dangerouslySetInnerHTML/);
@@ -284,6 +379,102 @@ describe.skipIf(!RUN_BUNDLE_GATE)("собранный клиентский ба�
     expect(assets.some((name) => name.endsWith(".js"))).toBe(true);
     expect(assets.some((name) => name.endsWith(".css"))).toBe(true);
   });
+
+  it("копирует локальные шрифты и не содержит внешних URL, Google Fonts и @import", () => {
+    const indexHtml = readText(join(outDir, "index.html"));
+    expect(indexHtml).not.toMatch(/https?:\/\//);
+    expect(indexHtml).not.toMatch(/@import/iu);
+    expect(indexHtml).not.toMatch(EXTERNAL_FONT_PATTERN);
+
+    const assets = readdirSync(join(outDir, "assets"));
+    const cssNames = assets.filter((name) => name.endsWith(".css"));
+    expect(cssNames.length).toBeGreaterThan(0);
+    const builtCss = cssNames
+      .map((name) => readText(join(outDir, "assets", name)))
+      .join("\n");
+    expect(builtCss).not.toMatch(/@import/iu);
+    expect(builtCss).not.toMatch(/https?:\/\//iu);
+    expect(builtCss).not.toMatch(EXTERNAL_FONT_PATTERN);
+    for (const match of builtCss.matchAll(/url\(\s*([^)]*?)\s*\)/giu)) {
+      expect(match[1], "собранный CSS: url() только локальный /fonts/...").toMatch(
+        /^["']?\/fonts\/[\w.-]+\.woff2["']?$/u,
+      );
+    }
+    for (const name of LOCAL_FONT_FILES) {
+      expect(builtCss, `CSS: @font-face ${name}`).toContain(`/fonts/${name}`);
+    }
+    expect((builtCss.match(/@font-face/gu) ?? []).length).toBeGreaterThanOrEqual(
+      LOCAL_FONT_FILES.length,
+    );
+    expect((builtCss.match(/font-display:\s*swap/gu) ?? []).length).toBeGreaterThanOrEqual(
+      LOCAL_FONT_FILES.length,
+    );
+    for (const family of ["Old Standard TT", "PT Serif", "Manrope"]) {
+      expect(builtCss, `CSS: локальное семейство ${family}`).toContain(family);
+    }
+    for (const fallback of [
+      "Iowan Old Style",
+      "Palatino Linotype",
+      "Times New Roman",
+      "system-ui",
+      "-apple-system",
+      "Helvetica Neue",
+    ]) {
+      expect(builtCss, `CSS: fallback ${fallback}`).toContain(fallback);
+    }
+
+    const builtJs = assets
+      .filter((name) => name.endsWith(".js"))
+      .map((name) => readText(join(outDir, "assets", name)))
+      .join("\n");
+    expect(builtJs).not.toMatch(EXTERNAL_FONT_PATTERN);
+    expect(builtJs).not.toMatch(/@import/iu);
+
+    const fontsDir = join(outDir, "fonts");
+    const copied = readdirSync(fontsDir).sort();
+    for (const name of [...LOCAL_FONT_FILES, ...LOCAL_OFL_FILES]) {
+      expect(copied, `сборка: ${name}`).toContain(name);
+    }
+  });
+
+  it("собирается без файлов шрифтов: @font-face и fallback-стеки остаются рабочими", async () => {
+    const noFontsOut = mkdtempSync(join(tmpdir(), "sofia-web-nofonts-"));
+    try {
+      const { build } = await import("vite");
+      await build({
+        root: WEB_ROOT,
+        configFile: join(WEB_ROOT, "vite.config.ts"),
+        publicDir: false,
+        logLevel: "silent",
+        build: {
+          outDir: noFontsOut,
+          emptyOutDir: true,
+          sourcemap: false,
+          target: "es2022",
+        },
+      });
+      expect(existsSync(join(noFontsOut, "fonts"))).toBe(false);
+      const cssName = readdirSync(join(noFontsOut, "assets")).find((name) =>
+        name.endsWith(".css"),
+      );
+      expect(cssName).toBeDefined();
+      const css = readText(join(noFontsOut, "assets", cssName ?? ""));
+      expect(css).toContain("@font-face");
+      expect(css).toContain("/fonts/old-standard-tt-400.woff2");
+      expect(css).toContain("Iowan Old Style");
+      expect(css).toContain("Palatino Linotype");
+      expect(css).toContain("Times New Roman");
+      expect(css).toContain("system-ui");
+      expect(css).toContain("-apple-system");
+      expect(css).not.toMatch(/https?:\/\//iu);
+      expect(css).not.toMatch(/@import/iu);
+      expect(readText(join(noFontsOut, "index.html"))).toContain(
+        '<div id="root"></div>',
+      );
+    } finally {
+      rmSync(noFontsOut, { recursive: true, force: true });
+    }
+  }, 120_000);
 
   it("не содержит секретных переменных, SDK и живого initData", () => {
     const bundle = bundleFiles()

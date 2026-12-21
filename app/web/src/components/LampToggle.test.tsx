@@ -23,7 +23,7 @@ const rule = (selector: string): string => {
 };
 
 describe("LampToggle: переключатель лампы", () => {
-  it("показывает иконку и подпись, aria-pressed в evening, классы макета и меняет data-lamp без сети", () => {
+  it("показывает иконку и подпись, по умолчанию daylight, переключает data-lamp и aria-pressed без сети", () => {
     const originalFetch = globalThis.fetch;
     const fetchSpy = vi.fn<typeof fetch>(() =>
       Promise.reject(new Error("сеть не должна вызываться")),
@@ -41,15 +41,24 @@ describe("LampToggle: переключатель лампы", () => {
         name: "Переключить свет лампы",
       });
       expect(toggle).toHaveTextContent("Лампа");
-      expect(toggle).toHaveAttribute("aria-pressed", "true");
-      expect(toggle).toHaveClass("lamp-toggle", "lamp-toggle-on");
-      expect(toggle).not.toHaveClass("theme-desk-btn");
+      expect(toggle).toHaveAttribute("aria-pressed", "false");
+      expect(toggle).toHaveClass("lamp-toggle", "theme-desk-btn");
+      expect(toggle).not.toHaveClass("lamp-toggle-on");
       const icon = toggle.querySelector(".lamp-toggle__icon");
       expect(icon).not.toBeNull();
       expect(icon).toHaveClass("theme-desk-icon");
       expect(icon).toHaveAttribute("aria-hidden", "true");
       expect(icon).toHaveAttribute("data-icon", "lamp");
+      expect(document.documentElement).toHaveAttribute("data-lamp", "daylight");
+
+      fireEvent.click(toggle);
+
+      expect(toggle).toHaveAttribute("aria-pressed", "true");
       expect(document.documentElement).toHaveAttribute("data-lamp", "evening");
+      expect(toggle).toHaveClass("lamp-toggle-on");
+      expect(toggle).not.toHaveClass("theme-desk-btn");
+      expect(icon).toHaveClass("theme-desk-icon");
+      expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBe("evening");
 
       fireEvent.click(toggle);
 
@@ -57,22 +66,14 @@ describe("LampToggle: переключатель лампы", () => {
       expect(document.documentElement).toHaveAttribute("data-lamp", "daylight");
       expect(toggle).toHaveClass("theme-desk-btn");
       expect(toggle).not.toHaveClass("lamp-toggle-on");
-      expect(icon).toHaveClass("theme-desk-icon");
       expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBe("daylight");
-
-      fireEvent.click(toggle);
-
-      expect(toggle).toHaveAttribute("aria-pressed", "true");
-      expect(document.documentElement).toHaveAttribute("data-lamp", "evening");
-      expect(toggle).toHaveClass("lamp-toggle-on");
-      expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBe("evening");
       expect(fetchSpy).not.toHaveBeenCalled();
     } finally {
       globalThis.fetch = originalFetch;
     }
   });
 
-  it("задаёт зону нажатия ≥44×44 px, видимый фокус и состояния обеих мод", () => {
+  it("задаёт зону нажатия ≥44×44 px, видимый фокус, обычную и вечернюю иконку", () => {
     const toggle = rule(".lamp-toggle");
     expect(toggle).toMatch(/min-width:\s*var\(--tap-min\)/u);
     expect(toggle).toMatch(/min-height:\s*var\(--tap-min\)/u);
@@ -86,7 +87,16 @@ describe("LampToggle: переключатель лампы", () => {
     const toggleOn = rule(".lamp-toggle-on");
     expect(toggleOn).toMatch(/background-color:\s*var\(--lamp-toggle-on-bg\)/u);
     expect(toggleOn).toMatch(/border-color:\s*var\(--lamp-toggle-on-border\)/u);
-    expect(rule(".theme-desk-icon")).toMatch(/color:\s*var\(--lamp-accent\)/u);
+    const iconRule = rule(".theme-desk-icon");
+    expect(iconRule).toMatch(/color:\s*var\(--ink\)/u);
+    expect(iconRule).toMatch(/fill:\s*none/u);
+    const eveningFlame = rule(".lamp-toggle-on .theme-desk-icon");
+    expect(eveningFlame).toMatch(/color:\s*var\(--accent\)/u);
+    expect(eveningFlame).toMatch(/fill:\s*var\(--accent\)/u);
+    const eveningSelector = rule(
+      ':root[data-lamp="evening"] .lamp-toggle .theme-desk-icon',
+    );
+    expect(eveningSelector).toMatch(/fill:\s*var\(--accent\)/u);
     expect(rule(".theme-desk-btn")).toMatch(
       /background-color:\s*var\(--btn-shadow-bg\)/u,
     );

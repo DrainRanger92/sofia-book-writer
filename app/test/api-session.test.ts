@@ -78,7 +78,7 @@ describe("GET /api/session", () => {
     expect(body["botUsername"]).toBe("sofia_bot");
     expect(body["publicUrl"]).toBe(TEST_PUBLIC_URL);
     expect(body["limits"]).toEqual({
-      maxAudioSec: 600,
+      maxAudioSec: 3600,
       maxAudioBytes: 20_000_000,
       maxJsonBytes: 65_536,
     });

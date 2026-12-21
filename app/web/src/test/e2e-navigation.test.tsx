@@ -36,7 +36,7 @@ const DRAFT_RAW = "Черновик для счётчика меню";
 const fixture = useTmaFixture();
 
 describe("e2e TMA: шапка, меню и лампа", () => {
-  it("шапка показывает книгу, «Лампа» по умолчанию evening, daylight живёт в сессии и не ходит на сервер", async () => {
+  it("шапка показывает книгу, «Лампа» по умолчанию daylight, evening живёт в сессии и не ходит на сервер", async () => {
     const f = fixture();
     const { bookId } = await seedBook(f);
     const CHAPTER_TEXT = "Текст главы навигации.";
@@ -44,7 +44,7 @@ describe("e2e TMA: шапка, меню и лампа", () => {
     f.script.transcripts.push(DRAFT_RAW);
     await uploadAudioViaApi(f.uploader);
 
-    // Telegram colorScheme — light, но режим берётся из локальной сессии: evening.
+    // Telegram colorScheme — light, дневная тема «Бумага» — по умолчанию.
     const { client, requests } = createObservedClient(
       f.server,
       f.aliceInitData,
@@ -68,14 +68,14 @@ describe("e2e TMA: шапка, меню и лампа", () => {
       "desk-vignette",
     );
 
-    expect(document.documentElement.getAttribute("data-lamp")).toBe("evening");
+    expect(document.documentElement.getAttribute("data-lamp")).toBe("daylight");
     expect(
       document.querySelector('meta[name="theme-color"]')?.getAttribute("content"),
-    ).toBe("#1E1915");
+    ).toBe("#EBE3D2");
     const lamp = screen.getByRole("button", {
       name: "Переключить свет лампы",
     });
-    expect(lamp).toHaveAttribute("aria-pressed", "true");
+    expect(lamp).toHaveAttribute("aria-pressed", "false");
     expect(lamp).toHaveTextContent("Лампа");
 
     // К моменту переключения все начальные запросы завершены: новых быть не должно.
@@ -90,17 +90,17 @@ describe("e2e TMA: шапка, меню и лампа", () => {
     await userEvent.setup().click(lamp);
     await waitFor(() => {
       expect(document.documentElement.getAttribute("data-lamp")).toBe(
-        "daylight",
+        "evening",
       );
     });
-    expect(lamp).toHaveAttribute("aria-pressed", "false");
+    expect(lamp).toHaveAttribute("aria-pressed", "true");
     expect(
       document.querySelector('meta[name="theme-color"]')?.getAttribute("content"),
-    ).toBe("#F7F3EB");
-    expect(window.sessionStorage.getItem("sofia.lamp.mode")).toBe("daylight");
+    ).toBe("#18130E");
+    expect(window.sessionStorage.getItem("sofia.lamp.mode")).toBe("evening");
     expect(requests).toHaveLength(requestsBeforeLamp);
 
-    // Повторное открытие TMA в той же сессии сохраняет daylight из sessionStorage.
+    // Повторное открытие TMA в той же сессии сохраняет evening из sessionStorage.
     view.unmount();
     const reopened = openTma({
       fixture: f,
@@ -116,22 +116,22 @@ describe("e2e TMA: шапка, меню и лампа", () => {
       );
     });
     await screen.findByText(/1 глава ·/u);
-    expect(document.documentElement.getAttribute("data-lamp")).toBe("daylight");
+    expect(document.documentElement.getAttribute("data-lamp")).toBe("evening");
     expect(
       screen.getByRole("button", { name: "Переключить свет лампы" }),
-    ).toHaveAttribute("aria-pressed", "false");
+    ).toHaveAttribute("aria-pressed", "true");
 
-    // Обратное переключение возвращает evening и тоже не делает запросов.
+    // Обратное переключение возвращает daylight и тоже не делает запросов.
     const requestsBeforeBack = requests.length;
     await userEvent
       .setup()
       .click(screen.getByRole("button", { name: "Переключить свет лампы" }));
     await waitFor(() => {
       expect(document.documentElement.getAttribute("data-lamp")).toBe(
-        "evening",
+        "daylight",
       );
     });
-    expect(window.sessionStorage.getItem("sofia.lamp.mode")).toBe("evening");
+    expect(window.sessionStorage.getItem("sofia.lamp.mode")).toBe("daylight");
     expect(requests).toHaveLength(requestsBeforeBack);
     reopened.unmount();
 

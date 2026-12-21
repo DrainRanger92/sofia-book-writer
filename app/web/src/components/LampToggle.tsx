@@ -13,9 +13,9 @@ export interface LampToggleProps {
  * Кнопка показывает иконку лампы и видимую подпись «Лампа», сообщает
  * состояние через `aria-pressed` (истина в `evening`), меняет режим только
  * через `useLampMode` (локальный `data-lamp` + `sessionStorage`) и не делает
- * сетевых запросов. В Evening Lamp включён класс макета `lamp-toggle-on`,
- * в Daylight — обычное состояние `theme-desk-btn`; иконка использует
- * `theme-desk-icon`.
+ * сетевых запросов. В вечере «Свеча» включён класс макета `lamp-toggle-on`
+ * (пламя заливается `--accent`), в дневной «Бумаге» по умолчанию — обычное
+ * состояние `theme-desk-btn`; иконка использует `theme-desk-icon`.
  */
 export function LampToggle({ className }: LampToggleProps): ReactNode {
   const { mode, toggle } = useLampMode();

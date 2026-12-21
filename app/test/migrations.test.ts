@@ -19,12 +19,16 @@ const TABLES = [
   "book_settings",
   "books",
   "chapters",
+  "content_operations",
   "dictation_runs",
   "dictation_texts",
   "edits",
   "fragments",
   "pending_dictations",
+  "recording_chunks",
+  "recording_sessions",
   "schema_migrations",
+  "semantic_embeddings",
 ] as const;
 
 /** Ожидаемый порядок версий: каталог миграций применяется по возрастанию. */
@@ -35,7 +39,27 @@ const MIGRATION_VERSIONS = [
   "004_chapter_positions",
   "005_dictation_texts",
   "006_dictation_texts_title",
+  "007_audio_duration_limit",
+  "008_recording",
+  "009_content_operations",
+  "010_semantic_embeddings",
 ];
+
+/** Таблицы, существовавшие до миграции 005: проверка аддитивности 005…010. */
+const TABLES_BEFORE_005 = [
+  "api_requests",
+  "audio_files",
+  "author_settings",
+  "authors",
+  "book_settings",
+  "books",
+  "chapters",
+  "dictation_runs",
+  "edits",
+  "fragments",
+  "pending_dictations",
+  "schema_migrations",
+] as const;
 
 /** Миграции, предшествующие отчёту по дублям позиций глав (T-033). */
 const PRE_POSITIONS_UNIQUE_VERSIONS = [
@@ -104,6 +128,54 @@ const COLUMNS: Record<(typeof TABLES)[number], string[]> = {
     "created_at",
     "expires_at",
     "consumed_at",
+  ],
+  content_operations: [
+    "id",
+    "owner_id",
+    "kind",
+    "text_id",
+    "source_chapter_id",
+    "created_ids",
+    "before",
+    "after",
+    "created_at",
+    "undone_at",
+    "expires_at",
+  ],
+  recording_chunks: [
+    "id",
+    "session_id",
+    "owner_id",
+    "part_index",
+    "chunk_index",
+    "duration_sec",
+    "audio_file_id",
+    "text_id",
+    "status",
+    "transcript",
+    "error_code",
+    "created_at",
+    "updated_at",
+  ],
+  recording_sessions: [
+    "id",
+    "owner_id",
+    "status",
+    "title",
+    "created_at",
+    "updated_at",
+    "finished_at",
+    "expires_at",
+    "deleted_at",
+  ],
+  semantic_embeddings: [
+    "owner_id",
+    "entity_type",
+    "entity_id",
+    "content_hash",
+    "vector",
+    "model",
+    "updated_at",
   ],
   dictation_runs: [
     "id",
@@ -484,7 +556,7 @@ describe("миграции", () => {
     await expect(
       pool.query(
         `insert into audio_files (id, author_id, path, duration_sec, expires_at)
-         values ($1, $2, $3, 601, now())`,
+         values ($1, $2, $3, 3601, now())`,
         [randomUUID(), ownerId, "data/audio/long.ogg"],
       ),
     ).rejects.toThrow();
@@ -576,6 +648,10 @@ describe("миграции", () => {
       "004_chapter_positions",
       "005_dictation_texts",
       "006_dictation_texts_title",
+      "007_audio_duration_limit",
+      "008_recording",
+      "009_content_operations",
+      "010_semantic_embeddings",
     ]);
 
     const kept = await pool.query<{ id: string; position: number }>(
@@ -807,7 +883,7 @@ describe("миграции", () => {
       [randomUUID(), ownerId],
     );
 
-    const oldTables = TABLES.filter((table) => table !== "dictation_texts");
+    const oldTables = TABLES_BEFORE_005;
     const dataTables = oldTables.filter((table) => table !== "schema_migrations");
     const columnsBefore = new Map<string, string[]>();
     for (const table of oldTables) {
@@ -832,6 +908,10 @@ describe("миграции", () => {
     expect(applied.applied).toEqual([
       "005_dictation_texts",
       "006_dictation_texts_title",
+      "007_audio_duration_limit",
+      "008_recording",
+      "009_content_operations",
+      "010_semantic_embeddings",
     ]);
     expect(applied.skipped).toEqual(preVersions);
 
@@ -906,7 +986,7 @@ describe("миграции", () => {
       .sort();
 
     const applied = await runMigrations(pool);
-    expect(applied.applied).toEqual(["006_dictation_texts_title"]);
+    expect(applied.applied).toEqual(MIGRATION_VERSIONS.slice(5));
     expect(applied.skipped).toEqual(preVersions);
 
     const columns = await pool.query<{ column_name: string }>(

@@ -4,7 +4,7 @@
  *
  * Диктовка и правка голосом получают аудио одинаково: `Content-Type`
  * (`audio/webm|audio/mp4|audio/ogg`, параметры `codecs` отбрасываются) и
- * `X-Audio-Duration-Sec` (1…600, из таймера MediaRecorder), затем тело с лимитом
+ * `X-Audio-Duration-Sec` (1…3600, из таймера MediaRecorder), затем тело с лимитом
  * `TMA_AUDIO_MAX_BYTES`. Заголовки проверяются до чтения тела: 20 МБ не должны
  * приниматься ради отказа. При ошибке заголовков тело дренируется, чтобы клиент
  * получил ответ, а не сброс соединения.
@@ -66,7 +66,7 @@ export function audioIntakeError(kind: AudioIntakeRejection["kind"]): ApiError {
   }
 }
 
-/** Длительность из заголовка: обязательна, целая, 1…600. */
+/** Длительность из заголовка: обязательна, целая, 1…3600. */
 function parseAudioDuration(context: ApiRequestContext): number {
   const header = context.request.headers[AUDIO_DURATION_HEADER];
   // Повтор заголовка неоднозначен: не выбираем одно из значений молча.

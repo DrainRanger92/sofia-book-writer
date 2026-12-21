@@ -1,157 +1,273 @@
 /*
- * Дизайн-токены мини-приложения «Yasnaya Polyana & Lamp»
- * (specs/003-tma/plan.md §5.3, specs/009-tma-prototype-redesign/plan.md §3.1).
+ * Дизайн-токены темы «Рукопись» (specs/011-sofia-desk/plan.md §2.2,
+ * design-system.md §3–§5).
  *
  * Два режима одного шаблона:
- * - Evening Lamp (:root по умолчанию и :root[data-lamp="evening"]) — тёплый
- *   письменный стол #1E1915, неактивные карточки #25201B, освещённая бумага
- *   #30281E/#3E3326, чернила #FBF4EA/#C8B9A6 и мягкий свет лампы;
- * - Daylight (:root[data-lamp="daylight"]) — солнечная бумага #F7F3EB,
- *   карточки #FFFDF9, поля #EFE9DD, чернила #221E1A/#6B6258 и терракота.
+ * - день «Бумага» (по умолчанию) — `:root` и `:root[data-lamp="daylight"]`:
+ *   стол #EBE3D2, лист #FAF5E9, чернила #1E1A14, карандаш #A8452F;
+ * - вечер «Свеча» — `:root[data-lamp="evening"]`: стол #18130E, тёплый лист
+ *   #EBDFC6, чернила #F3E9D8, янтарь #E0A24A.
  *
  * Режим не зависит от Telegram colorScheme и переключается атрибутом
- * `data-lamp` на <html>. Шрифты Lora/Manrope заданы стеками с системными
- * фолбэками: внешние шрифты и @font-face с URL не подключаются.
+ * `data-lamp` на <html>. Шрифты Old Standard TT / PT Serif / Manrope лежат
+ * локально в `web/public/fonts/` (woff2, OFL) и подключаются `@font-face` с
+ * того же origin (`/fonts/...`); внешние шрифты, CDN, импорт стилей и внешние
+ * URL не используются. Если файлов нет, браузер берёт системные fallback-стеки
+ * из `--font-display`/`--font-serif`/`--font-body`.
  *
- * Mobile-first 320–430 px: базовые размеры рассчитаны на 320 px, контент
- * ограничен 430 px и центрируется на широких экранах.
+ * Тени нейтральные (без цветного glow). Mobile-first 320–430 px: базовые
+ * размеры рассчитаны на 320 px, контент ограничен 430 px и центрируется.
  *
- * Контраст ключевых пар (текст/фон, текст/поверхность ≥ 4.5:1;
- * --accent-text на --accent и --danger на поверхности ≥ 3:1) проверяется
- * в `tokens.test.ts`.
+ * Контраст ключевых пар §3 (день и вечер, AA ≥ 4.5:1) проверяется в
+ * `tokens.test.ts`.
  */
 
+/* Локальные семейства «Рукописи» (specs/011-sofia-desk/plan.md §2.2, §4
+ * design-system.md). Файлы woff2 и лицензии OFL — `web/public/fonts/`,
+ * стабильные имена перечислены ниже; при отсутствии файлов остаются
+ * системные fallback-стеки токенов. */
+@font-face {
+  font-family: "Old Standard TT";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/old-standard-tt-400.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Old Standard TT";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/old-standard-tt-700.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Old Standard TT";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/old-standard-tt-400-italic.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "PT Serif";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/pt-serif-400.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "PT Serif";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/pt-serif-700.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "PT Serif";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/pt-serif-400-italic.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "PT Serif";
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/pt-serif-700-italic.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Manrope";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/manrope-400.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Manrope";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/manrope-500.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Manrope";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/manrope-600.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Manrope";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/manrope-700.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Manrope";
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url("/fonts/manrope-800.woff2") format("woff2");
+}
+
 :root,
-:root[data-lamp="evening"] {
-  color-scheme: dark;
+:root[data-lamp="daylight"] {
+  color-scheme: light;
 
-  /* Палитра Evening Lamp */
-  --bg: #1E1915;
-  --bg-gradient: linear-gradient(
-    180deg,
-    #25201B 0%,
-    #1E1915 55%,
-    #17130F 100%
-  );
-  --surface: #25201B;
-  --surface-elevated: #30281E;
-  --paper-lit: #30281E;
-  --surface-muted: #3E3326;
-  --text: #FBF4EA;
-  --muted: #C8B9A6;
-  --text-dim: #A69B8E;
-  --border: #362E26;
-  --border-strong: #4A3D30;
-  --accent: #F2D27A;
-  --accent-strong: #EED078;
-  --accent-text: #221A0B;
-  --accent-soft: rgba(235, 200, 108, 0.14);
-  --secondary: #8FA88F;
-  --secondary-soft: rgba(143, 168, 143, 0.16);
-  --tertiary: #E7B75F;
-  --tertiary-soft: rgba(231, 183, 95, 0.16);
-  --danger: #F28B82;
-  --danger-soft: #3A2422;
-  --success: #6EC48C;
-  --success-soft: #23362B;
-  --warning: #E7B75F;
-  --warning-soft: #3A2F20;
+  /* §3. День «Бумага» — точные значения design-system.md */
+  --bg: #EBE3D2;
+  --ink: #1E1A14;
+  --muted: #5F5443;
+  --faint: #6B5D48;
+  --line: #D3C7B0;
+  --line-strong: #B5A88F;
+  --surface: #FBF6EA;
+  --surface-2: #F4EDDD;
+  --track: #E7DECD;
+  --seg-on: #FFFDF7;
+  --accent: #A8452F;
+  --accent-ink: #FFF6F0;
+  --accent-soft: rgba(168,69,47,.10);
+  --accent-soft-2: rgba(168,69,47,.18);
+  --danger: #B03A2E;
+  --danger-ink: #FFF7F2;
+  --paper: #FAF5E9;
+  --paper-back: #E2D7C2;
+  --paper-line: #D8CCB6;
+  --paper-ink: #1D1A15;
+  --paper-muted: #5F5443;
+  --scrim: rgba(40,28,16,.38);
 
-  /* Токены макета «Yasnaya Polyana & Lamp» (code.html): стол, шапка,
-     освещённая бумага, неактивные карточки, бейджи, меню и семантика. */
-  --bg-desk: #1E1915;
-  --bg-header: rgba(36, 30, 25, 0.94);
-  --border-header: #382F27;
-  --ink-desk: #F5EFE6;
-  --ink-desk-2: #A69B8E;
-  --card-shadow-bg: #25201B;
-  --card-shadow-border: #362E26;
-  --btn-shadow-bg: #312922;
-  --btn-shadow-border: #463B31;
-  --paper-bg: #30281E;
-  --paper-2-bg: #3E3326;
-  --paper-border: rgba(235, 200, 108, 0.38);
-  --paper-line: #574835;
-  --paper-ink: #FBF4EA;
-  --paper-ink-2: #C8B9A6;
-  --badge-bg: rgba(235, 200, 108, 0.14);
-  --badge-border: rgba(235, 200, 108, 0.42);
-  --badge-ink: #F2D27A;
-  --lamp-accent: #EED078;
-  --menu-bg: #2C241B;
-  --menu-border: #4D3F2F;
-  --ink-success: #6EC48C;
-  --ink-danger: #F28B82;
+  /* Совместимые алиасы прежних классов: старые экраны продолжают работать
+     на новых токенах, пока разметка не переписана на «Стол». */
+  --bg-gradient: none;
+  --surface-elevated: var(--seg-on);
+  --surface-muted: var(--surface-2);
+  --paper-lit: var(--paper);
+  --text: var(--ink);
+  --text-dim: var(--faint);
+  --border: var(--line);
+  --border-strong: var(--line-strong);
+  --accent-strong: var(--accent);
+  --accent-text: var(--accent-ink);
+  --secondary: var(--muted);
+  --secondary-soft: var(--accent-soft);
+  --tertiary: var(--accent);
+  --tertiary-soft: var(--accent-soft);
+  --danger-soft: rgba(176,58,46,.10);
+  --success: #3F6B4A;
+  --success-soft: rgba(63,107,74,.12);
+  --warning: #8A5A10;
+  --warning-soft: rgba(138,90,16,.12);
 
-  /* Радиальные фоны стола, ореол и тени освещённой карточки, свечение записи */
-  --desk-vignette-image:
-    radial-gradient(
-      ellipse 90% 48% at 50% 18%,
-      rgba(242, 208, 112, 0.14),
-      rgba(224, 190, 96, 0.04) 48%,
-      transparent 76%
-    ),
-    radial-gradient(
-      ellipse 120% 90% at 50% 60%,
-      transparent 50%,
-      rgba(0, 0, 0, 0.34) 100%
-    );
-  --lamp-active-shadow:
-    inset 0 1px 0 rgba(255, 232, 164, 0.24),
-    0 16px 36px -8px rgba(0, 0, 0, 0.52),
-    0 0 36px -6px rgba(242, 208, 112, 0.18);
-  --lamp-active-glow:
-    radial-gradient(
-      ellipse 105% 78% at 50% -8%,
-      rgba(248, 218, 130, 0.20),
-      rgba(232, 198, 104, 0.07) 52%,
-      transparent 82%
-    );
-  --paper-radio-checked-bg: #8C3B2B;
-  --diff-after-bg: rgba(46, 107, 69, 0.14);
-  --nav-bookmark-shadow: 0 0 18px -4px rgba(242, 208, 112, 0.28);
-  --lamp-toggle-on-bg: #352B1E;
-  --lamp-toggle-on-border: rgba(235, 200, 108, 0.62);
-  --lamp-toggle-on-ink: #FBF4EA;
-  --lamp-toggle-on-shadow: 0 0 16px -2px rgba(242, 208, 112, 0.30);
+  /* Семантические токены бумажных поверхностей и тёмных карточек: старые
+     классы и статусы остаются читаемыми в обеих темах (AA ≥ 4.5:1).
+     Бумага светлая и в вечере, поэтому на ней свои тёмные чернила, акцент
+     и статусы; на столе/карточках — светлые/контрастные значения темы. */
+  --paper-accent: var(--accent);
+  --paper-success: #2F523A;
+  --paper-danger: #962F24;
+  --paper-focus: var(--paper-accent);
+  --danger-text: var(--danger);
+  --success-text: var(--success);
+  --diff-after-ink: var(--ink);
+  /* Снимки базовых чернил стола для сброса контекстных переопределений
+     на вложенных карточках/списках внутри бумажных шторок. */
+  --desk-text: var(--text);
+  --desk-muted: var(--muted);
+  --desk-faint: var(--faint);
+  --desk-ink-desk: var(--ink-desk);
+  --desk-ink-desk-2: var(--ink-desk-2);
+
+  /* Прежние токены макета «Ясной Поляны» как псевдонимы «Рукописи»:
+     цветной ореол и старые тени удалены, тени нейтральные. */
+  --bg-desk: var(--bg);
+  --bg-header: var(--surface);
+  --border-header: var(--line);
+  --ink-desk: var(--ink);
+  --ink-desk-2: var(--muted);
+  --card-shadow-bg: var(--surface);
+  --card-shadow-border: var(--line);
+  --btn-shadow-bg: var(--surface-2);
+  --btn-shadow-border: var(--line-strong);
+  --paper-bg: var(--paper);
+  --paper-2-bg: var(--paper-back);
+  --paper-border: var(--paper-line);
+  --paper-ink-2: var(--paper-muted);
+  --badge-bg: var(--accent-soft);
+  --badge-border: var(--line-strong);
+  --badge-ink: var(--accent);
+  --lamp-accent: var(--paper-accent);
+  --menu-bg: var(--paper);
+  --menu-border: var(--paper-line);
+  --ink-success: var(--success-text);
+  --ink-danger: var(--danger-text);
+
+  /* Нейтральные тени без цветного glow; ореол и радиальный фон отключены. */
+  --desk-vignette-image: none;
+  --lamp-active-shadow: var(--shadow-md);
+  --lamp-active-glow: none;
+  --paper-radio-checked-bg: var(--accent);
+  --diff-after-bg: var(--success-soft);
+  --nav-bookmark-shadow: none;
+  --lamp-toggle-on-bg: var(--accent-soft);
+  --lamp-toggle-on-border: var(--accent);
+  --lamp-toggle-on-ink: var(--ink);
+  --lamp-toggle-on-shadow: none;
   --record-glow-shadow-start:
-    0 4px 14px -2px rgba(140, 59, 43, 0.42),
-    0 0 18px -3px rgba(242, 208, 112, 0.28);
+    0 4px 14px -2px rgb(0 0 0 / 22%),
+    0 2px 6px -1px rgb(0 0 0 / 14%);
   --record-glow-shadow-mid:
-    0 6px 22px -2px rgba(140, 59, 43, 0.54),
-    0 0 28px -2px rgba(242, 208, 112, 0.44);
-  /* «Корешок»-полоса у левого края, рёбра меню-переплёта и его тень */
-  --spine-pull-bg: rgba(242, 210, 122, 0.45);
-  --spine-rib-line: rgba(235, 200, 108, 0.22);
-  --notebook-spine-shadow: 12px 0 36px rgba(0, 0, 0, 0.45);
+    0 6px 22px -2px rgb(0 0 0 / 30%),
+    0 3px 10px -1px rgb(0 0 0 / 20%);
+  --spine-pull-bg: var(--line-strong);
+  --spine-rib-line: var(--line);
+  --notebook-spine-shadow: 12px 0 36px rgb(0 0 0 / 24%);
 
-  /* Свет лампы и тонкие книжные границы */
-  --lamp-glow: rgba(248, 218, 130, 0.20);
-  --lamp-border: rgba(235, 200, 108, 0.38);
+  /* Свет лампы и тонкие книжные границы: без цветного ореола. */
+  --lamp-glow: transparent;
+  --lamp-border: var(--line-strong);
 
   /* Затемнение фона шторки, слой оверлея и предел высоты нижней шторки */
-  --backdrop: rgba(12, 9, 6, 0.62);
+  --backdrop: var(--scrim);
   --z-header: 10;
   --z-sheet: 50;
   --sheet-max-height: 90dvh;
 
-  /* Лёгкие тени: поверхности отделяют границы, а не тяжёлые тени */
-  --shadow-sm: 0 1px 2px rgb(0 0 0 / 24%), 0 1px 1px rgb(0 0 0 / 16%);
-  --shadow-md: 0 4px 12px rgb(0 0 0 / 28%), 0 1px 3px rgb(0 0 0 / 20%);
-  --shadow-lg: 0 12px 28px rgb(0 0 0 / 34%), 0 3px 8px rgb(0 0 0 / 22%);
+  /* Нейтральные тени: поверхности отделяют границы, а не цветной glow */
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 8%), 0 1px 1px rgb(0 0 0 / 5%);
+  --shadow-md: 0 4px 12px rgb(0 0 0 / 10%), 0 2px 4px rgb(0 0 0 / 6%);
+  --shadow-lg: 0 12px 28px rgb(0 0 0 / 14%), 0 4px 8px rgb(0 0 0 / 8%);
   --shadow: var(--shadow-md);
 
-  /* Фокус: видимое кольцо и мягкий ореол лампы */
+  /* Фокус §5: 2 px --accent, offset 2 px, без цветного ореола */
   --focus-ring: 2px solid var(--accent);
   --focus-ring-offset: 2px;
-  --focus-ring-shadow: 0 0 0 4px var(--lamp-glow);
+  --focus-ring-shadow: none;
 
-  /* Форма и ритм 4/8 px */
-  --radius-sm: 8px;
+  /* Формы §5: шторка 24 px, карточки/поля 12–16 px, облачко 18 px,
+     пилюли 999 px, круглые кнопки 44–46 px. */
+  --radius-sm: 12px;
   --radius: 14px;
-  --radius-lg: 20px;
+  --radius-lg: 16px;
   --radius-xl: 24px;
-  --radius-pill: 9999px;
+  --radius-sheet: 24px;
+  --radius-card: 16px;
+  --radius-field: 12px;
+  --radius-cloud: 18px;
+  --radius-pill: 999px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -160,16 +276,23 @@
   --space-5: 24px;
   --space-6: 32px;
 
-  /* Типографика: Lora для заголовков, Manrope для текста и интерфейса.
-     Внешние шрифты не загружаются — только системные фолбэки. */
+  /* Типографика §4: Old Standard TT — заголовки и названия, PT Serif —
+     художественный текст, Manrope — интерфейс, подписи и кнопки. Локальные
+     семейства из @font-face выше; fallback-стеки остаются, если woff2
+     недоступны. */
   --font-display:
-    "Lora", "Iowan Old Style", "Palatino Linotype", Georgia, "Times New Roman",
-    serif;
+    "Old Standard TT", "Iowan Old Style", "Palatino Linotype", Georgia,
+    "Times New Roman", serif;
+  --font-serif:
+    "PT Serif", "Iowan Old Style", "Palatino Linotype", Georgia,
+    "Times New Roman", serif;
+  --font-prose: var(--font-serif);
   --font-body:
     "Manrope", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
     Arial, sans-serif;
   --font-family: var(--font-body);
 
+  /* Прежняя шкала (нужна существующим компонентам) */
   --font-size-display-lg: 36px;
   --font-size-display-lg-mobile: 28px;
   --font-size-headline-lg: 24px;
@@ -182,17 +305,34 @@
   --font-size-label-md: 12px;
   --font-size-label-sm: 12px;
 
-  /* Обязательные размеры, на которые опираются существующие компоненты */
   --font-size-xs: 12px;
   --font-size-sm: 14px;
   --font-size-md: 16px;
   --font-size-lg: 20px;
   --font-size-xl: 26px;
 
+  /* Размеры из макета §4 */
+  --font-size-body: 14px;
+  --font-size-page-title: 29px;
+  --font-size-sheet-title: 18px;
+  --font-size-cloud-title: 19px;
+  --font-size-book-title: 16px;
+  --font-size-sheet-item: 14.5px;
+  --font-size-meta-sm: 12.5px;
+  --font-size-prose: 17.5px;
+  --font-size-editor: 17px;
+  --font-size-timer: 46px;
+  --font-size-timer-lg: 58px;
+  --font-size-button: 14px;
+  --font-size-button-sheet: 16px;
+  --font-size-label: 11px;
+  --font-size-min: 12px;
+
   --font-weight-regular: 400;
   --font-weight-medium: 500;
   --font-weight-semibold: 600;
   --font-weight-bold: 700;
+  --font-weight-heavy: 800;
 
   --line-height: 1.5;
   --line-height-tight: 1.25;
@@ -210,6 +350,13 @@
   --line-height-label-md: 16px;
   --line-height-label-sm: 14px;
 
+  --line-height-page-title: 1.15;
+  --line-height-prose: 1.58;
+  --line-height-prose-relaxed: 1.62;
+  --line-height-editor: 1.6;
+  --line-height-meta-sm: 1.4;
+  --line-height-timer: 1.1;
+
   --letter-spacing-display-lg: -0.5px;
   --letter-spacing-display-lg-mobile: -0.25px;
   --letter-spacing-headline-lg: -0.25px;
@@ -217,8 +364,11 @@
   --letter-spacing-label-lg: 0.1px;
   --letter-spacing-label-md: 0.2px;
   --letter-spacing-label-sm: 0.4px;
+  --letter-spacing-page-title: -0.025em;
+  --letter-spacing-section: 0.1em;
+  --letter-spacing-section-tight: 0.08em;
 
-  /* Движение: 150 ms отклик, 220 ms поверхности, page-turn, подъём и волна;
+  /* Движение §5: переходы 150–300 ms ease, волна 700–1200 ms alternate;
      отключаются в prefers-reduced-motion. */
   --motion-state: 150ms;
   --motion-surface: 220ms;
@@ -226,6 +376,8 @@
   --motion-page-in: 280ms;
   --motion-book-rise: 320ms;
   --motion-wave: 720ms;
+  --motion-wave-fast: 700ms;
+  --motion-wave-slow: 1200ms;
   --motion-lamp: 5.5s;
   --motion-record: 4.5s;
   --motion-rec-dot: 1s;
@@ -234,14 +386,22 @@
   --ease-page-out: ease-in;
   --ease-state: ease-out;
   --ease-surface: cubic-bezier(0.2, 0, 0, 1);
+  --ease-manuscript: ease;
   --transition-fast: var(--motion-state);
   --transition-base: var(--motion-surface);
+  --transition-slow: 300ms;
   --ease-standard: var(--ease-surface);
   --motion-enter-y: 4px;
   --motion-press-scale: 0.98;
 
-  /* Минимальная зона нажатия и ширина контента (mobile-first 320–430 px) */
+  /* Тач-цели §5: основные кнопки 42–54 px, круглые 44–46 px, строки 48 px,
+     чипы ≥36 px; минимальная зона нажатия 44 px. */
   --tap-min: 44px;
+  --tap-button-min: 42px;
+  --tap-button-max: 54px;
+  --tap-round: 46px;
+  --tap-row: 48px;
+  --tap-chip: 36px;
   --content-max: 430px;
   --content-min: 320px;
 
@@ -252,99 +412,62 @@
   --safe-left: env(safe-area-inset-left, 0px);
 }
 
-:root[data-lamp="daylight"] {
-  color-scheme: light;
+:root[data-lamp="evening"] {
+  color-scheme: dark;
 
-  /* Палитра Daylight: солнечная бумага, тёмные чернила, терракота */
-  --bg: #F7F3EB;
-  --bg-gradient: linear-gradient(
-    180deg,
-    #FCF9F2 0%,
-    #F7F3EB 55%,
-    #EFE9DD 100%
-  );
-  --surface: #FFFDF9;
-  --surface-elevated: #FFFDF9;
-  --paper-lit: #FFFDF9;
-  --surface-muted: #EFE9DD;
-  --text: #221E1A;
-  --muted: #6B6258;
-  --text-dim: #766C60;
-  --border: #DFD6C7;
-  --border-strong: #C9BDA9;
-  --accent: #8C3B2B;
-  --accent-strong: #A34632;
-  --accent-text: #FFFDF9;
-  --accent-soft: #F4E4DE;
-  --secondary: #4A6150;
-  --secondary-soft: #E4EBE4;
-  --tertiary: #B8863B;
-  --tertiary-soft: #F6EBD4;
-  --danger: #B33A3A;
-  --danger-soft: #FAE4E2;
-  --success: #2E6B45;
-  --success-soft: #E3F0E7;
-  --warning: #B87D14;
-  --warning-soft: #F7EBD2;
+  /* §3. Вечер «Свеча» — точные значения design-system.md */
+  --bg: #18130E;
+  --ink: #F3E9D8;
+  --muted: #BFAF99;
+  --faint: #A2917B;
+  --line: #3A2D21;
+  --line-strong: #54422F;
+  --surface: #221B15;
+  --surface-2: #2A211A;
+  --track: #2F251C;
+  --seg-on: #43362A;
+  --accent: #E0A24A;
+  --accent-ink: #241408;
+  --accent-soft: rgba(224,162,74,.14);
+  --accent-soft-2: rgba(224,162,74,.24);
+  --danger: #B5442F;
+  --danger-ink: #FFF7F2;
+  --paper: #EBDFC6;
+  --paper-back: #D9CCB1;
+  --paper-line: #C9B999;
+  --paper-ink: #221B13;
+  --paper-muted: #66573F;
+  --scrim: rgba(0,0,0,.55);
 
-  /* Токены макета для Daylight (code.html, data-lamp="day") */
-  --bg-desk: #F7F3EB;
-  --bg-header: rgba(255, 253, 249, 0.95);
-  --border-header: #DFD6C7;
-  --ink-desk: #221E1A;
-  --ink-desk-2: #6B6258;
-  --card-shadow-bg: #FFFDF9;
-  --card-shadow-border: #DFD6C7;
-  --btn-shadow-bg: #EFE9DD;
-  --btn-shadow-border: #DFD6C7;
-  --paper-bg: #FFFDF9;
-  --paper-2-bg: #EFE9DD;
-  --paper-border: rgba(140, 59, 43, 0.6);
-  --paper-line: #DFD6C7;
-  --paper-ink: #221E1A;
-  --paper-ink-2: #6B6258;
-  --badge-bg: #F4E4DE;
-  --badge-border: rgba(140, 59, 43, 0.4);
-  --badge-ink: #8C3B2B;
-  --lamp-accent: #8C3B2B;
-  --menu-bg: #FFFDF9;
-  --menu-border: #DFD6C7;
-  --ink-success: #2E6B45;
-  --ink-danger: #B33A3A;
+  /* Нейтральные тени и статусы вечера; цветной ореол отсутствует и здесь. */
+  --danger-soft: rgba(181,68,47,.16);
+  --success: #7FB58F;
+  --success-soft: rgba(127,181,143,.16);
+  --warning: #E0A24A;
+  --warning-soft: rgba(224,162,74,.16);
 
-  /* В Daylight стол чистый: радиальный фон и ореол отключены */
-  --desk-vignette-image: none;
-  --lamp-active-shadow: none;
-  --lamp-active-glow: none;
-  --paper-radio-checked-bg: #8C3B2B;
-  --diff-after-bg: rgba(46, 107, 69, 0.14);
-  --nav-bookmark-shadow: 0 0 18px -4px rgba(242, 208, 112, 0.28);
-  --lamp-toggle-on-bg: #352B1E;
-  --lamp-toggle-on-border: rgba(235, 200, 108, 0.62);
-  --lamp-toggle-on-ink: #FBF4EA;
-  --lamp-toggle-on-shadow: 0 0 16px -2px rgba(242, 208, 112, 0.30);
-  --record-glow-shadow-start:
-    0 4px 14px -2px rgba(140, 59, 43, 0.42),
-    0 0 18px -3px rgba(242, 208, 112, 0.28);
-  --record-glow-shadow-mid:
-    0 6px 22px -2px rgba(140, 59, 43, 0.54),
-    0 0 28px -2px rgba(242, 208, 112, 0.44);
-  /* «Корешок»-полоса у левого края, рёбра меню-переплёта и его тень */
-  --spine-pull-bg: rgba(140, 59, 43, 0.45);
-  --spine-rib-line: rgba(235, 200, 108, 0.22);
-  --notebook-spine-shadow: 12px 0 36px rgba(0, 0, 0, 0.45);
+  /* Вечер «Свеча»: лист светлый (#EBDFC6), поэтому старые классы на бумаге
+     получают тёмные бумажные акцент/статусы/фокус, а на тёмном столе и
+     карточках — светлые значения темы. Контекстные переопределения —
+     в components.css. */
+  --paper-accent: #8A3A26;
+  --paper-success: #2F523A;
+  --paper-danger: #962F24;
+  --paper-focus: var(--paper-accent);
+  --danger-text: #F28B82;
+  --success-text: var(--success);
+  --paper-ink-2: #5A4C36;
 
-  /* В Daylight активные элементы выделяет терракотовая граница */
-  --lamp-glow: rgba(140, 59, 43, 0.10);
-  --lamp-border: #8C3B2B;
-  --backdrop: rgba(34, 30, 26, 0.42);
-
-  --shadow-sm: 0 1px 2px rgb(34 30 26 / 6%), 0 1px 1px rgb(34 30 26 / 4%);
-  --shadow-md: 0 4px 12px rgb(34 30 26 / 8%), 0 1px 3px rgb(34 30 26 / 5%);
-  --shadow-lg: 0 12px 28px rgb(34 30 26 / 10%), 0 3px 8px rgb(34 30 26 / 6%);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 28%), 0 1px 1px rgb(0 0 0 / 18%);
+  --shadow-md: 0 4px 12px rgb(0 0 0 / 34%), 0 2px 4px rgb(0 0 0 / 22%);
+  --shadow-lg: 0 12px 28px rgb(0 0 0 / 44%), 0 4px 8px rgb(0 0 0 / 26%);
   --shadow: var(--shadow-md);
 
-  --focus-ring: 2px solid var(--accent);
-  --focus-ring-offset: 2px;
-  --focus-ring-shadow: 0 0 0 4px var(--accent-soft);
+  --record-glow-shadow-start:
+    0 4px 14px -2px rgb(0 0 0 / 38%),
+    0 2px 6px -1px rgb(0 0 0 / 24%);
+  --record-glow-shadow-mid:
+    0 6px 22px -2px rgb(0 0 0 / 46%),
+    0 3px 10px -1px rgb(0 0 0 / 30%);
+  --notebook-spine-shadow: 12px 0 36px rgb(0 0 0 / 42%);
 }

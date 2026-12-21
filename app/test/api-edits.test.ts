@@ -570,7 +570,7 @@ describe("HTTP API предпросмотра правки (T-011)", () => {
     const { chapter } = await seedActiveChapter(ALICE);
     const audio = new TextEncoder().encode(AUDIO_MARKER);
 
-    const tooLongVoice = await postAudioInstruction(server, audio, { durationSec: 601 });
+    const tooLongVoice = await postAudioInstruction(server, audio, { durationSec: 3601 });
     expect(tooLongVoice.status).toBe(400);
     expect(errorCodeOf(await jsonOf(tooLongVoice))).toBe("validation_error");
 

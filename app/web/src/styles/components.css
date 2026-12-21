@@ -176,7 +176,7 @@
 .button--danger {
   background: transparent;
   border-color: var(--danger);
-  color: var(--danger);
+  color: var(--ink-danger);
 }
 
 .button--danger:hover:not(:disabled) {
@@ -295,6 +295,7 @@ textarea.field__control {
 }
 
 .field__error {
+  --danger: var(--ink-danger);
   color: var(--danger);
   font-size: var(--font-size-label-md);
   font-weight: var(--font-weight-medium);
@@ -714,6 +715,7 @@ textarea.field__control {
 }
 
 .action-sheet__item--danger {
+  --danger: var(--ink-danger);
   color: var(--danger);
 }
 
@@ -895,7 +897,7 @@ textarea.field__control {
 .badge--danger {
   border-color: var(--danger);
   background: var(--danger-soft);
-  color: var(--danger);
+  color: var(--ink-danger);
 }
 
 .badge--busy {
@@ -1115,7 +1117,7 @@ textarea.field__control {
 }
 
 .inline-confirm__question {
-  color: var(--danger);
+  color: var(--ink-danger);
   font-size: var(--font-size-body-md);
   font-weight: var(--font-weight-semibold);
   line-height: var(--line-height-body-md);
@@ -1618,7 +1620,7 @@ textarea.field__control {
 
 .chapter-actions__error {
   margin: 0;
-  color: var(--danger);
+  color: var(--ink-danger);
   font-size: var(--font-size-body-md);
   line-height: var(--line-height-body-md);
   overflow-wrap: anywhere;
@@ -1813,7 +1815,7 @@ textarea.field__control {
 
 .dictation__warning {
   margin: 0;
-  color: var(--danger);
+  color: var(--ink-danger);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-semibold);
   line-height: var(--line-height);
@@ -2488,7 +2490,7 @@ textarea.field__control {
 .drafts__status--failed,
 .drafts__stage--failed {
   background: var(--danger-soft);
-  color: var(--danger);
+  color: var(--ink-danger);
 }
 
 .drafts__status--draft {
@@ -3585,8 +3587,14 @@ textarea.field__control {
     color var(--motion-state) var(--ease-state);
 }
 
+/* Иконка лампы в обычном состоянии (день «Бумага») — чернила без заливки;
+   в вечере «Свеча» пламя заливается --accent (см. .lamp-toggle-on ниже). */
 .theme-desk-icon {
-  color: var(--lamp-accent);
+  color: var(--ink);
+  fill: none;
+  transition:
+    color var(--motion-state) var(--ease-state),
+    fill var(--motion-state) var(--ease-state);
 }
 
 .theme-status-success {
@@ -3656,7 +3664,7 @@ input[type="radio"].theme-paper-radio:checked {
 .theme-diff-after {
   background-color: var(--diff-after-bg);
   border-color: var(--ink-success);
-  color: var(--paper-ink);
+  color: var(--diff-after-ink);
 }
 
 .theme-menu {
@@ -3665,35 +3673,14 @@ input[type="radio"].theme-paper-radio:checked {
   color: var(--paper-ink);
 }
 
+/* Освещённая карточка «Рукописи»: светлый лист и нейтральная тень, без
+   цветного ореола и пульсирующего свечения. */
 .lamp-active {
   position: relative;
   overflow: hidden;
   background-color: var(--paper-bg);
   border-color: var(--paper-border);
   box-shadow: var(--lamp-active-shadow);
-}
-
-.lamp-active > * {
-  position: relative;
-  z-index: 1;
-}
-
-.lamp-active::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: var(--lamp-active-glow);
-  animation: lamp-breathe var(--motion-lamp) var(--ease-motion) infinite;
-}
-
-:root[data-lamp="daylight"] .lamp-active {
-  box-shadow: none;
-}
-
-:root[data-lamp="daylight"] .lamp-active::before {
-  opacity: 0;
-  animation: none;
 }
 
 .lamp-shadow-card {
@@ -3717,6 +3704,53 @@ input[type="search"].lamp-shadow-card::placeholder {
   color: var(--ink-desk-2);
 }
 
+/* Контекстные семантические токены «Рукописи»: старые классы и статусы
+   читаются на светлой бумаге и на тёмных поверхностях вечера. Бумажные
+   контейнеры (лист/карточка lamp-active, шторка/меню theme-menu, бумажные
+   кнопки и поля) получают тёмные бумажные акцент/статусы и фокус; карточки
+   и списки на поверхности — светлые/контрастные значения темы. */
+.lamp-active,
+.theme-menu:not(.notebook-spine),
+.theme-paper-btn,
+.theme-paper-input {
+  --text: var(--paper-ink);
+  --muted: var(--paper-ink-2);
+  --text-dim: var(--paper-ink-2);
+  --faint: var(--paper-ink-2);
+  --ink-desk: var(--paper-ink);
+  --ink-desk-2: var(--paper-ink-2);
+  --badge-ink: var(--paper-accent);
+  --lamp-accent: var(--paper-accent);
+  --ink-success: var(--paper-success);
+  --ink-danger: var(--paper-danger);
+  --danger: var(--paper-danger);
+  --diff-after-ink: var(--paper-ink);
+  --focus-ring: 2px solid var(--paper-focus);
+  --success: var(--paper-success);
+}
+
+.lamp-shadow-card {
+  --text: var(--desk-text);
+  --muted: var(--desk-muted);
+  --text-dim: var(--desk-faint);
+  --faint: var(--desk-faint);
+  --ink-desk: var(--desk-ink-desk);
+  --ink-desk-2: var(--desk-ink-desk-2);
+  --badge-ink: var(--accent);
+  --lamp-accent: var(--accent);
+  --ink-success: var(--success-text);
+  --ink-danger: var(--danger-text);
+  --diff-after-ink: var(--ink);
+  --focus-ring: 2px solid var(--accent);
+  --success: var(--success-text);
+}
+
+/* Панель шторки лежит поверх тёмной подложки: её собственное фокусное
+   кольцо — акцент темы, а не тёмный бумажный фокус. */
+.sheet__panel:focus-visible {
+  --focus-ring: 2px solid var(--accent);
+}
+
 .record-lit {
   animation: record-glow var(--motion-record) var(--ease-motion) infinite;
 }
@@ -3732,6 +3766,17 @@ input[type="search"].lamp-shadow-card::placeholder {
   border-color: var(--lamp-toggle-on-border);
   color: var(--lamp-toggle-on-ink);
   box-shadow: var(--lamp-toggle-on-shadow);
+}
+
+/* Вечер «Свеча»: пламя лампы заливается --accent. */
+.lamp-toggle-on .theme-desk-icon {
+  color: var(--accent);
+  fill: var(--accent);
+}
+
+:root[data-lamp="evening"] .lamp-toggle .theme-desk-icon {
+  color: var(--accent);
+  fill: var(--accent);
 }
 
 .nav-bookmark-active {
@@ -3785,19 +3830,6 @@ input[type="search"].lamp-shadow-card::placeholder {
   animation: recDotPulse var(--motion-rec-dot) var(--ease-motion) infinite;
 }
 
-@keyframes lamp-breathe {
-  0%,
-  100% {
-    opacity: 0.88;
-    transform: scale(1);
-  }
-
-  50% {
-    opacity: 1;
-    transform: scale(1.02);
-  }
-}
-
 @keyframes record-glow {
   0%,
   100% {
@@ -3822,6 +3854,581 @@ input[type="search"].lamp-shadow-card::placeholder {
   }
 }
 
+/* Слой темы «Рукопись» (design-system.md §3–§5): стол, бумага, шторки,
+   поля, пилюли/сегменты, тосты и волна записи из 14 полос. Значения цветов,
+   радиусов, тапов и движения берутся только из tokens.css. */
+.desk {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+}
+
+.desk__title {
+  font-family: var(--font-display);
+  font-size: var(--font-size-page-title);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--letter-spacing-page-title);
+  line-height: var(--line-height-page-title);
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+.desk__sheet-title {
+  font-family: var(--font-display);
+  font-size: var(--font-size-sheet-title);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-tight);
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+.desk-section-label {
+  font-family: var(--font-body);
+  font-size: var(--font-size-label);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--letter-spacing-section);
+  line-height: var(--line-height-meta-sm);
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.desk-meta {
+  font-family: var(--font-body);
+  font-size: var(--font-size-meta-sm);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--line-height-meta-sm);
+  color: var(--muted);
+}
+
+.paper {
+  min-width: 0;
+  border: 1px solid var(--paper-line);
+  border-radius: var(--radius-card);
+  background-color: var(--paper);
+  color: var(--paper-ink);
+  box-shadow: var(--shadow-sm);
+}
+
+.paper__back {
+  border-radius: var(--radius-card);
+  background-color: var(--paper-back);
+}
+
+.paper__face {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--paper-line);
+  border-radius: var(--radius-cloud);
+  background-color: var(--paper);
+  color: var(--paper-ink);
+  box-shadow: var(--shadow-md);
+}
+
+.paper__title {
+  min-width: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-cloud-title);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-tight);
+  color: var(--paper-ink);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.paper__meta {
+  min-width: 0;
+  font-family: var(--font-body);
+  font-size: var(--font-size-meta-sm);
+  line-height: var(--line-height-meta-sm);
+  color: var(--paper-muted);
+  overflow-wrap: anywhere;
+}
+
+.paper__prose {
+  min-width: 0;
+  font-family: var(--font-prose);
+  font-size: var(--font-size-prose);
+  line-height: var(--line-height-prose);
+  color: var(--paper-ink);
+  text-wrap: pretty;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.desk-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-sheet);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.desk-sheet__scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--scrim);
+  animation: backdrop-in var(--motion-surface) var(--ease-surface) both;
+}
+
+.desk-sheet__panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: var(--content-max);
+  max-height: var(--sheet-max-height);
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  background-color: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-lg);
+  animation: sheet-in var(--motion-surface) var(--ease-surface) both;
+}
+
+.desk-sheet__panel:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.desk-sheet__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: calc(var(--space-4) + var(--safe-top))
+    calc(var(--space-4) + var(--safe-right)) var(--space-3)
+    calc(var(--space-4) + var(--safe-left));
+  border-bottom: 1px solid var(--line);
+}
+
+.desk-sheet__content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-4) calc(var(--space-4) + var(--safe-right))
+    calc(var(--space-5) + var(--safe-bottom))
+    calc(var(--space-4) + var(--safe-left));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.desk-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.desk-field__label {
+  font-family: var(--font-body);
+  font-size: var(--font-size-min);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-label-md);
+  color: var(--muted);
+}
+
+.desk-field__control {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--tap-row);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-field);
+  background-color: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: var(--font-size-editor);
+  line-height: var(--line-height-editor);
+  overflow-wrap: anywhere;
+  transition:
+    border-color var(--motion-state) var(--ease-state),
+    background-color var(--motion-state) var(--ease-state),
+    color var(--motion-state) var(--ease-state);
+}
+
+.desk-field__control::placeholder {
+  color: var(--faint);
+}
+
+.desk-field__control:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.desk-field__control[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.desk-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: var(--tap-min);
+  min-height: var(--tap-button-min);
+  padding: 0 var(--space-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background-color: var(--accent);
+  color: var(--accent-ink);
+  font-family: var(--font-body);
+  font-size: var(--font-size-button);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-tight);
+  cursor: pointer;
+  touch-action: manipulation;
+  overflow-wrap: anywhere;
+  transition:
+    background-color var(--motion-state) var(--ease-state),
+    border-color var(--motion-state) var(--ease-state),
+    color var(--motion-state) var(--ease-state),
+    transform var(--motion-state) var(--ease-state);
+}
+
+.desk-button--sheet {
+  min-height: var(--tap-button-max);
+  font-size: var(--font-size-button-sheet);
+}
+
+.desk-button--ghost {
+  border-color: var(--line-strong);
+  background-color: transparent;
+  color: var(--accent);
+}
+
+.desk-button--danger {
+  background-color: var(--danger);
+  color: var(--danger-ink);
+}
+
+.desk-button:active:not(:disabled) {
+  transform: scale(var(--motion-press-scale));
+}
+
+.desk-button:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.desk-round-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: var(--tap-round);
+  height: var(--tap-round);
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background-color: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    background-color var(--motion-state) var(--ease-state),
+    border-color var(--motion-state) var(--ease-state),
+    color var(--motion-state) var(--ease-state);
+}
+
+.desk-round-button:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.desk-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: var(--tap-row);
+}
+
+.desk-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-width: var(--tap-min);
+  min-height: var(--tap-chip);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background-color: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: var(--font-size-min);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-tight);
+  cursor: pointer;
+  touch-action: manipulation;
+  overflow-wrap: anywhere;
+  transition:
+    background-color var(--motion-state) var(--ease-state),
+    border-color var(--motion-state) var(--ease-state),
+    color var(--motion-state) var(--ease-state);
+}
+
+.desk-pill--accent {
+  border-color: var(--accent);
+  background-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.desk-pill--ghost {
+  background-color: transparent;
+  color: var(--accent);
+}
+
+.desk-pill:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.desk-segmented {
+  display: flex;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-1);
+  border-radius: var(--radius-field);
+  background-color: var(--track);
+}
+
+.desk-segmented__option {
+  display: inline-flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: var(--tap-chip);
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: var(--font-size-meta-sm);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-tight);
+  cursor: pointer;
+  touch-action: manipulation;
+  overflow-wrap: anywhere;
+  transition:
+    background-color var(--motion-state) var(--ease-state),
+    color var(--motion-state) var(--ease-state);
+}
+
+.desk-segmented__option[aria-selected="true"],
+.desk-segmented__option--on {
+  background-color: var(--seg-on);
+}
+
+.desk-segmented__option:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.desk-toast {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: 100%;
+  min-width: 0;
+  padding: var(--space-2) var(--space-4);
+  border: 0;
+  border-radius: var(--radius-cloud);
+  background-color: var(--ink);
+  color: var(--bg);
+  font-family: var(--font-body);
+  font-size: var(--font-size-meta-sm);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-meta-sm);
+  text-align: center;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+  animation: toast-in var(--transition-base) var(--ease-standard);
+}
+
+.desk-toast__action {
+  flex-shrink: 0;
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: var(--font-body);
+  font-size: var(--font-size-meta-sm);
+  font-weight: var(--font-weight-bold);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  white-space: normal;
+}
+
+.desk-toast__action:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.desk-timer {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: var(--font-size-timer-lg);
+  font-weight: var(--font-weight-bold);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--letter-spacing-page-title);
+  line-height: var(--line-height-timer);
+  text-align: center;
+}
+
+.desk-timer--sheet {
+  font-size: var(--font-size-timer);
+}
+
+/* Волна записи «Рукописи»: 14 полос, анимация wave 700–1200 ms alternate,
+   на паузе animation-play-state: paused, при reduced-motion статична. */
+.desk-wave {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  height: 64px;
+  color: var(--accent);
+}
+
+.desk-wave--compact {
+  gap: 3px;
+  height: 36px;
+}
+
+.desk-wave__bar {
+  display: block;
+  width: 4px;
+  height: 45%;
+  border-radius: var(--radius-pill);
+  background-color: currentColor;
+  opacity: 0.32;
+  transform-origin: center;
+}
+
+.desk-wave--compact .desk-wave__bar {
+  width: 3px;
+}
+
+.desk-wave--recording .desk-wave__bar {
+  opacity: 0.85;
+  animation: wave var(--motion-wave) var(--ease-motion) infinite alternate;
+}
+
+.desk-wave--recording .desk-wave__bar:nth-child(1),
+.desk-wave--recording .desk-wave__bar:nth-child(4),
+.desk-wave--recording .desk-wave__bar:nth-child(7),
+.desk-wave--recording .desk-wave__bar:nth-child(10),
+.desk-wave--recording .desk-wave__bar:nth-child(13) {
+  animation-duration: var(--motion-wave-fast);
+}
+
+.desk-wave--recording .desk-wave__bar:nth-child(2),
+.desk-wave--recording .desk-wave__bar:nth-child(5),
+.desk-wave--recording .desk-wave__bar:nth-child(8),
+.desk-wave--recording .desk-wave__bar:nth-child(11),
+.desk-wave--recording .desk-wave__bar:nth-child(14) {
+  animation-duration: var(--motion-wave-slow);
+}
+
+.desk-wave__bar:nth-child(1) {
+  height: 45%;
+}
+
+.desk-wave__bar:nth-child(2) {
+  height: 70%;
+}
+
+.desk-wave__bar:nth-child(3) {
+  height: 35%;
+}
+
+.desk-wave__bar:nth-child(4) {
+  height: 85%;
+}
+
+.desk-wave__bar:nth-child(5) {
+  height: 55%;
+}
+
+.desk-wave__bar:nth-child(6) {
+  height: 75%;
+}
+
+.desk-wave__bar:nth-child(7) {
+  height: 40%;
+}
+
+.desk-wave__bar:nth-child(8) {
+  height: 65%;
+}
+
+.desk-wave__bar:nth-child(9) {
+  height: 50%;
+}
+
+.desk-wave__bar:nth-child(10) {
+  height: 80%;
+}
+
+.desk-wave__bar:nth-child(11) {
+  height: 60%;
+}
+
+.desk-wave__bar:nth-child(12) {
+  height: 72%;
+}
+
+.desk-wave__bar:nth-child(13) {
+  height: 38%;
+}
+
+.desk-wave__bar:nth-child(14) {
+  height: 68%;
+}
+
+.desk-wave--paused .desk-wave__bar,
+.desk-wave.is-paused .desk-wave__bar,
+.desk-wave[data-paused="true"] .desk-wave__bar {
+  animation-play-state: paused;
+}
+
+@keyframes wave {
+  from {
+    transform: scaleY(0.35);
+  }
+
+  to {
+    transform: scaleY(1.6);
+  }
+}
+
 /* reduced-motion: убираем движение и масштаб, оставляя статичный индикатор
    загрузки (полосы скелетона и подпись «Загрузка…»). */
 @media (prefers-reduced-motion: reduce) {
@@ -3836,7 +4443,8 @@ input[type="search"].lamp-shadow-card::placeholder {
   .search-field__clear:active:not(:disabled),
   .tma-header__menu:active,
   .lamp-toggle:active,
-  .binding-drawer__close:active {
+  .binding-drawer__close:active,
+  .desk-button:active:not(:disabled) {
     transform: none;
   }
 
@@ -3854,12 +4462,15 @@ input[type="search"].lamp-shadow-card::placeholder {
   .book__chapters,
   .drafts__list,
   .toast,
+  .desk-toast,
   .sheet__panel,
   .sheet__backdrop,
+  .desk-sheet__panel,
+  .desk-sheet__scrim,
   .binding-drawer__panel,
   .binding-drawer__backdrop,
   .waveform__bar,
-  .lamp-active::before,
+  .desk-wave__bar,
   .record-lit,
   .book-rising,
   .page-turning-out,
@@ -3869,6 +4480,12 @@ input[type="search"].lamp-shadow-card::placeholder {
   .drafts__details[open] > :not(summary),
   .drafts__picker[open] > :not(summary) {
     animation: none;
+  }
+
+  .desk-wave__bar {
+    animation: none;
+    opacity: 0.85;
+    transform: none;
   }
 
   .button__spinner,

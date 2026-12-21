@@ -31,14 +31,14 @@ describe("lamp.ts: константы и режим по умолчанию", ()
   });
 
   it("экспортирует константы режима, ключа хранения и атрибута", () => {
-    expect(DEFAULT_LAMP_MODE).toBe("evening");
+    expect(DEFAULT_LAMP_MODE).toBe("daylight");
     expect(LAMP_STORAGE_KEY).toBe("sofia.lamp.mode");
     expect(LAMP_ATTRIBUTE).toBe("data-lamp");
   });
 
-  it("без сохранённого значения возвращает null и режим evening", () => {
+  it("без сохранённого значения возвращает null и дневной режим daylight", () => {
     expect(readStoredLampMode()).toBeNull();
-    expect(resolveLampMode()).toBe("evening");
+    expect(resolveLampMode()).toBe("daylight");
   });
 
   it("читает и записывает валидный режим в sessionStorage", () => {
@@ -52,10 +52,10 @@ describe("lamp.ts: константы и режим по умолчанию", ()
     expect(resolveLampMode()).toBe("evening");
   });
 
-  it("игнорирует невалидное сохранённое значение и даёт evening", () => {
+  it("игнорирует невалидное сохранённое значение и даёт daylight", () => {
     sessionStorage.setItem(LAMP_STORAGE_KEY, "day");
     expect(readStoredLampMode()).toBeNull();
-    expect(resolveLampMode()).toBe("evening");
+    expect(resolveLampMode()).toBe("daylight");
   });
 
   it("не записывает невалидный режим", () => {
@@ -69,7 +69,7 @@ describe("lamp.ts: безопасная работа с sessionStorage", () => {
     vi.restoreAllMocks();
   });
 
-  it("перехватывает исключение getItem и возвращает null/evening", () => {
+  it("перехватывает исключение getItem и возвращает null/daylight", () => {
     const getItem = vi
       .spyOn(Storage.prototype, "getItem")
       .mockImplementation(() => {
@@ -77,7 +77,7 @@ describe("lamp.ts: безопасная работа с sessionStorage", () => {
       });
     try {
       expect(readStoredLampMode()).toBeNull();
-      expect(resolveLampMode()).toBe("evening");
+      expect(resolveLampMode()).toBe("daylight");
     } finally {
       getItem.mockRestore();
     }
@@ -110,7 +110,7 @@ describe("lamp.ts: безопасная работа с sessionStorage", () => {
     try {
       expect(readStoredLampMode()).toBeNull();
       expect(writeStoredLampMode("daylight")).toBe(false);
-      expect(resolveLampMode()).toBe("evening");
+      expect(resolveLampMode()).toBe("daylight");
     } finally {
       if (descriptor) {
         Object.defineProperty(globalThis, "sessionStorage", descriptor);
@@ -130,16 +130,16 @@ describe("lamp.ts: применение режима", () => {
     vi.restoreAllMocks();
   });
 
-  it("выставляет data-lamp и theme-color для evening и daylight", () => {
+  it("выставляет data-lamp и theme-color «Свечи» и «Бумаги»", () => {
     const meta = setThemeColorMeta();
 
     applyLampMode("evening");
     expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBe("evening");
-    expect(meta).toHaveAttribute("content", "#1E1915");
+    expect(meta).toHaveAttribute("content", "#18130E");
 
     applyLampMode("daylight");
     expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBe("daylight");
-    expect(meta).toHaveAttribute("content", "#F7F3EB");
+    expect(meta).toHaveAttribute("content", "#EBE3D2");
   });
 
   it("работает с переданным документом и создаёт theme-color при отсутствии", () => {
@@ -148,7 +148,7 @@ describe("lamp.ts: применение режима", () => {
 
     expect(doc.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBe("daylight");
     const meta = doc.querySelector('meta[name="theme-color"]');
-    expect(meta?.getAttribute("content")).toBe("#F7F3EB");
+    expect(meta?.getAttribute("content")).toBe("#EBE3D2");
   });
 
   it("не делает сетевых запросов при чтении, записи и применении режима", () => {
@@ -179,7 +179,7 @@ describe("lamp.ts: применение режима", () => {
 
     expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBeNull();
     expect(document.documentElement.dataset["lamp"]).toBeUndefined();
-    expect(meta).toHaveAttribute("content", "#1E1915");
+    expect(meta).toHaveAttribute("content", "#EBE3D2");
     expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBeNull();
     expect(sessionStorage.length).toBe(0);
   });

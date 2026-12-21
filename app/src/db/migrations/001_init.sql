@@ -53,7 +53,8 @@ create table if not exists audio_files (
   telegram_file_id text,
   path text not null,
   mime_type text,
-  duration_sec int not null check (duration_sec between 0 and 600),
+  duration_sec int not null
+    constraint audio_files_duration_sec_check check (duration_sec between 0 and 600),
   size_bytes bigint,
   created_at timestamptz not null default now(),
   expires_at timestamptz not null,

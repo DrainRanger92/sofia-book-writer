@@ -293,7 +293,7 @@ describe("HTTP API: безопасность (T-019)", () => {
     });
     await expectBody(overDefault, 413, PAYLOAD_TOO_LARGE_BODY);
 
-    // Длительность 601 с и 0 с: 400 до чтения тела.
+    // Длительность 3601 с и 0 с: 400 до чтения тела.
     for (const duration of [MAX_VOICE_DURATION_SEC + 1, 0]) {
       const response = await api(current.server, "/api/dictation/audio", {
         method: "POST",

@@ -361,7 +361,7 @@ function resetDocumentState(): void {
   delete document.documentElement.dataset["theme"];
   document
     .querySelector('meta[name="theme-color"]')
-    ?.setAttribute("content", "#1E1915");
+    ?.setAttribute("content", "#EBE3D2");
   document.body.replaceChildren();
   try {
     globalThis.sessionStorage?.clear();

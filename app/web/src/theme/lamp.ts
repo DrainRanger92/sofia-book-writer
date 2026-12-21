@@ -3,7 +3,8 @@
  *
  * Чистый слой без React, сети и импортов API/экранов:
  * - режим хранится локально для сессии в `sessionStorage` под ключом
- *   `sofia.lamp.mode`, значение по умолчанию — `evening`;
+ *   `sofia.lamp.mode`, значение по умолчанию — дневная тема `daylight`
+ *   («Бумага»), вечерняя — `evening` («Свеча»);
  * - любое обращение к `sessionStorage` обёрнуто в `try/catch`: при
  *   недоступном хранилище чтение даёт `null`, запись — `false`;
  * - `applyLampMode` выставляет `data-lamp` на `<html>` и синхронизирует
@@ -12,13 +13,13 @@
 
 export type LampMode = "evening" | "daylight";
 
-export const DEFAULT_LAMP_MODE: LampMode = "evening";
+export const DEFAULT_LAMP_MODE: LampMode = "daylight";
 export const LAMP_STORAGE_KEY = "sofia.lamp.mode";
 export const LAMP_ATTRIBUTE = "data-lamp";
 
 const LAMP_THEME_COLORS: Readonly<Record<LampMode, string>> = {
-  evening: "#1E1915",
-  daylight: "#F7F3EB",
+  evening: "#18130E",
+  daylight: "#EBE3D2",
 };
 
 export function isLampMode(value: unknown): value is LampMode {
@@ -68,7 +69,7 @@ export function writeStoredLampMode(mode: LampMode): boolean {
   }
 }
 
-/** Валидное сохранённое значение, иначе режим по умолчанию `evening`. */
+/** Валидное сохранённое значение, иначе дневной режим по умолчанию `daylight`. */
 export function resolveLampMode(): LampMode {
   return readStoredLampMode() ?? DEFAULT_LAMP_MODE;
 }

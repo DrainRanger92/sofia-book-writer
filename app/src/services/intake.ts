@@ -2,7 +2,7 @@
  * Входной слой диктовки: приём загрузки аудио из TMA и текста.
  *
  * `handleAudioUpload` принимает сырое тело из WebView: проверки длительности
- * (1…600 с), MIME (`audio/webm|mp4|ogg`), пустого тела и размера 20 МБ идут до
+ * (1…3600 с), MIME (`audio/webm|mp4|ogg`), пустого тела и размера 20 МБ идут до
  * записи, файл сохраняется аудиослоем, а `telegram_file_id` равен `null`, потому
  * что файла в Telegram нет. Файл регистрируется в `audio_files` только после
  * успешной записи на диск; если регистрация не удалась, сохранённый файл
@@ -17,6 +17,7 @@ import {
   audioExtension,
   isAudioDataTooLarge,
   isAudioUploadDurationAllowed,
+  MAX_VOICE_DURATION_SEC,
   normalizeAudioMimeType,
   type AudioFile,
 } from "../domain/audio.js";
@@ -60,7 +61,7 @@ export type TextIntakeResult =
 
 export interface IntakeService {
   /**
-   * TMA: проверяет длительность 1…600 с, MIME и размер, сохраняет аудио тем же
+   * TMA: проверяет длительность 1…3600 с, MIME и размер, сохраняет аудио тем же
    * хранилищем и регистрирует его с `telegram_file_id = null` и TTL.
    */
   handleAudioUpload(
@@ -103,12 +104,12 @@ export function createIntakeService(deps: IntakeServiceDeps): IntakeService {
     async handleAudioUpload(author, upload): Promise<AudioUploadResult> {
       const durationSec = Math.trunc(upload.durationSec);
 
-      // 1. Лимит 10 минут: 600 с принимается, 601 с — отказ до записи.
+      // 1. Лимит 3600 с: 3600 с принимается, 3601 с — отказ до записи.
       if (!isAudioUploadDurationAllowed(durationSec)) {
         logger.warn("загрузка TMA отклонена по длительности", {
           status: "too-long",
           durationSec,
-          limitSec: 600,
+          limitSec: MAX_VOICE_DURATION_SEC,
         });
         return { kind: "audio-too-long", durationSec };
       }
