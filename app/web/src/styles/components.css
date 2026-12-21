@@ -2119,14 +2119,28 @@ textarea.field__control {
   overflow-wrap: anywhere;
 }
 
-/* Экран «Экспорт»: выбор книги/главы, цель, формат и квитанция отправки. */
+/* Экран «Экспорт» по макету «Yasnaya Polyana & Lamp»: заголовок, освещённая
+   карточка lamp-active с пилюлями выбора области/формата, селектор-пилюля
+   главы, строка предпросмотра фактического имени файла, кнопка с иконкой send
+   и квитанция/ошибки 009 на токенах. */
 .export {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-xl);
   min-width: 0;
   max-width: 100%;
   font-family: var(--font-body);
+  overflow-wrap: anywhere;
+}
+
+.export__title {
+  min-width: 0;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-headline-lg);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--letter-spacing-headline-lg);
+  line-height: var(--line-height-headline-lg);
   overflow-wrap: anywhere;
 }
 
@@ -2141,46 +2155,39 @@ textarea.field__control {
   max-width: 100%;
 }
 
+/* Карточку подсвечивают и окрашивают lamp-active/темы; здесь только раскладка
+   и радиус макета. */
+.export__card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-xl);
+  border: 1px solid var(--paper-border);
+  border-radius: var(--radius-lg);
+  overflow-wrap: anywhere;
+}
+
 .export__group {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-2);
   min-width: 0;
   margin: 0;
-  padding: var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
+  padding: 0;
+  border: 0;
   overflow-wrap: anywhere;
-  transition:
-    border-color var(--motion-state) var(--ease-state),
-    background-color var(--motion-state) var(--ease-state),
-    box-shadow var(--motion-state) var(--ease-state);
 }
 
-.export__group:hover {
-  box-shadow: var(--shadow-md);
-}
-
-.export__group > legend,
 .export__legend {
-  padding: 0 var(--space-1);
-  color: var(--text);
-  font-family: var(--font-display);
-  font-size: var(--font-size-title-md);
-  font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-tight);
-  overflow-wrap: anywhere;
-}
-
-.export__summary {
   margin: 0;
-  color: var(--muted);
+  padding: 0;
+  color: var(--paper-ink-2);
   font-family: var(--font-body);
-  font-size: var(--font-size-body-md);
-  font-weight: var(--font-weight-medium);
-  line-height: var(--line-height-body-md);
+  font-size: var(--font-size-label-md);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--letter-spacing-label-md);
+  line-height: var(--line-height-label-md);
   overflow-wrap: anywhere;
 }
 
@@ -2191,17 +2198,17 @@ textarea.field__control {
   min-width: 0;
 }
 
-.export__option {
+/* Пилюля-радио: форму, цвет и активное состояние задают классы макета
+   theme-paper-btn/theme-active-badge и theme-paper-radio. */
+.export__pill {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   min-width: var(--tap-min);
   min-height: var(--tap-min);
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--border);
+  border: 1px solid var(--paper-line);
   border-radius: var(--radius);
-  background: var(--surface-muted);
-  color: var(--text);
   font-family: var(--font-body);
   font-size: var(--font-size-body-md);
   font-weight: var(--font-weight-semibold);
@@ -2212,41 +2219,27 @@ textarea.field__control {
   transition:
     border-color var(--motion-state) var(--ease-state),
     background-color var(--motion-state) var(--ease-state),
+    color var(--motion-state) var(--ease-state),
     box-shadow var(--motion-state) var(--ease-state),
     transform var(--motion-state) var(--ease-state);
 }
 
-.export__option:hover:not(:has(input:disabled)) {
-  border-color: var(--border-strong);
-  background: var(--surface-elevated);
-}
-
-.export__option:focus-within {
+.export__pill:focus-within {
   outline: var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
   box-shadow: var(--focus-ring-shadow);
 }
 
-.export__option--active,
-.export__option:has(input:checked) {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--text);
-  box-shadow:
-    inset 0 0 0 1px var(--accent),
-    var(--shadow-sm);
-}
-
-.export__option:active:not(:has(input:disabled)) {
+.export__pill:active:not(:has(input:disabled)) {
   transform: scale(var(--motion-press-scale));
 }
 
-.export__option:has(input:disabled) {
+.export__pill:has(input:disabled) {
   cursor: not-allowed;
   opacity: 0.6;
 }
 
-.export__option input {
+.export__pill input {
   width: 20px;
   height: 20px;
   margin: 0;
@@ -2254,45 +2247,49 @@ textarea.field__control {
   accent-color: var(--accent);
 }
 
-.export__option-text {
+.export__pill-text {
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.export__preview {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+/* Селектор-пилюля главы: показывает список глав выбранной книги при области
+   «Глава». */
+.export__chapter-select {
+  width: 100%;
   min-width: 0;
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface-muted);
-  box-shadow: var(--shadow-sm);
+  max-width: 100%;
+  min-height: var(--tap-min);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-pill);
   font-family: var(--font-body);
-  text-align: center;
+  font-size: var(--font-size-body-md);
+  line-height: var(--line-height-body-md);
   overflow-wrap: anywhere;
 }
 
-.export__preview-label {
+.export__chapter-select:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+  box-shadow: var(--focus-ring-shadow);
+}
+
+.export__hint {
   margin: 0;
-  color: var(--muted);
+  color: var(--paper-ink-2);
   font-family: var(--font-body);
   font-size: var(--font-size-label-md);
-  font-weight: var(--font-weight-semibold);
-  letter-spacing: var(--letter-spacing-label-md);
   line-height: var(--line-height-label-md);
-  text-transform: uppercase;
   overflow-wrap: anywhere;
 }
 
 .export__preview-name {
   margin: 0;
-  color: var(--text);
-  font-family: var(--font-display);
-  font-size: var(--font-size-title-md);
-  font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-tight);
+  min-width: 0;
+  color: var(--paper-ink-2);
+  font-family: var(--font-body);
+  font-size: var(--font-size-label-md);
+  line-height: var(--line-height-label-md);
+  text-align: center;
   overflow-wrap: anywhere;
 }
 
@@ -3820,7 +3817,7 @@ input[type="search"].lamp-shadow-card::placeholder {
   .header__back:active,
   .edit__tab:active:not(:disabled),
   .drafts__summary:active,
-  .export__option:active:not(:has(input:disabled)),
+  .export__pill:active:not(:has(input:disabled)),
   .sheet__close:active:not(:disabled),
   .action-sheet__item:active:not(:disabled),
   .tabs__tab:active:not(:disabled),

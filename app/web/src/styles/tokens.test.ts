@@ -1568,24 +1568,43 @@ describe("вёрстка экранов «Черновики», «Правка»
     );
   });
 
-  it("оформляет формы, варианты и квитанцию экспорта", () => {
+  it("оформляет карточку выбора, пилюли и квитанцию экспорта", () => {
     expect(ruleBody(COMPONENTS, ".export")).toMatch(/min-width:\s*0/);
     expect(ruleBody(COMPONENTS, ".export")).toMatch(
       /font-family:\s*var\(--font-body\)/,
     );
+    const title = ruleBody(COMPONENTS, ".export__title");
+    expect(title).toMatch(/font-family:\s*var\(--font-display\)/);
+    expect(title).toMatch(/font-size:\s*var\(--font-size-headline-lg\)/);
+    expect(title).toMatch(/overflow-wrap:\s*anywhere/);
+    const card = ruleBody(COMPONENTS, ".export__card");
+    expect(card).toMatch(/min-width:\s*0/);
+    expect(card).toMatch(/padding:\s*var\(--space-xl\)/);
+    expect(card).toMatch(/border-radius:\s*var\(--radius-lg\)/);
+    expect(card).toMatch(/overflow-wrap:\s*anywhere/);
     const select = ruleBody(COMPONENTS, ".export__select");
     expect(select).toMatch(/width:\s*100%/);
     expect(select).toMatch(/min-width:\s*0/);
+    const chapterSelect = ruleBody(COMPONENTS, ".export__chapter-select");
+    expect(chapterSelect).toMatch(/width:\s*100%/);
+    expect(chapterSelect).toMatch(/min-width:\s*0/);
+    expect(chapterSelect).toMatch(/min-height:\s*var\(--tap-min\)/);
+    expect(chapterSelect).toMatch(/border-radius:\s*var\(--radius-pill\)/);
+    expect(chapterSelect).toMatch(/font-family:\s*var\(--font-body\)/);
+    expect(chapterSelect).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(
+      ruleBody(COMPONENTS, ".export__chapter-select:focus-visible"),
+    ).toMatch(/outline:\s*var\(--focus-ring\)/);
     const group = ruleBody(COMPONENTS, ".export__group");
-    expect(group).toMatch(/border-radius:\s*var\(--radius-lg\)/);
-    expect(group).toMatch(/background:\s*var\(--surface\)/);
-    expect(group).toMatch(/box-shadow:\s*var\(--shadow-sm\)/);
+    expect(group).toMatch(/display:\s*flex/);
+    expect(group).toMatch(/flex-direction:\s*column/);
     expect(group).toMatch(/min-width:\s*0/);
     expect(group).toMatch(/overflow-wrap:\s*anywhere/);
     const legend = ruleBody(COMPONENTS, ".export__legend");
-    expect(legend).toMatch(/font-family:\s*var\(--font-display\)/);
-    expect(legend).toMatch(/font-size:\s*var\(--font-size-title-md\)/);
-    expect(ruleBody(COMPONENTS, ".export__summary")).toMatch(
+    expect(legend).toMatch(/font-family:\s*var\(--font-body\)/);
+    expect(legend).toMatch(/font-size:\s*var\(--font-size-label-md\)/);
+    expect(legend).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(ruleBody(COMPONENTS, ".export__hint")).toMatch(
       /overflow-wrap:\s*anywhere/,
     );
 
@@ -1595,34 +1614,24 @@ describe("вёрстка экранов «Черновики», «Правка»
       /grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/,
     );
     expect(options).toMatch(/min-width:\s*0/);
-    const option = ruleBody(COMPONENTS, ".export__option");
+    const option = ruleBody(COMPONENTS, ".export__pill");
     expect(option).toMatch(/min-height:\s*var\(--tap-min\)/);
     expect(option).toMatch(/min-width:\s*var\(--tap-min\)/);
     expect(option).toMatch(/font-family:\s*var\(--font-body\)/);
     expect(option).toMatch(/overflow-wrap:\s*anywhere/);
-    expect(ruleBody(COMPONENTS, ".export__option:focus-within")).toMatch(
+    expect(ruleBody(COMPONENTS, ".export__pill:focus-within")).toMatch(
       /outline:\s*var\(--focus-ring\)/,
     );
-    const active = ruleBody(COMPONENTS, ".export__option--active");
-    expect(active).toMatch(/border-color:\s*var\(--accent\)/);
-    expect(active).toMatch(/background:\s*var\(--accent-soft\)/);
-    const checked = ruleBody(COMPONENTS, ".export__option:has(input:checked)");
-    expect(checked).toMatch(/border-color:\s*var\(--accent\)/);
-    expect(checked).toMatch(/background:\s*var\(--accent-soft\)/);
-    expect(ruleBody(COMPONENTS, ".export__preview")).toMatch(
-      /border-radius:\s*var\(--radius\)/,
+    expect(ruleBody(COMPONENTS, ".export__pill:has(input:disabled)")).toMatch(
+      /cursor:\s*not-allowed/,
     );
-    expect(ruleBody(COMPONENTS, ".export__preview")).toMatch(
-      /background:\s*var\(--surface-muted\)/,
-    );
-    expect(ruleBody(COMPONENTS, ".export__preview")).toMatch(
-      /font-family:\s*var\(--font-body\)/,
-    );
-    expect(ruleBody(COMPONENTS, ".export__preview")).toMatch(
+    expect(ruleBody(COMPONENTS, ".export__pill-text")).toMatch(
       /overflow-wrap:\s*anywhere/,
     );
     const previewName = ruleBody(COMPONENTS, ".export__preview-name");
-    expect(previewName).toMatch(/font-family:\s*var\(--font-display\)/);
+    expect(previewName).toMatch(/font-family:\s*var\(--font-body\)/);
+    expect(previewName).toMatch(/font-size:\s*var\(--font-size-label-md\)/);
+    expect(previewName).toMatch(/text-align:\s*center/);
     expect(previewName).toMatch(/overflow-wrap:\s*anywhere/);
 
     const result = ruleBody(COMPONENTS, ".export__result");
@@ -1685,10 +1694,13 @@ describe("вёрстка экранов «Черновики», «Правка»
       ".edit-preview__fragment-part",
       ".edit-preview__fragment-title",
       ".edit-preview__fragment-text",
-      ".export__summary",
+      ".export__title",
+      ".export__card",
       ".export__legend",
-      ".export__option-text",
-      ".export__preview",
+      ".export__pill",
+      ".export__pill-text",
+      ".export__chapter-select",
+      ".export__hint",
       ".export__preview-name",
       ".export__result",
       ".export__result-file",
@@ -1709,7 +1721,7 @@ describe("вёрстка экранов «Черновики», «Правка»
       ".drafts__target-select",
       ".drafts__title-display",
       ".drafts__title-input",
-      ".export__option",
+      ".export__pill",
     ]) {
       expect(ruleBody(COMPONENTS, selector), selector).toMatch(
         /min-height:\s*var\(--tap-min\)/,
@@ -1815,7 +1827,7 @@ describe("переходы, микро-анимации и reduced-motion", () =
       ".edit__tab:active:not(:disabled)",
       ".search-field__clear:active:not(:disabled)",
       ".drafts__summary:active",
-      ".export__option:active:not(:has(input:disabled))",
+      ".export__pill:active:not(:has(input:disabled))",
       ".sheet__close:active:not(:disabled)",
       ".tma-header__menu:active",
       ".lamp-toggle:active",
@@ -2041,7 +2053,8 @@ describe("доступность и мобильные контракты 320–
       ".drafts__title-display:focus-visible",
       ".drafts__title-input:focus-visible",
       ".drafts__target-select:focus-visible",
-      ".export__option:focus-within",
+      ".export__pill:focus-within",
+      ".export__chapter-select:focus-visible",
       ".chapter-view__paragraph:focus-visible",
       ".chapter-view__all:focus-visible",
       ".chapter-view__title:focus-visible",
@@ -2070,7 +2083,7 @@ describe("доступность и мобильные контракты 320–
       ".search-field__clear",
       ".drafts__summary",
       ".drafts__option",
-      ".export__option",
+      ".export__pill",
       ".binding-drawer__close",
       ".binding-drawer__link",
       ".tma-header__menu",
@@ -2091,6 +2104,7 @@ describe("доступность и мобильные контракты 320–
       ".search-field__input",
       ".tabs__tab",
       ".edit__tab",
+      ".export__chapter-select",
     ]) {
       const body = ruleBody(COMPONENTS, selector);
       expect(body, `${selector}: min-height`).toMatch(
@@ -2164,7 +2178,11 @@ describe("доступность и мобильные контракты 320–
       ".edit-preview",
       ".edit-preview__fragment",
       ".export",
+      ".export__title",
+      ".export__card",
       ".export__group",
+      ".export__chapter-select",
+      ".export__preview-name",
       ".drafts",
       ".drafts__heading",
       ".drafts__title",

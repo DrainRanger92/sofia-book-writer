@@ -1,6 +1,7 @@
 /**
  * Экран «Экспорт» (specs/003-tma/plan.md §5.1, US-5, T-016;
- * specs/009-tma-prototype-redesign/plan.md §7.6, 009/T-015).
+ * specs/009-tma-prototype-redesign/plan.md §7.6, 009/T-015;
+ * specs/010-tma-prototype-parity/plan.md §5.6, 010/T-011).
  *
  * Экран собирает файл через `POST /api/export` и не скачивает его: сервер
  * сам отправляет Markdown/DOCX в личный чат автора (ADR-025), а TMA получает
@@ -14,23 +15,25 @@
  * предвыбирает книгу, главу и вариант «глава»; чужая или исчезнувшая цель не
  * подставляется и объясняется сообщением «Не найдено.».
  *
- * Область («вся книга»/«глава») и формат — карточки-сегменты с явным активным
- * состоянием; под ними показывается предпросмотр имени файла «Будет отправлен:
- * …» по тому же правилу, что у сервера (`<слаг>-<дата UTC>.<расширение>`), а
- * пока формат не выбран — только название цели. Оформление — в терминах
- * токенов дизайн-системы (шрифты `--font-display`/`--font-body`, зоны ≥44 px,
- * 320–430 px без горизонтальной прокрутки), каркас — `AppLayout` и `Header` с
- * возвратом.
+ * В покое по макету: сверху заголовок «Экспорт» (без дублирующей шапки),
+ * освещённая карточка `lamp-active` с подписью «Что экспортировать» и двумя
+ * пилюлями-радио «Вся книга»/«Глава» (`theme-paper-radio`,
+ * `theme-paper-btn`/`theme-active-badge`), селектор-пилюля главы при области
+ * «Глава», подпись «Формат» и пилюли «Markdown»/«DOCX», строка «Будет
+ * отправлен: <файл>» и основная кнопка «Отправить файл в чат» с иконкой
+ * `send`. Имя файла считается общим с сервером правилом
+ * (`lib/export-filename.ts`): `<слаг>-<дата UTC>.<расширение>`. Возврат —
+ * через Telegram BackButton без видимой ссылки.
  *
  * Экспорт ничего не меняет: экран не вызывает `activate`, не пишет структуру в
- * кэш и не трогает текст главы. Формат выбирается явно (по умолчанию не
- * выбран), кнопка блокируется на время запроса, а `Idempotency-Key` живёт на
- * всю попытку для выбранной цели и формата: повтор после обрыва и повторное
- * нажатие возвращают сохранённый ответ и не отправляют второй файл. Ошибка
- * показывается русским текстом с «Повторить» и не сбрасывает выбор, `404` —
- * «Не найдено.» без повтора.
+ * кэш и не трогает текст главы. Кнопка блокируется на время запроса, а
+ * `Idempotency-Key` живёт на всю попытку для выбранной цели и формата: повтор
+ * после обрыва и повторное нажатие возвращают сохранённый ответ и не
+ * отправляют второй файл. Ошибка показывается русским текстом с «Повторить» и
+ * не сбрасывает выбор, `404` — «Не найдено.» без повтора.
  */
 import {
+  useEffect,
   useRef,
   useState,
   type ChangeEvent,
@@ -38,7 +41,7 @@ import {
   type ReactNode,
 } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { BooksResponse, ExportResponse } from "@contracts";
 import { useBooksApi, useChaptersApi, useExportApi } from "../api/context";
 import {
@@ -52,10 +55,11 @@ import {
   Button,
   EmptyState,
   ErrorState,
-  Header,
+  Icon,
   Loading,
   Screen,
   Toast,
+  useTmaLayout,
 } from "../components";
 import { describeError, isNotFound } from "../lib/errors";
 import {
@@ -63,8 +67,8 @@ import {
   type ExportFileExtension,
 } from "../lib/export-filename";
 import { isUuid, newIdempotencyKey } from "../lib/uuid";
-import { wordsLabel } from "../lib/words";
 import { PATHS } from "../paths";
+import { useTelegram } from "../telegram/context";
 
 const BOOKS_LOAD_FAILED_MESSAGE =
   "Не удалось загрузить книги. Попробуйте ещё раз.";
@@ -78,7 +82,6 @@ const PRESELECT_NOT_FOUND_MESSAGE =
 const PICK_BOOK_MESSAGE = "Выберите книгу.";
 const PICK_CHAPTER_MESSAGE = "Выберите главу.";
 const SENT_MESSAGE = "Файл отправлен в чат бота";
-const PREVIEW_LABEL = "Предпросмотр файла";
 
 /** Расширение файла в предпросмотре имени: совпадает с рендерерами сервера. */
 const FORMAT_EXTENSION: Readonly<Record<ExportFormat, ExportFileExtension>> = {
@@ -114,6 +117,40 @@ interface ExportFailure {
 }
 
 /**
+ * Возврат экрана через координатор оболочки без видимой ссылки: в покое на
+ * макете «Экспорта» нет ссылки возврата и дублирующей шапки, но Telegram
+ * BackButton сохраняет прежнее поведение 009 и ведёт в главу из предвыбора
+ * либо в «Оглавление». Вне `AppLayout` (компонентные тесты) используется
+ * `TelegramContext` напрямую.
+ */
+function useExportBackTarget(backTo: string): void {
+  const telegram = useTelegram();
+  const layout = useTmaLayout();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (layout) {
+      const unregister = layout.registerScreenBack(() => {
+        navigate(backTo);
+      });
+      layout.setScreenBackVisible(true);
+      return () => {
+        unregister();
+        layout.setScreenBackVisible(false);
+      };
+    }
+    telegram.showBackButton(true);
+    const unsubscribe = telegram.onBackButton(() => {
+      navigate(backTo);
+    });
+    return () => {
+      unsubscribe();
+      telegram.showBackButton(false);
+    };
+  }, [layout, telegram, backTo, navigate]);
+}
+
+/**
  * Экран `/export`. Параметры `bookId`/`chapterId` — предвыбор из главы; без них
  * экран открывается на активной книге, а при её отсутствии — на пустом выборе.
  */
@@ -129,10 +166,10 @@ export function ExportScreen(): ReactNode {
     preselect.chapterId !== null
       ? PATHS.chapter(preselect.chapterId)
       : PATHS.books;
+  useExportBackTarget(backTo);
 
   return (
     <Screen labelledBy="export-title">
-      <Header title="Экспорт" titleId="export-title" backTo={backTo} />
       <ExportForm preselect={preselect} />
     </Screen>
   );
@@ -161,7 +198,9 @@ function ExportForm({ preselect }: ExportFormProps): ReactNode {
   // (книга из ссылки, затем активная). После первого выбора состояние автора
   // важнее ссылки и ответов сервера.
   const [picked, setPicked] = useState<Selection | null>(null);
-  const [format, setFormat] = useState<ExportFormat | null>(null);
+  // В покое макета активен Markdown, поэтому предпросмотр сразу показывает
+  // фактическое имя файла; переключение на DOCX начинает новую попытку.
+  const [format, setFormat] = useState<ExportFormat | null>("markdown");
   const [result, setResult] = useState<ExportResponse | null>(null);
   const [failure, setFailure] = useState<ExportFailure | null>(null);
   const [validation, setValidation] = useState<string | null>(null);
@@ -200,6 +239,7 @@ function ExportForm({ preselect }: ExportFormProps): ReactNode {
     queryFn: ({ signal }) => chaptersApi.structure(structureBookId, { signal }),
   });
   const structure = structureQuery.data;
+  const chapters = structure?.chapters ?? [];
 
   // Глава из ссылки действует, только пока автор не сделал свой выбор и только
   // если она принадлежит предвыбранной книге: иначе чужой id молча подставился
@@ -385,8 +425,17 @@ function ExportForm({ preselect }: ExportFormProps): ReactNode {
     submit();
   }
 
+  const pillClass = (active: boolean): string =>
+    active
+      ? "export__pill theme-active-badge"
+      : "export__pill theme-paper-btn";
+
   return (
     <form className="export" onSubmit={handleSubmit} noValidate>
+      <h1 className="export__title theme-desk-ink" id="export-title">
+        Экспорт
+      </h1>
+
       {preselectBookMissing || preselectChapterMissing ? (
         <Toast tone="error" message={PRESELECT_NOT_FOUND_MESSAGE} />
       ) : null}
@@ -438,13 +487,6 @@ function ExportForm({ preselect }: ExportFormProps): ReactNode {
             </select>
           </div>
 
-          {selectedBookId === null ? (
-            <p className="field__hint">
-              Выберите книгу — покажем её главы и варианты «вся книга» или
-              «глава».
-            </p>
-          ) : null}
-
           {selectedBookId !== null && structureQuery.isPending ? (
             <Loading label="Загрузка глав…" />
           ) : null}
@@ -465,25 +507,17 @@ function ExportForm({ preselect }: ExportFormProps): ReactNode {
             )
           ) : null}
 
-          {selectedBookId !== null && structure !== undefined ? (
-            <>
+          {selectedBookId === null || structure !== undefined ? (
+            <div className="export__card lamp-active">
               <fieldset className="export__group" disabled={pending}>
-                <legend className="export__legend">Что экспортировать</legend>
-                <p className="export__summary">
-                  {`Глав: ${structure.chapters.length} · Всего: ${wordsLabel(
-                    structure.totalWords,
-                  )}`}
-                </p>
+                <legend className="export__legend theme-paper-ink-2">
+                  Что экспортировать
+                </legend>
                 <div className="export__options">
-                  <label
-                    className={
-                      scope === "book"
-                        ? "export__option export__option--active"
-                        : "export__option"
-                    }
-                  >
+                  <label className={pillClass(scope === "book")}>
                     <input
                       type="radio"
+                      className="theme-paper-radio"
                       name="export-scope"
                       value="book"
                       checked={scope === "book"}
@@ -491,81 +525,68 @@ function ExportForm({ preselect }: ExportFormProps): ReactNode {
                         handleScopeChange("book");
                       }}
                     />
-                    <span className="export__option-text">Вся книга</span>
+                    <span className="export__pill-text">Вся книга</span>
                   </label>
-                  <label
-                    className={
-                      scope === "chapter"
-                        ? "export__option export__option--active"
-                        : "export__option"
-                    }
-                  >
+                  <label className={pillClass(scope === "chapter")}>
                     <input
                       type="radio"
+                      className="theme-paper-radio"
                       name="export-scope"
                       value="chapter"
                       checked={scope === "chapter"}
-                      disabled={structure.chapters.length === 0}
+                      disabled={chapters.length === 0}
                       onChange={() => {
                         handleScopeChange("chapter");
                       }}
                     />
-                    <span className="export__option-text">Глава</span>
+                    <span className="export__pill-text">Глава</span>
                   </label>
                 </div>
 
-                {structure.chapters.length === 0 ? (
-                  <p className="field__hint">
+                {structure !== undefined && chapters.length === 0 ? (
+                  <p className="export__hint">
                     {selectedBook
                       ? `В книге «${selectedBook.title}» пока нет глав — файл не будет создан.`
                       : "В книге пока нет глав."}
                   </p>
-                ) : (
-                  <div className="field export__field">
-                    <label className="field__label" htmlFor="export-chapter">
-                      Глава
-                    </label>
-                    <select
-                      id="export-chapter"
-                      className="field__control export__select"
-                      value={selectedChapterId ?? ""}
-                      onChange={handleChapterChange}
-                      disabled={pending || scope !== "chapter"}
-                    >
-                      {selectedChapterId === null ? (
-                        <option value="" disabled>
-                          Выберите главу
-                        </option>
-                      ) : null}
-                      {structure.chapters.map((chapter) => (
-                        <option key={chapter.id} value={chapter.id}>
-                          {chapter.title}
-                        </option>
-                      ))}
-                    </select>
-                    {scope !== "chapter" ? (
-                      <p className="field__hint">
-                        Выберите «Глава», чтобы отправить одну главу.
-                      </p>
+                ) : null}
+
+                {scope === "chapter" && chapters.length > 0 ? (
+                  <select
+                    id="export-chapter"
+                    className="export__chapter-select theme-paper-input"
+                    aria-label="Выберите главу для экспорта"
+                    value={selectedChapterId ?? ""}
+                    onChange={handleChapterChange}
+                    disabled={pending}
+                  >
+                    {selectedChapterId === null ? (
+                      <option value="" disabled>
+                        Выберите главу
+                      </option>
                     ) : null}
-                  </div>
-                )}
+                    {chapters.map((chapter) => (
+                      <option key={chapter.id} value={chapter.id}>
+                        {chapter.title}
+                      </option>
+                    ))}
+                  </select>
+                ) : null}
               </fieldset>
 
               <fieldset className="export__group" disabled={pending}>
-                <legend className="export__legend">Формат</legend>
+                <legend className="export__legend theme-paper-ink-2">
+                  Формат
+                </legend>
                 <div className="export__options">
                   {EXPORT_FORMAT_OPTIONS.map((option) => (
                     <label
-                      className={
-                        format === option.value
-                          ? "export__option export__option--active"
-                          : "export__option"
-                      }
+                      className={pillClass(format === option.value)}
                       key={option.value}
                     >
                       <input
                         type="radio"
+                        className="theme-paper-radio"
                         name="export-format"
                         value={option.value}
                         checked={format === option.value}
@@ -573,64 +594,69 @@ function ExportForm({ preselect }: ExportFormProps): ReactNode {
                           handleFormatChange(option.value);
                         }}
                       />
-                      <span className="export__option-text">
-                        {option.label}
-                      </span>
+                      <span className="export__pill-text">{option.label}</span>
                     </label>
                   ))}
                 </div>
               </fieldset>
 
-              <div className="export__preview" aria-live="polite">
-                <p className="export__preview-label">{PREVIEW_LABEL}</p>
-                <p className="export__preview-name">{previewText}</p>
-              </div>
-            </>
-          ) : null}
-
-          {validation !== null ? (
-            <p className="field__error" role="alert">
-              {validation}
-            </p>
-          ) : null}
-
-          <Button
-            type="submit"
-            fullWidth
-            loading={pending}
-            disabled={!ready}
-          >
-            Отправить файл в чат
-          </Button>
-
-          {result?.kind === "sent" ? (
-            <div className="export__result export__result--sent" role="status">
-              <p className="export__result-title">{SENT_MESSAGE}</p>
-              <p className="export__result-file">{result.filename}</p>
-              <p className="field__hint">
-                Скачивания в мини-приложении нет — файл уже в чате бота.
+              <p
+                className="export__preview-name theme-paper-ink-2"
+                aria-live="polite"
+              >
+                {previewText}
               </p>
-            </div>
-          ) : null}
 
-          {result?.kind === "empty-book" ? (
-            <div className="export__result export__result--empty" role="status">
-              <p className="export__result-title">Экспортировать нечего</p>
-              <p className="export__result-text">{result.message}</p>
-            </div>
-          ) : null}
+              <Button
+                type="submit"
+                fullWidth
+                loading={pending}
+                disabled={!ready}
+                className="export__send record-lit"
+              >
+                <Icon name="send" className="export__send-icon" />
+                <span>Отправить файл в чат</span>
+              </Button>
 
-          {failure !== null ? (
-            <div className="state state--error" role="alert">
-              <p className="state__title">
-                {failure.notFound ? "Не найдено." : "Не удалось отправить файл"}
-              </p>
-              <p className="state__text">{failure.message}</p>
-              {failure.notFound ? null : (
-                <Button variant="secondary" onClick={submit}>
-                  Повторить
-                </Button>
-              )}
+              {validation !== null ? (
+                <p className="field__error" role="alert">
+                  {validation}
+                </p>
+              ) : null}
+
+              {result?.kind === "sent" ? (
+                <div
+                  className="export__result export__result--sent"
+                  role="status"
+                >
+                  <p className="export__result-title">{SENT_MESSAGE}</p>
+                  <p className="export__result-file">{result.filename}</p>
+                </div>
+              ) : null}
+
+              {result?.kind === "empty-book" ? (
+                <div
+                  className="export__result export__result--empty"
+                  role="status"
+                >
+                  <p className="export__result-title">Экспортировать нечего</p>
+                  <p className="export__result-text">{result.message}</p>
+                </div>
+              ) : null}
+
+              {failure !== null ? (
+                <div className="state state--error" role="alert">
+                  <p className="state__title">
+                    {failure.notFound ? "Не найдено." : "Не удалось отправить файл"}
+                  </p>
+                  <p className="state__text">{failure.message}</p>
+                  {failure.notFound ? null : (
+                    <Button variant="secondary" onClick={submit}>
+                      Повторить
+                    </Button>
+                  )}
+                </div>
+              ) : null}
             </div>
           ) : null}
         </>

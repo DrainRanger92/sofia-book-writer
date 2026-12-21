@@ -390,6 +390,23 @@ async function waitForBook(bookId: string): Promise<HTMLSelectElement> {
   return select;
 }
 
+/** Ждёт освещённую карточку выбора: она появляется после загрузки книг. */
+async function waitForCard(): Promise<HTMLElement> {
+  const radio = await screen.findByRole("radio", { name: "Вся книга" });
+  const card = radio.closest(".export__card");
+  if (!(card instanceof HTMLElement)) {
+    throw new Error("Экран «Экспорт» не показал карточку выбора.");
+  }
+  return card;
+}
+
+/** Селектор-пилюля главы внутри карточки выбора. */
+function chapterSelect(): HTMLSelectElement {
+  return screen.getByRole("combobox", {
+    name: "Выберите главу для экспорта",
+  }) as HTMLSelectElement;
+}
+
 const structureUrls = (server: FakeExportServer): string[] =>
   server.calls
     .filter(
@@ -398,12 +415,18 @@ const structureUrls = (server: FakeExportServer): string[] =>
     .map((call) => call.url);
 
 describe("экран «Экспорт»: выбор книги и главы", () => {
-  it("по умолчанию выбирает активную книгу и показывает главы, цель и форматы", async () => {
+  it("по умолчанию выбирает активную книгу и показывает цель, форматы и предпросмотр", async () => {
+    const user = userEvent.setup();
     const server = new FakeExportServer();
 
     renderExport(server);
 
     expect(screen.getByRole("status")).toHaveTextContent("Загрузка книг…");
+
+    const heading = screen.getByRole("heading", { level: 1, name: "Экспорт" });
+    expect(heading).toHaveClass("export__title", "theme-desk-ink");
+    expect(document.querySelector(".screen > .header")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Назад" })).toBeNull();
 
     const bookSelect = await waitForBook(ACTIVE_BOOK_ID);
     expect(
@@ -413,26 +436,44 @@ describe("экран «Экспорт»: выбор книги и главы", (
       within(bookSelect).getByRole("option", { name: "Роман" }),
     ).toBeInTheDocument();
 
-    expect(
-      await screen.findByText("Глав: 2 · Всего: 150 слов"),
-    ).toBeInTheDocument();
-
-    // Главы выбранной книги видны сразу, но выбрать одну можно только в
-    // варианте «Глава».
-    const chapterSelect = screen.getByRole("combobox", { name: "Глава" });
-    expect(chapterSelect).toBeDisabled();
-    expect(
-      within(chapterSelect).getByRole("option", { name: "Начало" }),
-    ).toBeInTheDocument();
-    expect(
-      within(chapterSelect).getByRole("option", { name: "Поединок" }),
-    ).toBeInTheDocument();
+    const card = await waitForCard();
+    expect(card).toHaveClass("export__card", "lamp-active");
+    expect(screen.getByText("Что экспортировать")).toHaveClass(
+      "export__legend",
+      "theme-paper-ink-2",
+    );
+    expect(screen.getByText("Формат")).toHaveClass(
+      "export__legend",
+      "theme-paper-ink-2",
+    );
 
     expect(screen.getByRole("radio", { name: "Вся книга" })).toBeChecked();
     expect(screen.getByRole("radio", { name: "Глава" })).not.toBeChecked();
-    // Формат по умолчанию не выбран: автор выбирает Markdown или DOCX явно.
-    expect(screen.getByRole("radio", { name: "Markdown" })).not.toBeChecked();
+    // В покое макета активен Markdown: предпросмотр сразу показывает
+    // фактическое имя файла по общему с сервером правилу.
+    expect(screen.getByRole("radio", { name: "Markdown" })).toBeChecked();
     expect(screen.getByRole("radio", { name: "DOCX" })).not.toBeChecked();
+    expect(
+      screen.getByText("Будет отправлен: povest-2026-02-14.md"),
+    ).toHaveClass("export__preview-name", "theme-paper-ink-2");
+    expect(screen.queryByText("Предпросмотр файла")).toBeNull();
+    // Селектор главы показывается только при области «Глава».
+    expect(
+      screen.queryByRole("combobox", { name: "Выберите главу для экспорта" }),
+    ).toBeNull();
+
+    await user.click(screen.getByRole("radio", { name: "Глава" }));
+    const chapterBox = chapterSelect();
+    expect(chapterBox).toHaveClass(
+      "export__chapter-select",
+      "theme-paper-input",
+    );
+    expect(
+      within(chapterBox).getByRole("option", { name: "Начало" }),
+    ).toBeInTheDocument();
+    expect(
+      within(chapterBox).getByRole("option", { name: "Поединок" }),
+    ).toBeInTheDocument();
 
     // Владелец из UI не передаётся, активная книга и глава не меняются.
     expect(server.calls[0]?.url).toBe("/api/books");
@@ -443,69 +484,138 @@ describe("экран «Экспорт»: выбор книги и главы", (
     expect(server.calls.some((call) => /activate/u.test(call.url))).toBe(false);
   });
 
-  it("показывает активные сегменты области и формата и предпросмотр «Будет отправлен: …»", async () => {
+  it("показывает активные сегменты и пилюли области и формата, предпросмотр «Будет отправлен: …»", async () => {
     const user = userEvent.setup();
     const server = new FakeExportServer();
 
     renderExport(server);
     await waitForBook(ACTIVE_BOOK_ID);
-    await screen.findByText("Глав: 2 · Всего: 150 слов");
+    const card = await waitForCard();
+    expect(card).toHaveClass("export__card", "lamp-active");
 
     const scopeBook = screen.getByRole("radio", { name: "Вся книга" });
     const scopeChapter = screen.getByRole("radio", { name: "Глава" });
     const markdown = screen.getByRole("radio", { name: "Markdown" });
     const docx = screen.getByRole("radio", { name: "DOCX" });
 
-    // Явное активное состояние сегментов: класс на карточке и checked у radio.
+    // Пилюли-радио: нативные radio с классом theme-paper-radio, активная пилюля
+    // несёт theme-active-badge, неактивная — theme-paper-btn.
+    for (const radio of [scopeBook, scopeChapter, markdown, docx]) {
+      expect(radio).toHaveClass("theme-paper-radio");
+    }
+    const pillOf = (radio: HTMLElement): HTMLElement =>
+      radio.closest("label") as HTMLElement;
+    expect(pillOf(scopeBook)).toHaveClass("export__pill", "theme-active-badge");
+    expect(pillOf(scopeBook)).not.toHaveClass("theme-paper-btn");
+    expect(pillOf(scopeChapter)).toHaveClass("export__pill", "theme-paper-btn");
+    expect(pillOf(scopeChapter)).not.toHaveClass("theme-active-badge");
     expect(scopeBook).toBeChecked();
-    expect(scopeBook.closest("label")).toHaveClass(
-      "export__option",
-      "export__option--active",
-    );
-    expect(scopeChapter.closest("label")).toHaveClass("export__option");
-    expect(scopeChapter.closest("label")).not.toHaveClass(
-      "export__option--active",
-    );
-    expect(markdown.closest("label")).not.toHaveClass("export__option--active");
-    expect(docx.closest("label")).not.toHaveClass("export__option--active");
-
-    // До выбора формата предпросмотр показывает только цель.
-    expect(document.querySelector(".export__preview")).toHaveClass(
-      "export__preview",
-    );
-    expect(screen.getByText("Предпросмотр файла")).toHaveClass(
-      "export__preview-label",
-    );
-    expect(screen.getByText("Будет отправлен: Повесть")).toHaveClass(
-      "export__preview-name",
-    );
-
-    await user.click(markdown);
+    expect(scopeChapter).not.toBeChecked();
     expect(markdown).toBeChecked();
-    expect(markdown.closest("label")).toHaveClass("export__option--active");
-    expect(scopeBook.closest("label")).toHaveClass("export__option--active");
+    expect(docx).not.toBeChecked();
+    expect(pillOf(markdown)).toHaveClass("export__pill", "theme-active-badge");
+    expect(pillOf(docx)).toHaveClass("export__pill", "theme-paper-btn");
+
+    // Предпросмотр — одна строка с фактическим именем файла, без видимой
+    // подписи «Предпросмотр файла» и лишних подсказок.
     expect(screen.getByText("Будет отправлен: povest-2026-02-14.md")).toHaveClass(
       "export__preview-name",
+      "theme-paper-ink-2",
     );
-
-    await user.click(scopeChapter);
-    expect(scopeChapter).toBeChecked();
-    expect(scopeChapter.closest("label")).toHaveClass("export__option--active");
-    expect(scopeBook.closest("label")).not.toHaveClass("export__option--active");
-    expect(screen.getByText("Будет отправлен: nachalo-2026-02-14.md")).toBeInTheDocument();
-
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "Глава" }),
-      SECOND_CHAPTER_ID,
-    );
-    expect(screen.getByText("Будет отправлен: poedinok-2026-02-14.md")).toBeInTheDocument();
+    expect(screen.queryByText("Предпросмотр файла")).toBeNull();
+    expect(screen.queryByText(/Выберите «Глава»/u)).toBeNull();
 
     await user.click(docx);
     expect(docx).toBeChecked();
-    expect(docx.closest("label")).toHaveClass("export__option--active");
-    expect(markdown.closest("label")).not.toHaveClass("export__option--active");
+    expect(markdown).not.toBeChecked();
+    expect(pillOf(docx)).toHaveClass("export__pill", "theme-active-badge");
+    expect(pillOf(markdown)).toHaveClass("export__pill", "theme-paper-btn");
+    expect(screen.getByText("Будет отправлен: povest-2026-02-14.docx")).toBeInTheDocument();
+
+    await user.click(scopeChapter);
+    expect(scopeChapter).toBeChecked();
+    expect(scopeBook).not.toBeChecked();
+    expect(pillOf(scopeChapter)).toHaveClass(
+      "export__pill",
+      "theme-active-badge",
+    );
+    expect(pillOf(scopeBook)).toHaveClass("export__pill", "theme-paper-btn");
+    const chapterBox = chapterSelect();
+    expect(chapterBox).toHaveClass(
+      "export__chapter-select",
+      "theme-paper-input",
+    );
+    expect(chapterBox).toHaveValue(FIRST_CHAPTER_ID);
+    expect(screen.getByText("Будет отправлен: nachalo-2026-02-14.docx")).toBeInTheDocument();
+
+    await user.selectOptions(chapterBox, SECOND_CHAPTER_ID);
+    expect(screen.getByText("Будет отправлен: poedinok-2026-02-14.docx")).toBeInTheDocument();
+
+    await user.click(scopeBook);
     expect(
-      screen.getByText("Будет отправлен: poedinok-2026-02-14.docx"),
+      screen.queryByRole("combobox", { name: "Выберите главу для экспорта" }),
+    ).toBeNull();
+    expect(screen.getByText("Будет отправлен: povest-2026-02-14.docx")).toBeInTheDocument();
+
+    await user.click(markdown);
+    expect(markdown).toBeChecked();
+    expect(docx).not.toBeChecked();
+    expect(pillOf(markdown)).toHaveClass("export__pill", "theme-active-badge");
+    expect(pillOf(docx)).toHaveClass("export__pill", "theme-paper-btn");
+    expect(screen.getByText("Будет отправлен: povest-2026-02-14.md")).toBeInTheDocument();
+
+    const send = screen.getByRole("button", { name: "Отправить файл в чат" });
+    expect(send).toHaveClass("export__send", "record-lit");
+    expect(send.querySelector('[data-icon="send"]')).not.toBeNull();
+    expect(send.querySelector('[data-icon="send"]')).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+  });
+
+  it("показывает селектор-пилюлю главы только при области «Глава» и список глав книги", async () => {
+    const user = userEvent.setup();
+    const server = new FakeExportServer();
+
+    renderExport(server);
+    await waitForBook(ACTIVE_BOOK_ID);
+    await waitForCard();
+
+    // При «Вся книга» селектора главы нет.
+    expect(
+      screen.queryByRole("combobox", { name: "Выберите главу для экспорта" }),
+    ).toBeNull();
+
+    await user.click(screen.getByRole("radio", { name: "Глава" }));
+    const chapterBox = chapterSelect();
+    expect(chapterBox).toHaveClass(
+      "export__chapter-select",
+      "theme-paper-input",
+    );
+    expect(chapterBox).toBeEnabled();
+    expect(chapterBox).toHaveValue(FIRST_CHAPTER_ID);
+    expect(
+      within(chapterBox).getByRole("option", { name: "Начало" }),
+    ).toBeInTheDocument();
+    expect(
+      within(chapterBox).getByRole("option", { name: "Поединок" }),
+    ).toBeInTheDocument();
+
+    // Смена книги обновляет список глав и возвращает область к «Вся книга».
+    await user.selectOptions(screen.getByLabelText("Книга"), OTHER_BOOK_ID);
+    await waitFor(() => {
+      expect(
+        screen.getByText("Будет отправлен: roman-2026-02-14.md"),
+      ).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByRole("combobox", { name: "Выберите главу для экспорта" }),
+    ).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "Глава" }));
+    const otherChapterBox = chapterSelect();
+    expect(otherChapterBox).toHaveValue(OTHER_CHAPTER_ID);
+    expect(
+      within(otherChapterBox).getByRole("option", { name: "Пролог" }),
     ).toBeInTheDocument();
   });
 
@@ -532,7 +642,7 @@ describe("экран «Экспорт»: выбор книги и главы", (
 
     renderExport(server);
     await waitForBook(ACTIVE_BOOK_ID);
-    await screen.findByText("Глав: 2 · Всего: 15 слов");
+    await waitForCard();
     await user.click(screen.getByRole("radio", { name: "Markdown" }));
 
     // Кириллица транслитерируется, дата и расширение — как у сервера.
@@ -551,10 +661,7 @@ describe("экран «Экспорт»: выбор книги и главы", (
 
     // Пробельное название главы даёт серверный фолбэк chapter и новый формат.
     await user.click(screen.getByRole("radio", { name: "Глава" }));
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "Глава" }),
-      SECOND_CHAPTER_ID,
-    );
+    await user.selectOptions(chapterSelect(), SECOND_CHAPTER_ID);
     await user.click(screen.getByRole("radio", { name: "DOCX" }));
     const chapterName = serverFileName("   ", "chapter", "docx");
     expect(chapterName).toBe(`chapter-${FIXED_DATE}.docx`);
@@ -569,9 +676,10 @@ describe("экран «Экспорт»: выбор книги и главы", (
 
     // Пустое название книги даёт фолбэк book; пустое название главы — chapter.
     await user.selectOptions(screen.getByLabelText("Книга"), OTHER_BOOK_ID);
-    expect(
-      await screen.findByText("Глав: 1 · Всего: 5 слов"),
-    ).toBeInTheDocument();
+    const fallbackBookDocx = serverFileName("   ", "book", "docx");
+    await waitFor(() => {
+      expect(previewName()).toBe(`Будет отправлен: ${fallbackBookDocx}`);
+    });
     await user.click(screen.getByRole("radio", { name: "Markdown" }));
     const fallbackBookName = serverFileName("   ", "book", "markdown");
     expect(fallbackBookName).toBe(`book-${FIXED_DATE}.md`);
@@ -604,7 +712,7 @@ describe("экран «Экспорт»: выбор книги и главы", (
     await user.selectOptions(bookSelect, OTHER_BOOK_ID);
 
     expect(
-      await screen.findByText("Глав: 1 · Всего: 40 слов"),
+      await screen.findByText("Будет отправлен: roman-2026-02-14.md"),
     ).toBeInTheDocument();
     expect(structureUrls(server)).toEqual([
       `/api/books/${ACTIVE_BOOK_ID}/chapters`,
@@ -632,12 +740,12 @@ describe("экран «Экспорт»: выбор книги и главы", (
     await waitFor(() => {
       expect(screen.getByRole("radio", { name: "Глава" })).toBeChecked();
     });
-    const chapterSelect = screen.getByRole("combobox", { name: "Глава" });
-    expect(chapterSelect).toBeEnabled();
-    expect(chapterSelect).toHaveValue(OTHER_CHAPTER_ID);
-    expect(
-      screen.getByRole("link", { name: "Назад" }),
-    ).toHaveAttribute("href", `/chapters/${OTHER_CHAPTER_ID}`);
+    const chapterBox = chapterSelect();
+    expect(chapterBox).toBeEnabled();
+    expect(chapterBox).toHaveValue(OTHER_CHAPTER_ID);
+    expect(screen.getByText("Будет отправлен: prolog-2026-02-14.md")).toBeInTheDocument();
+    expect(document.querySelector(".screen > .header")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Назад" })).toBeNull();
 
     // Экспорт главы неактивной книги работает: цель берётся из ссылки, а
     // активная книга и глава не меняются.
@@ -696,9 +804,11 @@ describe("экран «Экспорт»: выбор книги и главы", (
     await waitFor(() => {
       expect(bookSelect).toHaveValue("");
     });
+    const card = await waitForCard();
+    expect(card).toHaveClass("export__card", "lamp-active");
     expect(
-      screen.getByText(/Выберите книгу — покажем её главы/u),
-    ).toBeInTheDocument();
+      screen.getByText("Будет отправлен: выберите цель"),
+    ).toHaveClass("export__preview-name", "theme-paper-ink-2");
     expect(
       screen.getByRole("button", { name: "Отправить файл в чат" }),
     ).toBeDisabled();
@@ -708,9 +818,12 @@ describe("экран «Экспорт»: выбор книги и главы", (
     await user.selectOptions(bookSelect, OTHER_BOOK_ID);
 
     expect(
-      await screen.findByText("Глав: 1 · Всего: 40 слов"),
+      await screen.findByText("Будет отправлен: roman-2026-02-14.md"),
     ).toBeInTheDocument();
     await user.click(screen.getByRole("radio", { name: "DOCX" }));
+    expect(
+      screen.getByText("Будет отправлен: roman-2026-02-14.docx"),
+    ).toBeInTheDocument();
     await user.click(
       screen.getByRole("button", { name: "Отправить файл в чат" }),
     );
@@ -730,7 +843,9 @@ describe("экран «Экспорт»: отправка файла", () => {
 
     renderExport(server);
     await waitForBook(ACTIVE_BOOK_ID);
-    await user.click(await screen.findByRole("radio", { name: "Markdown" }));
+    await waitForCard();
+    // Markdown активен в покое макета: формат можно не переключать.
+    expect(screen.getByRole("radio", { name: "Markdown" })).toBeChecked();
     await user.click(
       screen.getByRole("button", { name: "Отправить файл в чат" }),
     );
@@ -769,11 +884,11 @@ describe("экран «Экспорт»: отправка файла", () => {
     await waitForBook(ACTIVE_BOOK_ID);
     await user.click(await screen.findByRole("radio", { name: "Глава" }));
 
-    const chapterSelect = screen.getByRole("combobox", { name: "Глава" });
-    expect(chapterSelect).toBeEnabled();
+    const chapterBox = chapterSelect();
+    expect(chapterBox).toBeEnabled();
     // При переходе к главе подставляется первая глава книги.
-    expect(chapterSelect).toHaveValue(FIRST_CHAPTER_ID);
-    await user.selectOptions(chapterSelect, SECOND_CHAPTER_ID);
+    expect(chapterBox).toHaveValue(FIRST_CHAPTER_ID);
+    await user.selectOptions(chapterBox, SECOND_CHAPTER_ID);
     await user.click(screen.getByRole("radio", { name: "DOCX" }));
     await user.click(
       screen.getByRole("button", { name: "Отправить файл в чат" }),
@@ -863,21 +978,59 @@ describe("экран «Экспорт»: отправка файла", () => {
     ]);
   });
 
-  it("без выбранного формата не отправляет запрос", async () => {
+  it("смена цели или формата сбрасывает ключ идемпотентности и прошлую квитанцию", async () => {
     const user = userEvent.setup();
     const server = new FakeExportServer();
 
     renderExport(server);
     await waitForBook(ACTIVE_BOOK_ID);
-    await screen.findByText("Глав: 2 · Всего: 150 слов");
+    await waitForCard();
     await user.click(
       screen.getByRole("button", { name: "Отправить файл в чат" }),
     );
+    expect(
+      await screen.findByText("Файл отправлен в чат бота"),
+    ).toBeInTheDocument();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Выберите формат: Markdown или DOCX.",
+    // Новый формат — новая попытка: квитанция прошлой цели скрыта, ключ свой.
+    await user.click(screen.getByRole("radio", { name: "DOCX" }));
+    expect(screen.queryByText("Файл отправлен в чат бота")).toBeNull();
+    expect(
+      screen.getByText("Будет отправлен: povest-2026-02-14.docx"),
+    ).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Отправить файл в чат" }),
     );
-    expect(server.calls.some((call) => call.method === "POST")).toBe(false);
+    expect(
+      await screen.findByText("povest-2026-02-14.docx"),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(server.exportKeys).toHaveLength(2);
+    });
+    expect(server.exportKeys[1]).not.toBe(server.exportKeys[0]);
+
+    // Новая цель (глава) тоже начинает новую попытку со своим ключом.
+    await user.click(screen.getByRole("radio", { name: "Глава" }));
+    await waitFor(() => {
+      expect(screen.queryByText("Файл отправлен в чат бота")).toBeNull();
+    });
+    await user.click(
+      screen.getByRole("button", { name: "Отправить файл в чат" }),
+    );
+    await waitFor(() => {
+      expect(server.exportKeys).toHaveLength(3);
+    });
+    expect(server.exportKeys[2]).not.toBe(server.exportKeys[1]);
+    expect(server.exportBodies[2]).toEqual({
+      scope: "chapter",
+      targetId: FIRST_CHAPTER_ID,
+      format: "docx",
+    });
+    expect(server.sentFiles).toEqual([
+      "povest-2026-02-14.md",
+      "povest-2026-02-14.docx",
+      "nachalo-2026-02-14.docx",
+    ]);
   });
 
   it("ошибки 400, 409, 502, 503 и сети показывают русский текст с повтором", async () => {
@@ -945,10 +1098,7 @@ describe("экран «Экспорт»: отправка файла", () => {
     renderExport(server);
     await waitForBook(ACTIVE_BOOK_ID);
     await user.click(await screen.findByRole("radio", { name: "Глава" }));
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "Глава" }),
-      SECOND_CHAPTER_ID,
-    );
+    await user.selectOptions(chapterSelect(), SECOND_CHAPTER_ID);
     await user.click(screen.getByRole("radio", { name: "DOCX" }));
     await user.click(
       screen.getByRole("button", { name: "Отправить файл в чат" }),
@@ -961,9 +1111,7 @@ describe("экран «Экспорт»: отправка файла", () => {
     // Выбор не сбрасывается после ошибки.
     expect(screen.getByLabelText("Книга")).toHaveValue(ACTIVE_BOOK_ID);
     expect(screen.getByRole("radio", { name: "Глава" })).toBeChecked();
-    expect(screen.getByRole("combobox", { name: "Глава" })).toHaveValue(
-      SECOND_CHAPTER_ID,
-    );
+    expect(chapterSelect()).toHaveValue(SECOND_CHAPTER_ID);
     expect(screen.getByRole("radio", { name: "DOCX" })).toBeChecked();
     expect(server.sentFiles).toEqual([]);
 
@@ -1006,9 +1154,7 @@ describe("экран «Экспорт»: отправка файла", () => {
     ).toBeNull();
     // Выбор остаётся прежним, чтобы автор мог исправить цель.
     expect(bookSelect).toHaveValue(ACTIVE_BOOK_ID);
-    expect(screen.getByRole("combobox", { name: "Глава" })).toHaveValue(
-      SECOND_CHAPTER_ID,
-    );
+    expect(chapterSelect()).toHaveValue(SECOND_CHAPTER_ID);
     expect(screen.getByRole("radio", { name: "Markdown" })).toBeChecked();
     expect(server.sentFiles).toEqual([]);
   });
@@ -1021,8 +1167,13 @@ describe("экран «Экспорт»: вёрстка формы и квита
 
     renderExport(server);
     await waitForBook(ACTIVE_BOOK_ID);
-    const summary = await screen.findByText("Глав: 2 · Всего: 150 слов");
-    expect(summary).toHaveClass("export__summary");
+    const card = await waitForCard();
+    expect(card).toHaveClass("export__card", "lamp-active");
+    expect(screen.getByRole("heading", { level: 1, name: "Экспорт" })).toHaveClass(
+      "export__title",
+      "theme-desk-ink",
+    );
+    expect(document.querySelector(".screen > .header")).toBeNull();
 
     expect(document.querySelector("form.export")).not.toBeNull();
     const bookSelect = screen.getByLabelText("Книга");
@@ -1034,27 +1185,53 @@ describe("экран «Экспорт»: вёрстка формы и квита
     expect(screen.getByRole("group", { name: "Формат" })).toHaveClass(
       "export__group",
     );
+    expect(screen.getByText("Что экспортировать")).toHaveClass(
+      "export__legend",
+      "theme-paper-ink-2",
+    );
+    expect(screen.getByText("Формат")).toHaveClass(
+      "export__legend",
+      "theme-paper-ink-2",
+    );
 
-    const scopeBook = screen
-      .getByRole("radio", { name: "Вся книга" })
-      .closest("label");
-    expect(scopeBook).toHaveClass("export__option");
-    expect(scopeBook?.parentElement).toHaveClass("export__options");
-    expect(
-      screen.getByRole("radio", { name: "Глава" }).closest("label"),
-    ).toHaveClass("export__option");
-    for (const name of ["Markdown", "DOCX"]) {
-      expect(screen.getByRole("radio", { name }).closest("label")).toHaveClass(
-        "export__option",
-      );
+    const pills = [
+      screen.getByRole("radio", { name: "Вся книга" }),
+      screen.getByRole("radio", { name: "Глава" }),
+      screen.getByRole("radio", { name: "Markdown" }),
+      screen.getByRole("radio", { name: "DOCX" }),
+    ];
+    for (const radio of pills) {
+      const pill = radio.closest("label");
+      expect(pill).toHaveClass("export__pill");
+      expect(pill?.parentElement).toHaveClass("export__options");
+      expect(radio).toHaveClass("theme-paper-radio");
+      expect(pill?.querySelector(".export__pill-text")).not.toBeNull();
     }
+    expect(
+      screen.getByRole("radio", { name: "Вся книга" }).closest("label"),
+    ).toHaveClass("theme-active-badge");
+    expect(
+      screen.getByRole("radio", { name: "Markdown" }).closest("label"),
+    ).toHaveClass("theme-active-badge");
 
     const submit = screen.getByRole("button", {
       name: "Отправить файл в чат",
     });
-    expect(submit).toHaveClass("button", "button--primary", "button--full");
+    expect(submit).toHaveClass(
+      "button",
+      "button--primary",
+      "button--full",
+      "export__send",
+      "record-lit",
+    );
+    expect(submit.querySelector('[data-icon="send"]')).not.toBeNull();
 
-    await user.click(screen.getByRole("radio", { name: "Markdown" }));
+    expect(screen.queryByText("Предпросмотр файла")).toBeNull();
+    expect(screen.queryByText(/Скачивания в мини-приложении/u)).toBeNull();
+    expect(
+      screen.getByText("Будет отправлен: povest-2026-02-14.md"),
+    ).toHaveClass("export__preview-name", "theme-paper-ink-2");
+
     await user.click(submit);
 
     const receipt = await screen.findByRole("status");
@@ -1064,32 +1241,23 @@ describe("экран «Экспорт»: вёрстка формы и квита
       "export__result-title",
     );
     expect(screen.getByText("povest-2026-02-14.md")).toHaveClass("export__result-file");
+    expect(receipt.querySelector(".field__hint")).toBeNull();
   });
 });
 
 describe("экран «Экспорт»: возврат и оболочка", () => {
-  it("ссылка «Назад» и Telegram BackButton ведут в главу из предвыбора", async () => {
-    const user = userEvent.setup();
+  it("Telegram BackButton без видимой ссылки ведёт в главу из предвыбора и в «Оглавление»", async () => {
     const server = new FakeExportServer();
     const telegram = fakeTelegramWithBack(TEST_INIT_DATA);
     const path = `/export?bookId=${OTHER_BOOK_ID}&chapterId=${OTHER_CHAPTER_ID}`;
 
     renderExport(server, path, telegram);
     await waitForBook(OTHER_BOOK_ID);
-
-    const backLink = screen.getByRole("link", { name: "Назад" });
-    expect(backLink).toHaveAttribute("href", `/chapters/${OTHER_CHAPTER_ID}`);
-    await waitFor(() => {
-      expect(telegram.isBackVisible()).toBe(true);
-    });
-    await user.click(backLink);
-    await waitFor(() => {
-      expect(window.location.pathname).toBe(`/chapters/${OTHER_CHAPTER_ID}`);
-    });
-    cleanup();
-
-    renderExport(server, path, telegram);
-    await waitForBook(OTHER_BOOK_ID);
+    const heading = screen.getByRole("heading", { level: 1, name: "Экспорт" });
+    expect(heading).toHaveClass("export__title", "theme-desk-ink");
+    expect(document.querySelector(".screen > .header")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Назад" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "К книгам" })).toBeNull();
     await waitFor(() => {
       expect(telegram.isBackVisible()).toBe(true);
     });
@@ -1098,6 +1266,20 @@ describe("экран «Экспорт»: возврат и оболочка", ()
     });
     await waitFor(() => {
       expect(window.location.pathname).toBe(`/chapters/${OTHER_CHAPTER_ID}`);
+    });
+    cleanup();
+
+    // Без предвыбора главы возврат ведёт в «Оглавление».
+    renderExport(server, "/export", telegram);
+    await waitForBook(ACTIVE_BOOK_ID);
+    await waitFor(() => {
+      expect(telegram.isBackVisible()).toBe(true);
+    });
+    act(() => {
+      telegram.pressBack();
+    });
+    await waitFor(() => {
+      expect(window.location.pathname).toBe("/toc");
     });
   });
 
@@ -1128,9 +1310,14 @@ describe("экран «Экспорт»: возврат и оболочка", ()
     ).toBeInTheDocument();
     const bookSelect = await waitForBook(ACTIVE_BOOK_ID);
     expect(bookSelect).toHaveValue(ACTIVE_BOOK_ID);
+    await waitForCard();
     expect(
       screen.getByRole("radio", { name: "Вся книга" }),
     ).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Markdown" })).toBeChecked();
+    expect(
+      screen.getByText("Будет отправлен: povest-2026-02-14.md"),
+    ).toBeInTheDocument();
     expect(server.calls.some((call) => /activate/u.test(call.url))).toBe(false);
   });
 });
