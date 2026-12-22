@@ -110,6 +110,49 @@ describe("API черновиков: список с поиском и переи
     expect(request.headers.get("Content-Type")).toBe("application/json");
   });
 
+  it("editText вызывает PATCH /text с variant/expectedText/expectedUpdatedAt и Idempotency-Key", async () => {
+    const detail: DictationTextDetailResponse = {
+      text: {
+        id: TEXT_ID,
+        title: null,
+        state: "draft",
+        formatStatus: "ready",
+        rawText: "Сырой текст.",
+        formattedText: "Исправленный текст.",
+        target: null,
+        createdAt: "2026-02-14T10:00:00.000Z",
+        updatedAt: "2026-02-14T10:05:00.000Z",
+      },
+    };
+    const { api, fetchMock } = clientWith(fakeResponse(detail));
+    const key = "22222222-2222-4222-8222-222222222222";
+
+    await expect(
+      api.editText(
+        TEXT_ID,
+        {
+          variant: "formatted",
+          text: "Исправленный текст.",
+          expectedText: "Старый текст.",
+          expectedUpdatedAt: "2026-02-14T10:00:00.000Z",
+        },
+        key,
+      ),
+    ).resolves.toEqual(detail);
+
+    const request = requestOf(fetchMock);
+    expect(request.url).toBe(`/api/dictation/texts/${TEXT_ID}/text`);
+    expect(request.init.method).toBe("PATCH");
+    expect(JSON.parse(request.init.body as string)).toEqual({
+      variant: "formatted",
+      text: "Исправленный текст.",
+      expectedText: "Старый текст.",
+      expectedUpdatedAt: "2026-02-14T10:00:00.000Z",
+    });
+    expect(request.headers.get(IDEMPOTENCY_HEADER)).toBe(key);
+    expect(request.headers.get("Content-Type")).toBe("application/json");
+  });
+
   it("rename(null) очищает название и типизируется контрактом title: string | null", async () => {
     const detail: DictationTextDetailResponse = {
       text: {

@@ -11,6 +11,9 @@ import {
   dictationTextsQueryKey,
 } from "../api/dictation-texts";
 
+/** Префикс кэша поиска «Стола»: `["search", q]`. */
+export const SHEET_SEARCH_QUERY_KEY = ["search"] as const;
+
 /**
  * Обновление кэшей листов «Стола» после действий ленты (T-019) и «Готово»
  * записи (T-021).
@@ -124,4 +127,29 @@ export function applySheetUpdate(
 /** Инвалидация списков и счётчика листов по общему префиксу. */
 export function invalidateSheets(queryClient: QueryClient): void {
   void queryClient.invalidateQueries({ queryKey: dictationTextsQueryKey });
+}
+
+/** Инвалидация списков листов и поиска после правки/повтора/удаления листа. */
+export function invalidateSheetQueries(queryClient: QueryClient): void {
+  void queryClient.invalidateQueries({ queryKey: dictationTextsQueryKey });
+  void queryClient.invalidateQueries({ queryKey: SHEET_SEARCH_QUERY_KEY });
+}
+
+/** Убирает лист из всех списков и кэша деталей после успешного удаления. */
+export function removeSheetFromCaches(
+  queryClient: QueryClient,
+  textId: string,
+): void {
+  queryClient.setQueriesData<DictationTextsListResponse>(
+    { queryKey: dictationTextsQueryKey },
+    (current) => {
+      if (!current) {
+        return current;
+      }
+      return {
+        items: current.items.filter((entry) => entry.id !== textId),
+      };
+    },
+  );
+  queryClient.removeQueries({ queryKey: dictationTextQueryKey(textId) });
 }

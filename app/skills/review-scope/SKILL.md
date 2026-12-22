@@ -237,3 +237,15 @@ description: Как подготовить рабочую копию к ревь
   батч; перед отчётом сверяй `git status --porcelain=v1 --untracked-files=all`
   с `git diff --stat`, отдельно перечисляй `app` и `specs`, а ревьюер
   фиксирует «скрыто N untracked / M строк» в отчёте.
+- Цикл 53 (011 T-022…T-026) — **снова без `git add -N`**: 7 untracked-файлов
+  (`ExportSheet.tsx` 888, `ExportSheet.test.tsx` 1 734, `ManualSheetEdit.tsx`
+  533, `ManualSheetEdit.test.tsx` 873, `SheetOverlay.tsx` 423,
+  `SheetOverlay.test.tsx` 724, `sheetFormat.ts` 84 — **5 259 строк, ~36%
+  вставок**) не попали в `git diff --stat` (28 файлов `app/web` / +9 447/−35
+  против 35 файлов / +14 706/−35); ревьюер `b61acbec…` первым шагом
+  `git status --short` + `ls`/`wc -l` + `read` всех 7 файлов, `APPROVE` + 4
+  (факт `224`). Серия 21/27–32/36/39/49–53 — `git add -N app/web/src` в том же
+  шаге, что `write`/`cat >` (в T-022/T-024/T-025/T-026 правили через `bash`/
+  python и `cat >`, поэтому `write`-шаг легко пропустить); в отчёте dev —
+  поимённый список untracked и «diffstat после `git add -N`»; служебный
+  перенос `specs/011-sofia-desk/tasks.md` (+7/−7) — оркестратор, не boundary.

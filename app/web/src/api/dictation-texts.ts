@@ -19,6 +19,8 @@ import type {
   DictationTextConfirmResponse,
   DictationTextDetailResponse,
   DictationTextDraftResponse,
+  DictationTextEditRequest,
+  DictationTextEditResponse,
   DictationTextFormatResponse,
   DictationTextsListResponse,
   DictationTextTitleRequest,
@@ -77,6 +79,19 @@ export interface DictationTextsApi {
     options?: RequestOptions,
   ): Promise<DictationTextDetailResponse>;
   /**
+   * `PATCH /api/dictation/texts/:textId/text`: ручная правка выбранного
+   * варианта текста без ИИ (`{ variant, text, expectedText,
+   * expectedUpdatedAt }`). Проверка актуальности на сервере (CAS): при
+   * конфликте `409 sheet_changed`, пустой текст — `400 sheet_empty`. Ключ
+   * идемпотентности обязателен; повтор с тем же ключом не пишет дважды.
+   */
+  editText(
+    textId: string,
+    input: DictationTextEditRequest,
+    idempotencyKey: string,
+    options?: RequestOptions,
+  ): Promise<DictationTextEditResponse>;
+  /**
    * `POST /api/dictation/texts/:textId/format`: ставит фоновое форматирование
    * (`202`) и возвращает запись; ключ обязателен, повтор идемпотентен.
    */
@@ -130,6 +145,22 @@ export function createDictationTextsApi(
         dictationTextDetailPath(textId),
         body,
         options,
+      );
+    },
+    editText: (textId, input, idempotencyKey, options = {}) => {
+      const body: DictationTextEditRequest = {
+        variant: input.variant,
+        text: input.text,
+        expectedText: input.expectedText,
+        expectedUpdatedAt: input.expectedUpdatedAt,
+      };
+      return client.patch<DictationTextEditResponse>(
+        `${dictationTextDetailPath(textId)}/text`,
+        body,
+        {
+          ...options,
+          headers: { [IDEMPOTENCY_HEADER]: idempotencyKey },
+        },
       );
     },
     format: (textId, idempotencyKey, options = {}) =>

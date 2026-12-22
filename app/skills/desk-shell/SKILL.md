@@ -71,6 +71,46 @@ description: Каркас «Стола» и его оверлеи — DeskScreen
    тосты «Готово», ошибка микрофона с «Повторить», восстановление через
    `GET /api/dictation/recordings/:id`.
 
+## Оверлеи T-022…T-026 (цикл 53)
+
+- **Лист:** `SheetOverlay.tsx` (423) — шапка/название/удаление, подзаголовок
+  `дата · время`, сегмент «Отформатировал»/«Как сказал», failed-плашка с
+  «Повторить», действия «Прикрепить…»/«Править текст»/«Отправить в чат»;
+  `ManualSheetEdit.tsx` (533) — `PATCH /api/dictation/texts/:textId/text` с
+  `variant`/`expectedText`/`expectedUpdatedAt`, пустой текст запрещён,
+  подтверждение несохранённого выхода, `409 sheet_changed` с повтором/
+  копированием без потери ввода; `sheetFormat.ts` (84) — чистые правила
+  варианта/подзаголовка.
+- **Прикрепление:** `AttachPicker.tsx` (350) + `attachFlow.ts` (133) +
+  `attachCache.ts` (183) + `api/attachments.ts` (81): `POST /api/attachments`
+  с `Idempotency-Key`, тост 6,5 с с «Отменить» → `POST
+  /api/operations/:operationId/undo`, обновление `books`/`structure`/`session`/
+  листов/поиска; ошибки `409 undo_conflict`/сеть не теряют текст и не дублируют
+  абзацы при повторе.
+- **Глава/правка:** `ChapterOverlay.tsx` (340) — абзацы `<p>` с тапом/Enter/
+  Space, пустое состояние, «Править текст»/«ИИ-правка», префиксы id
+  `chapter:`/`ai-edit:`/`export:`; `ManualChapterEdit.tsx` (611) — `PATCH
+  /api/chapters/:chapterId/text` (`scope: chapter|paragraph`), пустой абзац
+  удаляется, `409 chapter_changed` с повтором/копированием; `chapterCache.ts`
+  (158) — `applyChapterUpdate`/`applyChapterEditSuccess`/
+  `applyAiEditedChapter` для `chapter`/`structure`/`session`/`search`.
+- **ИИ-правка/экспорт:** `AiEditOverlay.tsx` (1 109) — сегмент «Голосом»/
+  «Текстом», карточки «До»/«После», `apply`/`reject`, тост «Глава поправлена ·
+  Отменить» 6,5 с → `POST /api/edits/undo`; `ExportSheet.tsx` (888) — книга/
+  глава/лист, Markdown/DOCX, «Будет отправлен: <имя файла>` по
+  `lib/export-filename.ts`, `POST /api/export` с `Idempotency-Key`,
+  `empty-book`/ошибки/повтор.
+- **Общие долги (замечания `APPROVE`, факт `224`):** вынести общий
+  helper/hook сохранения/конфликта/повтора/копирования из
+  `ManualSheetEdit`/`ManualChapterEdit` (~300 строк дубля); удалить
+  неиспользуемые `onToast`/`applyChapterUpdate`/импорты в 4 тестах
+  (`tsc --noUnusedLocals`); в `AiEditOverlay` при смене инструкции/новом вводе
+  вызывать `reject` старого `editId`, а не только локальный `clearPreview()`.
+- **`git add -N` снова не сделан:** 7 untracked / 5 259 строк (~36% вставок)
+  скрыты, серия циклов 21/27–32/36/39/49–53 — `git add -N app/web/src` в шаге
+  `write`/`cat >`; ревью 35 файлов / +14,7k строк без прогонов — 20–22M /
+  90–100 шагов (цикл 53: 21,58M / 91 шаг).
+
 ## Шаги
 
 1. **Сначала прочитай** `specs/011-sofia-desk/plan.md` §2.3/§2.5 и
@@ -140,7 +180,18 @@ description: Каркас «Стола» и его оверлеи — DeskScreen
 - **Ревью большого UI-батча** (25 файлов / 11k строк, untracked, 0 прогонов
   из-за `EACCES`): 16–18M / 85–90 шагов (цикл 52 — 16,97M / 86); при `ISSUES`
   + 8–12M фикс и 10–12M повторное ревью; один фикс-раунд — только по
-  блокерам.
+  блокерам. **Цикл 53:** 35 файлов (19 новых, 7 untracked) / +14 706, 5
+  оверлеев одним раундом — **21,58M / 91 шаг / 163 инструмента**, 0 успешных
+  прогонов (`lint` зелёный), `APPROVE` + 4; бюджет 20–22M / 90–100 шагов.
+- **Оверлеи цикла 53 (dev, без ANALYZE/PLAN/фикса):** лист + ручная правка
+  (`SheetOverlay`/`ManualSheetEdit`/`sheetFormat`) — 25–31M / 95–105 шагов
+  (T-022 29,73M); прикрепление с undo (`AttachPicker`/`attachFlow`/
+  `attachCache`) — 16–19M / 65–75 шагов (T-023 17,10M); глава + ручная правка
+  (`ChapterOverlay`/`ManualChapterEdit`/`chapterCache`) — 20–23M / 75–85 шагов
+  (T-024 22,76M); ИИ-правка (`AiEditOverlay`) — 15–18M / 60–70 шагов
+  (T-025 16,03M, ярлык `S`); шторка экспорта (`ExportSheet`) — 27–32M /
+  95–105 шагов (T-026 30,64M); «Ожидаемого объёма» нет 81 задачу подряд
+  (факты `222`–`224`).
 
 ## Связано
 

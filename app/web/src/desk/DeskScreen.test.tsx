@@ -9,6 +9,10 @@ import { ApiClientProvider } from "../api/context";
 import { createAppQueryClient } from "../api/query";
 import { OFFLINE_BANNER_TEXT } from "../components/OfflineBanner";
 import { routes } from "../routes";
+import {
+  DraftsFakeServer,
+  listItemFromDraftDetail,
+} from "../test/drafts-fakes";
 import { TelegramProvider } from "../telegram/context";
 import type { TelegramContext } from "../telegram/adapter";
 import { LampProvider } from "../theme/context";
@@ -463,6 +467,69 @@ describe("DeskScreen: состояния loading/empty/error", () => {
     const panel = document.getElementById("sheets")!;
     expect(within(panel).getByText(DESK_TRAY_EMPTY)).toBeInTheDocument();
     expect(panel.querySelector(".state--empty")).not.toBeNull();
+  });
+});
+
+describe("DeskScreen: оверлей листа и ручная правка", () => {
+  it("открывает лист из ленты, сохраняет ручную правку с тостом «Сохранено» и возвращает на лист", async () => {
+    const server = new DraftsFakeServer();
+    const detail = server.addText({
+      id: TEXT_ID,
+      title: "Поезд",
+      rawText: "Сырой текст поезда.",
+      formattedText: "Готовый текст поезда.",
+      formatStatus: "ready",
+      createdAt: "2025-03-12T14:05:00.000Z",
+      updatedAt: "2025-03-12T14:05:00.000Z",
+    });
+    expect(listItemFromDraftDetail(detail).title).toBe("Поезд");
+    const client = new ApiClient({
+      getInitData: () => TEST_INIT_DATA,
+      fetchImpl: async (input, init) => {
+        const url = String(input);
+        if (url === "/api/session") {
+          return jsonResponse(SESSION_BODY);
+        }
+        if (url === "/api/books") {
+          return jsonResponse(SESSION_BOOKS_BODY);
+        }
+        if (url === `/api/books/${SESSION_BODY.activeBook.id}/chapters`) {
+          return jsonResponse(SESSION_STRUCTURE_BODY);
+        }
+        return server.fetch(input, init);
+      },
+    });
+    renderDesk({ client });
+    await screen.findByText(DESK_HINTS_WITH_RECORDS[0]);
+    fireEvent.click(screen.getByRole("button", { name: /Листы/u }));
+    const open = await screen.findByRole("button", {
+      name: "Открыть лист «Поезд»",
+    });
+    open.focus();
+    fireEvent.click(open);
+
+    const sheet = await screen.findByRole("dialog", { name: "Поезд" });
+    expect(await within(sheet).findByText("Готовый текст поезда.")).toBeInTheDocument();
+    fireEvent.click(
+      within(sheet).getByRole("button", { name: "Править текст" }),
+    );
+    const manual = await screen.findByRole("dialog", { name: "Правка листа" });
+    const input = within(manual).getByPlaceholderText(
+      "Текст листа. Абзацы разделяйте пустой строкой…",
+    );
+    fireEvent.change(input, { target: { value: "Новый текст поезда." } });
+    fireEvent.click(within(manual).getByRole("button", { name: "Сохранить" }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Правка листа" })).toBeNull();
+    });
+    expect(await screen.findByText("Сохранено")).toBeInTheDocument();
+    const returned = await screen.findByRole("dialog", { name: "Поезд" });
+    expect(await within(returned).findByText("Новый текст поезда.")).toBeInTheDocument();
+    expect(server.details.get(TEXT_ID)?.formattedText).toBe("Новый текст поезда.");
+
+    fireEvent.click(within(returned).getByRole("button", { name: "Назад" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
 

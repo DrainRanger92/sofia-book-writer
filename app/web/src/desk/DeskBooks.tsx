@@ -12,7 +12,6 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
 import type {
   ApiBook,
   ApiChapterSummary,
@@ -36,8 +35,9 @@ import {
 import { describeError, isNotFound } from "../lib/errors";
 import { newIdempotencyKey } from "../lib/uuid";
 import { chaptersLabel, wordsLabel } from "../lib/words";
-import { PATHS } from "../paths";
+import { chapterOverlayId } from "./ChapterOverlay";
 import { BookCloud } from "./BookCloud";
+import { useDeskOverlays } from "./DeskOverlayStack";
 import {
   BookList,
   DESK_BOOKLIST_TITLE,
@@ -221,7 +221,7 @@ export function DeskBooks({
   const booksApi = useBooksApi();
   const chaptersApi = useChaptersApi();
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
+  const overlays = useDeskOverlays();
   const sheetInputRef = useRef<HTMLInputElement | null>(null);
   const actionTriggerRef = useRef<HTMLElement | null>(null);
 
@@ -441,6 +441,7 @@ export function DeskBooks({
     }: {
       book: ApiBook;
       chapterId: string;
+      chapterTitle: string;
     }) => {
       if (!book.isActive) {
         const activated = await booksApi.activate(book.id);
@@ -449,11 +450,11 @@ export function DeskBooks({
       const activatedChapter = await chaptersApi.activate(chapterId);
       return { bookId: book.id, chapterId, response: activatedChapter };
     },
-    onSuccess: ({ bookId, chapterId, response }) => {
+    onSuccess: ({ bookId, chapterId, response }, variables) => {
       setActionError(undefined);
       applyStructure(queryClient, bookId, response.structure);
       // Глава могла быть закэширована старым текстом/активным состоянием:
-      // при открытии экрана глава перечитается с сервера.
+      // при открытии оверлея глава перечитается с сервера.
       queryClient.removeQueries({ queryKey: queryKeys.chapter(chapterId) });
       setExpandedBookIds((previous) => {
         if (previous.has(bookId)) {
@@ -463,7 +464,15 @@ export function DeskBooks({
         next.add(bookId);
         return next;
       });
-      navigate(PATHS.home);
+      const chapterTitle =
+        variables.chapterTitle ||
+        response.structure.chapters.find((entry) => entry.id === chapterId)
+          ?.title ||
+        "";
+      overlays.open(chapterOverlayId(chapterId), {
+        title: chapterTitle,
+        closeKind: "back",
+      });
     },
     onError: (error) => {
       setActionError(describeError(error, OPEN_CHAPTER_FAILED_MESSAGE));
@@ -620,7 +629,11 @@ export function DeskBooks({
     }
     actionInFlight.current = true;
     setActionError(undefined);
-    openChapterMutation.mutate({ book, chapterId: chapter.id });
+    openChapterMutation.mutate({
+      book,
+      chapterId: chapter.id,
+      chapterTitle: chapter.title,
+    });
   }
 
   function startDelete(target: DeleteTarget): void {

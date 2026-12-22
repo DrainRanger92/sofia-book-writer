@@ -66,6 +66,8 @@ interface TestChapter {
   title: string;
   position: number;
   wordCount: number;
+  text: string;
+  updatedAt: string;
 }
 
 interface RecordedCall {
@@ -148,6 +150,8 @@ class FakeDeskServer {
           title: chapter.title,
           position: index,
           wordCount: chapter.wordCount ?? 0,
+          text: "",
+          updatedAt: "2026-02-14T10:00:00.000Z",
         };
       });
       this.chaptersByBook.set(seed.id, chapters);
@@ -314,6 +318,8 @@ class FakeDeskServer {
           title: parsed.value,
           position: chapters.length,
           wordCount: 0,
+          text: "",
+          updatedAt: "2026-02-14T10:00:00.000Z",
         };
         chapters.push(chapter);
         this.chaptersByBook.set(bookId, chapters);
@@ -400,6 +406,24 @@ class FakeDeskServer {
       const found = this.findChapter(chapterId);
       if (!found) {
         return apiError(404, "not_found", NOT_FOUND_MESSAGE);
+      }
+      if (method === "GET") {
+        const book = this.books.find((entry) => entry.id === found.bookId);
+        if (!book) {
+          return apiError(404, "not_found", NOT_FOUND_MESSAGE);
+        }
+        return jsonResponse({
+          book: this.bookDto(book),
+          chapter: {
+            id: found.chapter.id,
+            title: found.chapter.title,
+            position: found.chapter.position,
+            text: found.chapter.text,
+            wordCount: found.chapter.wordCount,
+            updatedAt: found.chapter.updatedAt,
+          },
+          activeChapterId: this.activeChapterByBook.get(found.bookId) ?? null,
+        });
       }
       if (method === "PATCH") {
         const parsed = parseChapterTitle(
@@ -1053,7 +1077,7 @@ describe("DeskBookList: раскрытие, действия и активаци
     expect(within(card).getByRole("button", { name: "1. Конец" })).toBeInTheDocument();
   });
 
-  it("короткий Enter/Space по строке главы открывает её и активирует только главу активной книги", async () => {
+  it("короткий Enter/Space по строке главы открывает оверлей главы и активирует только главу активной книги", async () => {
     const server = new FakeDeskServer([
       {
         id: BOOK_A,
@@ -1071,15 +1095,19 @@ describe("DeskBookList: раскрытие, действия и активаци
     button.focus();
     fireEvent.keyDown(button, { key: "Enter" });
     fireEvent.keyUp(button, { key: "Enter" });
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe(PATHS.home);
-    });
+    const dialog = await screen.findByRole("dialog", { name: "Начало" });
+    expect(
+      await within(dialog).findByText(
+        "Глава пока пустая. Нажмите «Править текст», чтобы написать.",
+      ),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(DESK_PATH);
     expect(server.callsTo("POST", `/api/books/${BOOK_A}/activate`)).toHaveLength(0);
     expect(server.callsTo("POST", `/api/chapters/${chapterId}/activate`)).toHaveLength(1);
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(server.callsTo("GET", `/api/chapters/${chapterId}`)).toHaveLength(1);
   });
 
-  it("открытие главы неактивной книги активирует книгу, затем главу, обновляет session/structure/chapter и ведёт на /", async () => {
+  it("открытие главы неактивной книги активирует книгу, затем главу, обновляет session/structure/chapter и открывает оверлей главы на /desk", async () => {
     const server = new FakeDeskServer([
       {
         id: BOOK_A,
@@ -1097,7 +1125,8 @@ describe("DeskBookList: раскрытие, действия и активаци
     const chapterB = server.chaptersOf(BOOK_B)[0]?.id ?? "";
     const queryClient = createAppQueryClient();
     queryClient.setQueryData(queryKeys.chapter(chapterB), { stale: true });
-    const { router } = renderDesk(server, { queryClient });
+    const first = renderDesk(server, { queryClient });
+    const { router } = first;
     await openBookList();
     const cardB = await findBookCard("Вторая книга");
     fireEvent.click(bookHead(cardB));
@@ -1105,10 +1134,13 @@ describe("DeskBookList: раскрытие, действия и активаци
     const buttonB = chapterButton(cardB, "Глава Б");
     fireEvent.click(buttonB);
 
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe(PATHS.home);
-    });
-    expect(await screen.findByTestId("chapter-route")).toBeInTheDocument();
+    const dialog = await screen.findByRole("dialog", { name: "Глава Б" });
+    expect(
+      await within(dialog).findByText(
+        "Глава пока пустая. Нажмите «Править текст», чтобы написать.",
+      ),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(DESK_PATH);
 
     const bookActivate = server.callsTo("POST", `/api/books/${BOOK_B}/activate`);
     const chapterActivate = server.callsTo(
@@ -1120,6 +1152,7 @@ describe("DeskBookList: раскрытие, действия и активаци
     expect(server.calls.indexOf(bookActivate[0]!)).toBeLessThan(
       server.calls.indexOf(chapterActivate[0]!),
     );
+    expect(server.callsTo("GET", `/api/chapters/${chapterB}`)).toHaveLength(1);
 
     await waitFor(() => {
       const session = queryClient.getQueryData<{
@@ -1138,7 +1171,10 @@ describe("DeskBookList: раскрытие, действия и активаци
     }>(queryKeys.structure(BOOK_B));
     expect(structureB?.book.isActive).toBe(true);
     expect(structureB?.activeChapterId).toBe(chapterB);
-    expect(queryClient.getQueryData(queryKeys.chapter(chapterB))).toBeUndefined();
+    expect(queryClient.getQueryData(queryKeys.chapter(chapterB))).toMatchObject({
+      chapter: { id: chapterB, title: "Глава Б", text: "" },
+    });
+    first.unmount();
 
     // Ошибка активации показывает русское сообщение и не уводит со «Стола».
     const serverFail = new FakeDeskServer([

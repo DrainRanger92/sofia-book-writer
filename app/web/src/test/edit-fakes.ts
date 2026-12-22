@@ -87,6 +87,10 @@ export class FakeEditServer {
   /** Пока не разрешён, `POST /api/edits/text` не отвечает: видно обработку. */
   textGate: Deferred<void> | null = null;
 
+  /** Задержка/подмена `GET /api/chapters/:id` для состояний загрузки/ошибки. */
+  chapterGate: Deferred<void> | null = null;
+  chapterResponse: (() => Promise<Response> | Response) | null = null;
+
   /** Подмена ответа текстовой инструкции: `502`, `409 busy`, сеть и т. п. */
   textResponse: (() => Promise<Response> | Response) | null = null;
   /** Подмена ответа применения: устаревший план, повторное решение. */
@@ -135,6 +139,12 @@ export class FakeEditServer {
 
     const chapterMatch = /^\/api\/chapters\/([^/]+)$/u.exec(url);
     if (chapterMatch && method === "GET") {
+      if (this.chapterGate) {
+        await this.chapterGate.promise;
+      }
+      if (this.chapterResponse) {
+        return this.chapterResponse();
+      }
       const chapter = this.findChapter(chapterMatch[1]);
       if (!chapter) {
         return NOT_FOUND();

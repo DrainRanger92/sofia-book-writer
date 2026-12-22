@@ -13,6 +13,7 @@
  */
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { createAttachmentsApi, type AttachmentsApi } from "./attachments";
 import { createBooksApi, type BooksApi } from "./books";
 import { createChaptersApi, type ChaptersApi } from "./chapters";
 import { api, type ApiClient } from "./client";
@@ -147,4 +148,10 @@ export function useEditsApi(): EditsApi {
 export function useExportApi(): ExportApi {
   const client = useApiClient();
   return useMemo(() => createExportApi(client), [client]);
+}
+
+/** API прикрепления листа и отката операций «Стола» поверх клиента. */
+export function useAttachmentsApi(): AttachmentsApi {
+  const client = useApiClient();
+  return useMemo(() => createAttachmentsApi(client), [client]);
 }

@@ -16,6 +16,8 @@ import type {
   ChapterCreatedResponse,
   ChapterStructure,
   ChapterStructureResponse,
+  ChapterTextEditRequest,
+  ChapterTextEditResponse,
   ChapterTextResponse,
   MoveChapterRequest,
 } from "@contracts";
@@ -39,6 +41,14 @@ export function bookChaptersPath(bookId: string): string {
 /** `GET|PATCH /api/chapters/:chapterId`: текст главы и переименование. */
 export function chapterPath(chapterId: string): string {
   return `${CHAPTERS_PATH}/${encodeURIComponent(chapterId)}`;
+}
+
+/**
+ * `PATCH /api/chapters/:chapterId/text`: ручная правка главы или абзаца без
+ * ИИ с CAS (`expectedText`, `expectedUpdatedAt`) и `Idempotency-Key`.
+ */
+export function chapterTextPath(chapterId: string): string {
+  return `${chapterPath(chapterId)}/text`;
 }
 
 /** `POST /api/chapters/:chapterId/move`: «выше» или «ниже». */
@@ -73,6 +83,18 @@ export interface ChaptersApi {
     title: string,
     options?: RequestOptions,
   ): Promise<ChapterStructureResponse>;
+  /**
+   * `PATCH /api/chapters/:chapterId/text`: ручная правка всего текста или
+   * одного абзаца без ИИ. Сервер проверяет `expectedText`/`expectedUpdatedAt`
+   * (конфликт — `409 chapter_changed`), пустой `paragraphText` удаляет абзац,
+   * пустой текст главы допустим. Ключ идемпотентности обязателен.
+   */
+  editText(
+    chapterId: string,
+    input: ChapterTextEditRequest,
+    idempotencyKey: string,
+    options?: RequestOptions,
+  ): Promise<ChapterTextEditResponse>;
   /** `POST /api/chapters/:chapterId/move`: «выше»/«ниже» с нормализацией позиций. */
   move(
     chapterId: string,
@@ -108,6 +130,31 @@ export function createChaptersApi(client: ApiClient): ChaptersApi {
       ),
     rename: (chapterId, title, options = {}) =>
       client.patch<ChapterStructureResponse>(chapterPath(chapterId), { title }, options),
+    editText: (chapterId, input, idempotencyKey, options = {}) => {
+      const body: ChapterTextEditRequest =
+        input.scope === "chapter"
+          ? {
+              scope: "chapter",
+              text: input.text,
+              expectedText: input.expectedText,
+              expectedUpdatedAt: input.expectedUpdatedAt,
+            }
+          : {
+              scope: "paragraph",
+              paragraphIndex: input.paragraphIndex,
+              paragraphText: input.paragraphText,
+              expectedText: input.expectedText,
+              expectedUpdatedAt: input.expectedUpdatedAt,
+            };
+      return client.patch<ChapterTextEditResponse>(
+        chapterTextPath(chapterId),
+        body,
+        {
+          ...options,
+          headers: { [IDEMPOTENCY_HEADER]: idempotencyKey },
+        },
+      );
+    },
     move: (chapterId, direction, options = {}) =>
       client.post<ChapterStructureResponse>(
         chapterMovePath(chapterId),

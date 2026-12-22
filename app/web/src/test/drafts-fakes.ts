@@ -15,6 +15,9 @@ import type {
   DictationTextListItem,
 } from "@contracts";
 import {
+  DICTATION_FORMAT_NOT_READY_MESSAGE,
+  DICTATION_TEXT_CHANGED_MESSAGE,
+  DICTATION_TEXT_EMPTY_MESSAGE,
   DICTATION_TITLE_MAX_LENGTH,
   DICTATION_TITLE_TOO_LONG_MESSAGE,
 } from "../../../src/api/contracts.js";
@@ -197,6 +200,15 @@ export class DraftsFakeServer {
   /** Задержка ответа списка по значению `q`. */
   listGates = new Map<string, Deferred<void>>();
   detailErrors = new Map<string, Response>();
+  /** Ошибка/задержка/сетевой сбой ручной правки текста листа (`PATCH .../text`). */
+  editError: Response | null = null;
+  editErrors = new Map<string, Response>();
+  editFailOnce = false;
+  editGate: Deferred<void> | null = null;
+  private editReplays = new Map<
+    string,
+    { signature: string; body: DictationTextDetail }
+  >();
   renameError: Response | null = null;
   renameErrors = new Map<string, Response>();
   renameFailOnce = false;
@@ -239,6 +251,30 @@ export class DraftsFakeServer {
     this.details.set(detail.id, detail);
     this.items.push(listItemFromDraftDetail(detail));
     return detail;
+  }
+
+  /** Меняет запись «на другом устройстве» для проверки CAS/`409`. */
+  externalEdit(
+    textId: string,
+    overrides: Partial<
+      Pick<
+        DictationTextDetail,
+        | "title"
+        | "state"
+        | "formatStatus"
+        | "rawText"
+        | "formattedText"
+        | "updatedAt"
+      >
+    >,
+  ): DictationTextDetail {
+    const current = this.details.get(textId);
+    if (!current) {
+      throw new Error(`Нет листа ${textId}`);
+    }
+    const next: DictationTextDetail = { ...current, ...overrides };
+    this.updateDetail(next);
+    return next;
   }
 
   callsTo(path: string, method?: string): RecordedCall[] {
@@ -316,6 +352,13 @@ export class DraftsFakeServer {
         return this.draftText(textId);
       }
       return this.confirmText(textId, body);
+    }
+
+    const textEditMatch = /^\/api\/dictation\/texts\/([^/]+)\/text$/u.exec(
+      path,
+    );
+    if (textEditMatch && method === "PATCH") {
+      return this.editText(textEditMatch[1] ?? "", headers, body);
     }
 
     const detailMatch = /^\/api\/dictation\/texts\/([^/]+)$/u.exec(path);
@@ -465,6 +508,104 @@ export class DraftsFakeServer {
       updatedAt: "2026-02-14T10:05:00.000Z",
     };
     this.updateDetail(next);
+    return jsonResponse({ text: copyDetail(next) });
+  }
+
+  private async editText(
+    textId: string,
+    headers: Headers,
+    body: string | null,
+  ): Promise<Response> {
+    if (this.editGate) {
+      await this.editGate.promise;
+    }
+    const key = headers.get("Idempotency-Key");
+    if (key !== null) {
+      const replay = this.editReplays.get(key);
+      if (replay && replay.signature === `${textId}:${body ?? ""}`) {
+        return jsonResponse({ text: copyDetail(replay.body) });
+      }
+    }
+    const error = this.editErrors.get(textId) ?? this.editError;
+    if (error) {
+      return error;
+    }
+    if (this.editFailOnce) {
+      this.editFailOnce = false;
+      throw new TypeError("Failed to fetch");
+    }
+    if (key === null || key.trim() === "") {
+      return apiError(
+        400,
+        "validation_error",
+        "Не передан ключ идемпотентности.",
+      );
+    }
+    const detail = this.details.get(textId);
+    const active = this.items.some((item) => item.id === textId);
+    if (!detail || !active) {
+      return notFound();
+    }
+    let parsed: unknown;
+    try {
+      parsed = body === null ? undefined : (JSON.parse(body) as unknown);
+    } catch {
+      parsed = undefined;
+    }
+    if (typeof parsed !== "object" || parsed === null) {
+      return apiError(400, "validation_error", "Некорректный запрос.");
+    }
+    const input = parsed as Record<string, unknown>;
+    const variant = input.variant;
+    const text = input.text;
+    const expectedText = input.expectedText;
+    const expectedUpdatedAt = input.expectedUpdatedAt;
+    if (
+      (variant !== "raw" && variant !== "formatted") ||
+      typeof text !== "string" ||
+      typeof expectedText !== "string" ||
+      typeof expectedUpdatedAt !== "string" ||
+      Number.isNaN(Date.parse(expectedUpdatedAt))
+    ) {
+      return apiError(400, "validation_error", "Некорректный запрос.");
+    }
+    if (text.trim() === "") {
+      return apiError(400, "sheet_empty", DICTATION_TEXT_EMPTY_MESSAGE);
+    }
+    if (
+      variant === "formatted" &&
+      (detail.formatStatus !== "ready" ||
+        detail.formattedText === null ||
+        detail.formattedText.trim() === "")
+    ) {
+      return apiError(
+        400,
+        "formatted_not_ready",
+        DICTATION_FORMAT_NOT_READY_MESSAGE,
+      );
+    }
+    const currentVariantText =
+      variant === "raw" ? detail.rawText : (detail.formattedText ?? "");
+    if (
+      currentVariantText !== expectedText ||
+      Date.parse(detail.updatedAt) !== Date.parse(expectedUpdatedAt)
+    ) {
+      return apiError(409, "sheet_changed", DICTATION_TEXT_CHANGED_MESSAGE);
+    }
+    const next: DictationTextDetail = {
+      ...detail,
+      rawText: variant === "raw" ? text : detail.rawText,
+      formattedText:
+        variant === "formatted" ? text : detail.formattedText,
+      updatedAt: new Date(
+        Date.parse(detail.updatedAt) + 1_000,
+      ).toISOString(),
+    };
+    this.updateDetail(next);
+    this.editReplays.set(key, {
+      signature: `${textId}:${body ?? ""}`,
+      body: copyDetail(next),
+    });
     return jsonResponse({ text: copyDetail(next) });
   }
 

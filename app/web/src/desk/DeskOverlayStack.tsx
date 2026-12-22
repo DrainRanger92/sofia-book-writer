@@ -59,6 +59,17 @@ export interface DeskOverlays {
   closeTop(): void;
   closeAll(): void;
   isOpen(id: string): boolean;
+  /**
+   * Проверка перед закрытием слоя (например, несохранённая правка листа):
+   * `false` отменяет закрытие, чтобы оверлей показал панель подтверждения.
+   * `null` снимает проверку.
+   */
+  setBeforeClose(id: string, guard: (() => boolean) | null): void;
+  /**
+   * Дополнительная кнопка в шапке слоя (например, удаление листа). `null`
+   * убирает её. Элемент рисует стек в своём `.desk-overlay__header`.
+   */
+  setHeaderAction(id: string, action: ReactNode | null): void;
 }
 
 export type DeskOverlayRenderer = (entry: DeskOverlayEntry) => ReactNode;
@@ -126,7 +137,14 @@ function focusableWithin(container: HTMLElement): HTMLElement[] {
 }
 
 function focusInitial(panel: HTMLElement): void {
-  const target = focusableWithin(panel)[0] ?? panel;
+  const preferred = panel.querySelector<HTMLElement>("[data-autofocus]");
+  const target =
+    preferred !== null &&
+    preferred.closest("[hidden]") === null &&
+    preferred.closest('[aria-hidden="true"]') === null &&
+    !preferred.hasAttribute("disabled")
+      ? preferred
+      : (focusableWithin(panel)[0] ?? panel);
   target.focus();
 }
 
@@ -202,6 +220,10 @@ export function DeskOverlayStack({
   const focusIntentRef = useRef<FocusIntent | null>(null);
   const closeTopRef = useRef<() => void>(() => undefined);
   const renderOverlayRef = useRef(renderOverlay);
+  const beforeCloseRef = useRef(new Map<string, () => boolean>());
+  const [headerActions, setHeaderActionsState] = useState<
+    Readonly<Record<string, ReactNode>>
+  >({});
 
   useEffect(() => {
     renderOverlayRef.current = renderOverlay;
@@ -209,6 +231,12 @@ export function DeskOverlayStack({
 
   const applyStack = useCallback((next: InternalEntry[]): void => {
     stackRef.current = next;
+    const nextIds = new Set(next.map((entry) => entry.id));
+    for (const id of [...beforeCloseRef.current.keys()]) {
+      if (!nextIds.has(id)) {
+        beforeCloseRef.current.delete(id);
+      }
+    }
     setStack(next);
   }, []);
 
@@ -269,6 +297,15 @@ export function DeskOverlayStack({
         fallback: options?.fallbackFocus ?? previous.fallback,
         className: options?.className ?? previous.className,
       };
+      beforeCloseRef.current.delete(previous.id);
+      setHeaderActionsState((previousActions) => {
+        if (!(previous.id in previousActions)) {
+          return previousActions;
+        }
+        const next = { ...previousActions };
+        delete next[previous.id];
+        return next;
+      });
       const next = [...current.slice(0, -1), entry];
       focusIntentRef.current = { kind: "initial" };
       applyStack(next);
@@ -292,6 +329,11 @@ export function DeskOverlayStack({
       return;
     }
     const closed = current[current.length - 1]!;
+    const guard = beforeCloseRef.current.get(closed.id);
+    if (guard !== undefined && !guard()) {
+      return;
+    }
+    beforeCloseRef.current.delete(closed.id);
     const next = current.slice(0, -1);
     focusIntentRef.current = { kind: "restore", entry: closed };
     applyStack(next);
@@ -338,6 +380,37 @@ export function DeskOverlayStack({
     [stack],
   );
 
+  const setBeforeClose = useCallback(
+    (id: string, guard: (() => boolean) | null): void => {
+      if (guard === null) {
+        beforeCloseRef.current.delete(id);
+        return;
+      }
+      beforeCloseRef.current.set(id, guard);
+    },
+    [],
+  );
+
+  const setHeaderAction = useCallback(
+    (id: string, action: ReactNode | null): void => {
+      setHeaderActionsState((previous) => {
+        if (action === null) {
+          if (!(id in previous)) {
+            return previous;
+          }
+          const next = { ...previous };
+          delete next[id];
+          return next;
+        }
+        if (previous[id] === action) {
+          return previous;
+        }
+        return { ...previous, [id]: action };
+      });
+    },
+    [],
+  );
+
   const contextValue = useMemo<DeskOverlays>(
     () => ({
       stack,
@@ -347,8 +420,19 @@ export function DeskOverlayStack({
       closeTop,
       closeAll,
       isOpen,
+      setBeforeClose,
+      setHeaderAction,
     }),
-    [stack, open, replace, closeTop, closeAll, isOpen],
+    [
+      stack,
+      open,
+      replace,
+      closeTop,
+      closeAll,
+      isOpen,
+      setBeforeClose,
+      setHeaderAction,
+    ],
   );
 
   const top = contextValue.top;
@@ -375,6 +459,26 @@ export function DeskOverlayStack({
       }
       if (targetDepth === current.length) {
         return;
+      }
+      if (targetDepth < current.length) {
+        const closingTop = current[current.length - 1];
+        const guard =
+          closingTop === undefined
+            ? undefined
+            : beforeCloseRef.current.get(closingTop.id);
+        if (guard !== undefined && !guard()) {
+          // Несохранённые изменения: возвращаем запись истории, стек не
+          // меняется, а оверлей показывает панель подтверждения.
+          try {
+            window.history.pushState(
+              withHistoryDepth(event.state, current.length),
+              "",
+            );
+          } catch {
+            // История недоступна — стек всё равно остаётся прежним.
+          }
+          return;
+        }
       }
       const closed = current.slice(targetDepth);
       const lowestClosed = closed[0];
@@ -522,6 +626,7 @@ export function DeskOverlayStack({
                     <h2 className="desk-overlay__title" id={headingId}>
                       {top.title}
                     </h2>
+                    {headerActions[top.id] ?? null}
                     {top.closeKind === "close" || top.closeKind === "both" ? (
                       <button
                         type="button"

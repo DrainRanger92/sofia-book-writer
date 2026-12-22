@@ -1,8 +1,14 @@
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { DictationTextsListResponse } from "@contracts";
+import { useInRouterContext, useLocation } from "react-router-dom";
+import type {
+  DictationTextDetailResponse,
+  DictationTextsListResponse,
+} from "@contracts";
 import { useDictationTextsApi, useSessionApi } from "../api/context";
 import {
+  dictationTextQueryKey,
   dictationTextsListQueryKey,
   dictationTextsQueryKey,
 } from "../api/dictation-texts";
@@ -14,7 +20,28 @@ import { ErrorState, Loading } from "../components/States";
 import { ToastHost, type ToastMessage } from "../components/ToastHost";
 import { describeError } from "../lib/errors";
 import { useLampMode } from "../theme/context";
+import {
+  ATTACH_PICKER_TITLE,
+  AttachPicker,
+} from "./AttachPicker";
+import { useAttachFlow } from "./attachFlow";
+import {
+  AI_EDIT_OVERLAY_PREFIX,
+  ChapterOverlay,
+  EXPORT_OVERLAY_TITLE,
+  parseAiEditOverlayTarget,
+  parseChapterOverlayId,
+  CHAPTER_OVERLAY_PREFIX,
+} from "./ChapterOverlay";
+import { AiEditOverlay } from "./AiEditOverlay";
 import { DeskBooks } from "./DeskBooks";
+import {
+  EXPORT_QUERY_OVERLAY_ID,
+  ExportSheet,
+  exportSheetOverlayId,
+  parseExportOverlayTarget,
+  readExportPreselect,
+} from "./ExportSheet";
 import {
   DeskOverlayStack,
   useDeskOverlays,
@@ -25,7 +52,18 @@ import {
   type RecordSheetFinishResult,
   type RecordSheetProps,
 } from "./RecordSheet";
+import {
+  MANUAL_CHAPTER_OVERLAY_PREFIX,
+  ManualChapterEdit,
+  parseManualChapterOverlayId,
+} from "./ManualChapterEdit";
+import { ManualSheetEdit } from "./ManualSheetEdit";
 import { putFinishedSheets } from "./sheetCache";
+import {
+  resolveSheetVariant,
+  type SheetTextVariant,
+} from "./sheetFormat";
+import { SheetOverlay } from "./SheetOverlay";
 import { SheetsRibbon } from "./SheetsRibbon";
 
 export { DESK_TRAY_EMPTY, DESK_TRAY_LABEL } from "./SheetsRibbon";
@@ -126,6 +164,93 @@ function DeskRecordOverlay({
   );
 }
 
+interface AttachMeta {
+  readonly textId: string;
+  readonly variant: SheetTextVariant;
+  readonly onlyBookId?: string | undefined;
+}
+
+/**
+ * Оверлей листа внутри стека: кнопка «Прикрепить к книге или главе…»
+ * открывает шторку выбора главы поверх листа с текущим вариантом текста
+ * (`formatted`/`raw` по отображению). Компонент нужен, чтобы `useDeskOverlays`
+ * и `useQueryClient` были доступны внутри провайдера стека.
+ */
+function SheetOverlayEntry({
+  entry,
+  textId,
+  selectedVariant,
+  onVariantChange,
+  attachMetaRef,
+}: {
+  readonly entry: DeskOverlayEntry;
+  readonly textId: string;
+  readonly selectedVariant: SheetTextVariant | undefined;
+  readonly onVariantChange: (variant: SheetTextVariant) => void;
+  readonly attachMetaRef: { current: Map<string, AttachMeta> };
+}): ReactNode {
+  const overlays = useDeskOverlays();
+  const queryClient = useQueryClient();
+  const requestedVariantRef = useRef<SheetTextVariant | undefined>(
+    selectedVariant,
+  );
+
+  const openPicker = (sheetId: string): void => {
+    const overlayId = `attach:${sheetId}`;
+    if (overlays.isOpen(overlayId)) {
+      return;
+    }
+    const detail = queryClient.getQueryData<DictationTextDetailResponse>(
+      dictationTextQueryKey(sheetId),
+    )?.text;
+    const requested = requestedVariantRef.current;
+    const variant = detail
+      ? resolveSheetVariant(detail, requested)
+      : (requested ?? "raw");
+    attachMetaRef.current.set(overlayId, { textId: sheetId, variant });
+    overlays.open(overlayId, {
+      title: ATTACH_PICKER_TITLE,
+      closeKind: "close",
+    });
+  };
+
+  const openExport = (sheetId: string): void => {
+    const overlayId = exportSheetOverlayId(sheetId);
+    if (overlays.isOpen(overlayId)) {
+      return;
+    }
+    // Возврат фокуса после экспорта — на кнопку «Отправить в чат» в листе,
+    // если она была активна (в браузере клик фокусирует кнопку).
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body) {
+      overlays.open(overlayId, {
+        title: EXPORT_OVERLAY_TITLE,
+        closeKind: "close",
+        returnFocus: active,
+      });
+      return;
+    }
+    overlays.open(overlayId, {
+      title: EXPORT_OVERLAY_TITLE,
+      closeKind: "close",
+    });
+  };
+
+  return (
+    <SheetOverlay
+      textId={textId}
+      fallbackTitle={entry.title}
+      selectedVariant={selectedVariant}
+      onVariantChange={(variant) => {
+        requestedVariantRef.current = variant;
+        onVariantChange(variant);
+      }}
+      onAttach={openPicker}
+      onShare={openExport}
+    />
+  );
+}
+
 function DeskLampButton(): ReactNode {
   const { mode, toggle } = useLampMode();
   const isEvening = mode === "evening";
@@ -143,6 +268,7 @@ function DeskLampButton(): ReactNode {
 }
 
 interface DeskScreenContentProps extends DeskScreenProps {
+  readonly querySearch: string;
   readonly sheetsOpen: boolean;
   readonly onSheetsToggle: () => void;
 }
@@ -152,6 +278,7 @@ function DeskScreenContent({
   dragging = false,
   initialBooksOpen = false,
   offline = false,
+  querySearch,
   sheetsOpen,
   onSheetsToggle,
   toast,
@@ -161,6 +288,32 @@ function DeskScreenContent({
   const dictationTextsApi = useDictationTextsApi();
   const overlays = useDeskOverlays();
   const [booksOpen, setBooksOpen] = useState(initialBooksOpen);
+  const handledExportQueryRef = useRef<string | null>(null);
+
+  // Предвыбор `/export?bookId=…&chapterId=…&sheetId=…`: переходный «Стол»
+  // открывает шторку «Отправить в чат» с целью из query (T-026); закрытие
+  // шторки не переоткрывает её, потому что строка query запоминается.
+  useEffect(() => {
+    if (handledExportQueryRef.current === querySearch) {
+      return;
+    }
+    handledExportQueryRef.current = querySearch;
+    const preselect = readExportPreselect(querySearch);
+    if (
+      preselect.bookId === null &&
+      preselect.chapterId === null &&
+      preselect.sheetId === null
+    ) {
+      return;
+    }
+    if (overlays.isOpen(EXPORT_QUERY_OVERLAY_ID)) {
+      return;
+    }
+    overlays.open(EXPORT_QUERY_OVERLAY_ID, {
+      title: EXPORT_OVERLAY_TITLE,
+      closeKind: "close",
+    });
+  }, [overlays, querySearch]);
 
   const sessionQuery = useQuery({
     queryKey: queryKeys.session,
@@ -292,9 +445,13 @@ function DeskScreenContent({
       <div className="desk-slot" data-slot="offline" id="offlineBar">
         <OfflineBanner visible={offline} />
       </div>
-      <div className="desk-slot" data-slot="toast" id="toast">
-        <ToastHost toast={toast} onDismiss={onToastDismiss} />
-      </div>
+      <div className="desk-slot" data-slot="toast" id="toast" />
+      {typeof document !== "undefined"
+        ? createPortal(
+            <ToastHost toast={toast} onDismiss={onToastDismiss} />,
+            document.body,
+          )
+        : null}
       <div className="desk-slot" data-slot="confirm" id="confirm">
         {confirm ? (
           <ConfirmBar
@@ -313,20 +470,52 @@ function DeskScreenContent({
 }
 
 export function DeskScreen(props: DeskScreenProps): ReactNode {
+  const inRouter = useInRouterContext();
+  if (inRouter) {
+    return <RouterDeskScreen {...props} />;
+  }
+  const search = typeof window === "undefined" ? "" : window.location.search;
+  return <DeskScreenImpl {...props} querySearch={search} />;
+}
+
+function RouterDeskScreen(props: DeskScreenProps): ReactNode {
+  const location = useLocation();
+  return <DeskScreenImpl {...props} querySearch={location.search} />;
+}
+
+interface DeskScreenImplProps extends DeskScreenProps {
+  readonly querySearch: string;
+}
+
+function DeskScreenImpl({
+  querySearch,
+  ...props
+}: DeskScreenImplProps): ReactNode {
   const queryClient = useQueryClient();
   const [sheetsOpen, setSheetsOpen] = useState(
     props.initialSheetsOpen ?? false,
   );
   const [internalToast, setInternalToast] = useState<ToastMessage | null>(null);
+  const sheetVariantsRef = useRef<Record<string, SheetTextVariant>>({});
+  const attachMetaRef = useRef(new Map<string, AttachMeta>());
   const toastSeqRef = useRef(0);
 
-  const showToast = useCallback((text: string): void => {
+  const pushToast = useCallback((toast: Omit<ToastMessage, "id">): void => {
     toastSeqRef.current += 1;
     setInternalToast({
       id: `desk-toast-${String(toastSeqRef.current)}`,
-      text,
+      ...toast,
     });
   }, []);
+
+  const showToast = useCallback(
+    (text: string): void => {
+      pushToast({ text });
+    },
+    [pushToast],
+  );
+
+  const { completeAttach } = useAttachFlow(pushToast);
 
   const handleRecordFinished = useCallback(
     (result: RecordSheetFinishResult): void => {
@@ -351,13 +540,98 @@ export function DeskScreen(props: DeskScreenProps): ReactNode {
   const renderOverlay = useCallback(
     (entry: DeskOverlayEntry): ReactNode => {
       if (entry.id.startsWith("sheet:")) {
+        const textId = entry.id.slice("sheet:".length);
         return (
-          <div
-            className="desk-overlay__body"
-            data-overlay-content="sheet"
-            data-sheet-id={entry.id.slice("sheet:".length)}
+          <SheetOverlayEntry
+            entry={entry}
+            textId={textId}
+            selectedVariant={sheetVariantsRef.current[textId]}
+            onVariantChange={(variant) => {
+              sheetVariantsRef.current[textId] = variant;
+            }}
+            attachMetaRef={attachMetaRef}
           />
         );
+      }
+      if (entry.id.startsWith("attach:")) {
+        const meta = attachMetaRef.current.get(entry.id);
+        if (meta === undefined) {
+          return null;
+        }
+        const { textId, variant } = meta;
+        return (
+          <AttachPicker
+            textId={textId}
+            variant={variant}
+            onlyBookId={meta.onlyBookId}
+            overlayId={entry.id}
+            onAttached={(result, target) => {
+              completeAttach(result, { textId, target });
+            }}
+          />
+        );
+      }
+      if (entry.id.startsWith("manual-sheet:")) {
+        const textId = entry.id.slice("manual-sheet:".length);
+        return (
+          <ManualSheetEdit
+            textId={textId}
+            overlayId={entry.id}
+            variant={sheetVariantsRef.current[textId]}
+            onToast={showToast}
+          />
+        );
+      }
+      if (entry.id.startsWith(CHAPTER_OVERLAY_PREFIX)) {
+        const chapterId = parseChapterOverlayId(entry.id);
+        if (chapterId === null) {
+          return null;
+        }
+        return (
+          <ChapterOverlay
+            chapterId={chapterId}
+            overlayId={entry.id}
+            onToast={showToast}
+          />
+        );
+      }
+      if (entry.id.startsWith(MANUAL_CHAPTER_OVERLAY_PREFIX)) {
+        const parsed = parseManualChapterOverlayId(entry.id);
+        if (parsed === null) {
+          return null;
+        }
+        return (
+          <ManualChapterEdit
+            chapterId={parsed.chapterId}
+            overlayId={entry.id}
+            paragraphIndex={parsed.paragraphIndex}
+            onToast={showToast}
+          />
+        );
+      }
+      if (entry.id.startsWith(AI_EDIT_OVERLAY_PREFIX)) {
+        const target = parseAiEditOverlayTarget(entry.id);
+        if (target === null) {
+          return null;
+        }
+        return (
+          <AiEditOverlay
+            chapterId={target.chapterId}
+            overlayId={entry.id}
+            paragraphIndex={target.paragraphIndex}
+            pushToast={pushToast}
+          />
+        );
+      }
+      if (
+        entry.id === EXPORT_QUERY_OVERLAY_ID ||
+        entry.id.startsWith("export:")
+      ) {
+        const target = parseExportOverlayTarget(entry.id);
+        if (target === null) {
+          return null;
+        }
+        return <ExportSheet overlayId={entry.id} onToast={showToast} />;
       }
       switch (entry.id) {
         case "search":
@@ -384,7 +658,7 @@ export function DeskScreen(props: DeskScreenProps): ReactNode {
           );
       }
     },
-    [handleRecordFinished, props.recordSheetProps],
+    [completeAttach, handleRecordFinished, props.recordSheetProps, pushToast, showToast],
   );
 
   const handleToastDismiss = useCallback(
@@ -401,6 +675,7 @@ export function DeskScreen(props: DeskScreenProps): ReactNode {
     <DeskOverlayStack renderOverlay={renderOverlay}>
       <DeskScreenContent
         {...props}
+        querySearch={querySearch}
         sheetsOpen={sheetsOpen}
         onSheetsToggle={() => {
           setSheetsOpen((open) => !open);

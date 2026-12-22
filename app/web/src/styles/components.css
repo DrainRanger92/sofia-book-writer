@@ -5675,6 +5675,865 @@ input[type="search"].lamp-shadow-card::placeholder {
   display: none;
 }
 
+/* Оверлей листа и ручная правка листа «Стола» (design-system.md §6.4, §6.7,
+   T-022): подзаголовок, сегмент вариантов, плашка ошибки форматирования,
+   текст PT Serif 17,5 px с pre-wrap и прокруткой, действия и форма правки.
+   Размеры/цвета/движение — только из tokens.css. */
+.sheet-overlay {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.sheet-overlay__sub,
+.manual-sheet__sub {
+  margin: 0;
+  min-width: 0;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: var(--font-size-meta-sm);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--line-height-meta-sm);
+  overflow-wrap: anywhere;
+}
+
+.manual-chapter__sub {
+  margin: 0;
+  min-width: 0;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: var(--font-size-meta-sm);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--line-height-meta-sm);
+  overflow-wrap: anywhere;
+}
+
+.sheet-overlay__segment {
+  min-width: 0;
+}
+
+.sheet-overlay__error-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-field);
+  background-color: var(--surface-2);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: var(--font-size-meta-sm);
+  line-height: var(--line-height-meta-sm);
+  overflow-wrap: anywhere;
+}
+
+.sheet-overlay__error-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sheet-overlay__retry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background-color: transparent;
+  color: var(--accent);
+  font-family: var(--font-body);
+  font-size: var(--font-size-min);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-meta-sm);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  touch-action: manipulation;
+  overflow-wrap: anywhere;
+  transition: color var(--motion-state) var(--ease-state);
+}
+
+.sheet-overlay__retry:disabled {
+  color: var(--muted);
+  cursor: default;
+  opacity: 0.6;
+  text-decoration: none;
+}
+
+.sheet-overlay__retry:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.sheet-overlay__error,
+.manual-sheet__copy {
+  margin: 0;
+  min-width: 0;
+  color: var(--danger);
+  font-family: var(--font-body);
+  font-size: var(--font-size-min);
+  line-height: var(--line-height-meta-sm);
+  overflow-wrap: anywhere;
+}
+
+.manual-sheet__copy {
+  color: var(--muted);
+}
+
+.manual-chapter__copy {
+  margin: 0;
+  min-width: 0;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: var(--font-size-min);
+  line-height: var(--line-height-meta-sm);
+  overflow-wrap: anywhere;
+}
+
+.sheet-overlay__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: var(--ink);
+  font-family: var(--font-prose);
+  font-size: var(--font-size-prose);
+  line-height: var(--line-height-prose);
+  white-space: pre-wrap;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+.sheet-overlay__actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.sheet-overlay__attach {
+  width: 100%;
+  min-width: 0;
+}
+
+.sheet-overlay__action-row,
+.manual-sheet__actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.sheet-overlay__action-row > .desk-button,
+.manual-sheet__actions > .desk-button {
+  width: 100%;
+  min-width: 0;
+}
+
+.manual-chapter__actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.manual-chapter__actions > .desk-button {
+  width: 100%;
+  min-width: 0;
+}
+
+.sheet-overlay__delete:disabled,
+.chapter-overlay__share:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+/* Оверлей главы «Стола» (design-system.md §6.6, T-024): подзаголовок
+   «<N слов> · <книга>», абзацы PT Serif 17,5 px с прокруткой и тапом на
+   правку, пустое состояние и действия «Править текст»/«ИИ-правка».
+   Цвета, типографика и радиусы — только из токенов «Рукописи». */
+.chapter-overlay {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 0;
+}
+
+.chapter-overlay__sub {
+  margin: 0;
+  min-width: 0;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: var(--font-size-meta-sm);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--line-height-meta-sm);
+  overflow-wrap: anywhere;
+}
+
+.chapter-overlay__body {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.chapter-overlay__paragraph {
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  min-width: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--ink);
+  font-family: var(--font-prose);
+  font-size: var(--font-size-prose);
+  line-height: var(--line-height-prose);
+  white-space: pre-wrap;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+  cursor: text;
+  transition: background-color var(--motion-state) var(--ease-state);
+}
+
+.chapter-overlay__paragraph:last-child {
+  margin-bottom: 0;
+}
+
+.chapter-overlay__paragraph:active {
+  background-color: var(--accent-soft);
+}
+
+.chapter-overlay__paragraph:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.chapter-overlay__empty {
+  margin: 0;
+  min-width: 0;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: var(--font-size-meta-sm);
+  line-height: var(--line-height-meta-sm);
+  overflow-wrap: anywhere;
+}
+
+.chapter-overlay__actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.chapter-overlay__actions > .desk-button {
+  width: 100%;
+  min-width: 0;
+}
+
+/* Шторка «Куда прикрепить лист?» (design-system.md §6.5, T-023):
+   заголовки книг, строки глав с объёмом, «＋ Новая глава в «…»», пустое
+   состояние и ошибка с повтором. Длинные названия переносятся, зоны
+   строк — не меньше 44 px, цвета/типографика/радиусы — только из токенов. */
+.attach-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 0;
+}
+
+.attach-picker__books {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.attach-picker__book {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.attach-picker__book-title {
+  min-width: 0;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: var(--font-size-min);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--letter-spacing-section);
+  line-height: var(--line-height-meta-sm);
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+.attach-picker__chapters {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.attach-picker__item {
+  display: flex;
+  min-width: 0;
+}
+
+.attach-picker__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  min-width: 0;
+  min-height: var(--tap-row);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-field);
+  background-color: var(--surface-2);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-body-md);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    background-color var(--motion-state) var(--ease-state),
+    border-color var(--motion-state) var(--ease-state),
+    color var(--motion-state) var(--ease-state);
+}
+
+.attach-picker__row:active:not(:disabled) {
+  background-color: var(--accent-soft);
+}
+
+.attach-picker__row:focus-visible,
+.attach-picker__retry:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+  box-shadow: var(--focus-ring-shadow);
+}
+
+.attach-picker__row:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.attach-picker__row--add {
+  border-style: dashed;
+  background-color: transparent;
+  color: var(--accent);
+}
+
+.attach-picker__row-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.attach-picker__row-meta {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: var(--font-size-min);
+  font-weight: var(--font-weight-medium);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--line-height-meta-sm);
+}
+
+.attach-picker__empty {
+  margin: 0;
+  padding: var(--space-2) 0;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: var(--font-size-meta-sm);
+  line-height: var(--line-height-meta-sm);
+  overflow-wrap: anywhere;
+}
+
+.attach-picker__error {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-field);
+  background-color: var(--surface-2);
+}
+
+.attach-picker__error-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  color: var(--danger);
+  font-family: var(--font-body);
+  font-size: var(--font-size-min);
+  line-height: var(--line-height-meta-sm);
+  overflow-wrap: anywhere;
+}
+
+.attach-picker__retry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background-color: transparent;
+  color: var(--accent);
+  font-family: var(--font-body);
+  font-size: var(--font-size-min);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-meta-sm);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  touch-action: manipulation;
+  overflow-wrap: anywhere;
+}
+
+.attach-picker__retry:disabled {
+  color: var(--muted);
+  cursor: default;
+  opacity: 0.6;
+  text-decoration: none;
+}
+
+/* Шторка «Отправить в чат» «Стола» (design-system.md §6.11, T-026):
+   сегменты «Что отправить»/«Формат», строка имени файла, основная кнопка и
+   состояния пустой книги/ошибок. Цвета/типографика/радиусы/движение — только
+   из токенов; длинные имена и подписи переносятся на 320–430 px. */
+.export-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 0;
+}
+
+.export-sheet__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.export-sheet__label {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.export-sheet__segment {
+  min-width: 0;
+}
+
+.export-sheet__preview {
+  margin: var(--space-1) 0 0;
+  min-width: 0;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: var(--font-size-meta-sm);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-meta-sm);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+.export-sheet__send {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--tap-button-max);
+}
+
+.export-sheet__preselect {
+  margin: 0;
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-field);
+  background-color: var(--surface-2);
+  color: var(--danger);
+  font-family: var(--font-body);
+  font-size: var(--font-size-min);
+  line-height: var(--line-height-meta-sm);
+  overflow-wrap: anywhere;
+}
+
+.export-sheet__receipt {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-field);
+  background-color: var(--surface-2);
+  color: var(--ink);
+}
+
+.export-sheet__receipt-title {
+  margin: 0;
+  min-width: 0;
+  font-family: var(--font-body);
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-body-md);
+  overflow-wrap: anywhere;
+}
+
+.export-sheet__receipt-text {
+  margin: 0;
+  min-width: 0;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: var(--font-size-meta-sm);
+  line-height: var(--line-height-meta-sm);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+.manual-sheet {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 0;
+}
+
+.manual-sheet__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 220px;
+  resize: vertical;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.manual-sheet__error {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-field);
+  background-color: var(--surface-2);
+}
+
+.manual-sheet__error-text {
+  margin: 0;
+  min-width: 0;
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: var(--font-size-meta-sm);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-meta-sm);
+  overflow-wrap: anywhere;
+}
+
+.manual-sheet__error-hint {
+  margin: 0;
+  min-width: 0;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: var(--font-size-min);
+  line-height: var(--line-height-meta-sm);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+.manual-sheet__error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.manual-sheet__error-actions > .desk-button {
+  flex: 1 1 auto;
+  min-width: var(--tap-min);
+}
+
+.manual-chapter {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 0;
+}
+
+.manual-chapter__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 220px;
+  resize: vertical;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.manual-chapter__error {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-field);
+  background-color: var(--surface-2);
+}
+
+.manual-chapter__error-text {
+  margin: 0;
+  min-width: 0;
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: var(--font-size-meta-sm);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-meta-sm);
+  overflow-wrap: anywhere;
+}
+
+.manual-chapter__error-hint {
+  margin: 0;
+  min-width: 0;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: var(--font-size-min);
+  line-height: var(--line-height-meta-sm);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+.manual-chapter__error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.manual-chapter__error-actions > .desk-button {
+  flex: 1 1 auto;
+  min-width: var(--tap-min);
+}
+
+/* Оверлей «ИИ-правка» «Стола» (design-system.md §6.8, T-025): сегмент
+   «Голосом»/«Текстом», поле инструкции, карточка «До»/«После» с прокруткой
+   текста абзаца, кнопки «Отмена»/«Применить» и состояния 009 (запись, таймер,
+   ошибка с повтором). Цвета, типографика и радиусы — только из токенов. */
+.ai-edit {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 0;
+}
+
+.ai-edit__segments,
+.ai-edit__segments .tabs__panels,
+.ai-edit__panel {
+  min-width: 0;
+}
+
+.ai-edit .tabs__panel[hidden] {
+  display: none;
+}
+
+.ai-edit__panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+}
+
+.ai-edit__input {
+  width: 100%;
+  min-width: 0;
+  min-height: calc(var(--tap-min) * 2);
+  resize: vertical;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ai-edit__row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.ai-edit__row > .desk-button {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--tap-min);
+}
+
+.ai-edit__record {
+  width: 100%;
+  min-width: 0;
+}
+
+.ai-edit__waveform {
+  min-width: 0;
+}
+
+.ai-edit__timer {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: var(--font-size-headline-md);
+  font-weight: var(--font-weight-bold);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--line-height-tight);
+  text-align: center;
+}
+
+.ai-edit__hint {
+  margin: 0;
+  min-width: 0;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: var(--font-size-meta-sm);
+  line-height: var(--line-height-meta-sm);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+.ai-edit__error {
+  margin: 0;
+  min-width: 0;
+  color: var(--danger);
+  font-family: var(--font-body);
+  font-size: var(--font-size-meta-sm);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-meta-sm);
+  overflow-wrap: anywhere;
+}
+
+.ai-edit__sending {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.ai-edit__card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background-color: var(--surface);
+}
+
+.ai-edit__part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.ai-edit__card-label {
+  min-width: 0;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: var(--font-size-min);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: 0.08em;
+  line-height: var(--line-height-meta-sm);
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+.ai-edit__card-text {
+  margin: 0;
+  min-width: 0;
+  max-height: 180px;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: var(--ink);
+  font-family: var(--font-prose);
+  font-size: var(--font-size-prose);
+  line-height: var(--line-height-prose);
+  white-space: pre-wrap;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+.ai-edit__empty {
+  margin: 0;
+  min-width: 0;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: var(--font-size-meta-sm);
+  line-height: var(--line-height-meta-sm);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+.ai-edit__decision-error {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.ai-edit__rebuild {
+  width: 100%;
+  min-width: 0;
+}
+
+.ai-edit__actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  flex-shrink: 0;
+  min-width: 0;
+  margin-top: auto;
+}
+
+.ai-edit__actions > .desk-button {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--tap-min);
+}
+
 /* reduced-motion: убираем движение и масштаб, оставляя статичный индикатор
    загрузки (полосы скелетона и подпись «Загрузка…»). */
 @media (prefers-reduced-motion: reduce) {
