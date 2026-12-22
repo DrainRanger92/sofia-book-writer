@@ -197,12 +197,6 @@ function Harness({
     toastSeqRef.current += 1;
     setToast({ id: `ai-toast-${String(toastSeqRef.current)}`, ...next });
   }, []);
-  const showToast = useCallback(
-    (text: string): void => {
-      pushToast({ text });
-    },
-    [pushToast],
-  );
   return (
     <TelegramProvider context={telegram}>
       <ApiClientProvider client={client}>
@@ -215,7 +209,6 @@ function Harness({
                   <ChapterOverlay
                     chapterId={chapterId}
                     overlayId={entry.id}
-                    onToast={showToast}
                   />
                 );
               }
@@ -871,11 +864,13 @@ describe("AiEditOverlay: активация, решение и ошибки", ()
     expect(toastText.closest(".desk-toast")).toHaveAttribute("role", "status");
     expect(screen.queryByRole("dialog", { name: AI_EDIT_OVERLAY_TITLE })).toBeNull();
     expect(server.callsTo(`/api/edits/${EDIT_ID}/apply`)).toHaveLength(1);
-    expect(
-      setTimeoutSpy.mock.calls.some(
-        ([, delay]) => delay === TOAST_ACTION_DURATION_MS,
-      ),
-    ).toBe(true);
+    await waitFor(() => {
+      expect(
+        setTimeoutSpy.mock.calls.some(
+          ([, delay]) => delay === TOAST_ACTION_DURATION_MS,
+        ),
+      ).toBe(true);
+    });
     expect(TOAST_ACTION_DURATION_MS).toBe(6500);
 
     const undoButton = screen.getByRole("button", { name: AI_EDIT_UNDO_LABEL });

@@ -1,6 +1,10 @@
-export { DESK_PATH } from "./paths";
+export { DESK_PATH, DESK_SEARCH_PATH } from "./paths";
 export { DeskScreen } from "./DeskScreen";
-export type { DeskConfirmState, DeskScreenProps } from "./DeskScreen";
+export type {
+  BookFocusRequest,
+  DeskConfirmState,
+  DeskScreenProps,
+} from "./DeskScreen";
 export {
   DESK_RECORD_FIRST_SHEET_TOAST,
   DESK_RECORD_NEXT_SHEET_TOAST,
@@ -237,6 +241,20 @@ export {
   attachToastText,
 } from "./AttachPicker";
 export type { AttachPickerProps } from "./AttachPicker";
+export {
+  SHEET_DROP_DELETED_TOAST,
+  SHEET_DROP_DELETE_FAILED_MESSAGE,
+  SHEET_DROP_TRASH_CANCEL_LABEL,
+  SHEET_DROP_TRASH_CONFIRM_LABEL,
+  resolveDropSheetVariant,
+  targetForSheetDrop,
+  useSheetDropActions,
+} from "./sheetDropActions";
+export type {
+  OpenAttachPickerInput,
+  SheetDropActions,
+  SheetDropActionsOptions,
+} from "./sheetDropActions";
 export { useAttachFlow } from "./attachFlow";
 export type {
   AttachCompleteInput,
@@ -354,3 +372,138 @@ export {
 } from "./AiEditOverlay";
 export type { AiEditOverlayProps, PushAiEditToast } from "./AiEditOverlay";
 export { applyAiEditedChapter } from "./chapterCache";
+export {
+  ACTION_SHEET_CANCEL_LABEL,
+  ACTION_SHEET_DELETE_BOOK_FAILED_MESSAGE,
+  ACTION_SHEET_DELETE_CHAPTER_FAILED_MESSAGE,
+  ACTION_SHEET_DELETE_LABEL,
+  ACTION_SHEET_DELETE_SHEET_FAILED_MESSAGE,
+  ACTION_SHEET_DELETED_TOAST,
+  ACTION_SHEET_MOVE_BOOK_LABEL,
+  ACTION_SHEET_MOVE_DOWN_EDGE_TOAST,
+  ACTION_SHEET_MOVE_DOWN_LABEL,
+  ACTION_SHEET_MOVE_DOWN_TOAST,
+  ACTION_SHEET_MOVE_FAILED_MESSAGE,
+  ACTION_SHEET_MOVE_UP_EDGE_TOAST,
+  ACTION_SHEET_MOVE_UP_LABEL,
+  ACTION_SHEET_MOVE_UP_TOAST,
+  ACTION_SHEET_NOT_FOUND_MESSAGE,
+  ACTION_SHEET_PLACEHOLDER,
+  ACTION_SHEET_RENAME_BOOK_FAILED_MESSAGE,
+  ACTION_SHEET_RENAME_CHAPTER_FAILED_MESSAGE,
+  ACTION_SHEET_RENAME_SHEET_FAILED_MESSAGE,
+  ACTION_SHEET_SAVED_TOAST,
+  ACTION_SHEET_SAVE_LABEL,
+  ACTION_SHEET_SHARE_LABEL,
+  ACTION_SHEET_TITLE,
+  ACTION_SHEET_TO_SHEET_FAILED_MESSAGE,
+  ACTION_SHEET_TO_SHEET_LABEL,
+  ACTION_SHEET_TO_SHEET_TOAST,
+  ACTION_SHEET_TO_SHEET_UNDO_DONE_TOAST,
+  ACTION_SHEET_TO_SHEET_UNDO_FAILED_MESSAGE,
+  ACTION_SHEET_TO_SHEET_UNDO_LABEL,
+  ActionSheet,
+  actionDeleteConfirmMessage,
+} from "./ActionSheet";
+export type { ActionSheetProps, DeskActionTarget } from "./ActionSheet";
+export {
+  MOVE_BOOK_EMPTY,
+  MOVE_BOOK_LOAD_ERROR,
+  MOVE_BOOK_LOADING,
+  MOVE_BOOK_MOVE_FAILED_MESSAGE,
+  MOVE_BOOK_RETRY_LABEL,
+  MOVE_BOOK_SHEET_TITLE,
+  MoveBookSheet,
+  moveBookToastText,
+} from "./MoveBookSheet";
+export type { MoveBookSheetProps } from "./MoveBookSheet";
+export {
+  applyChapterDeleted,
+  applyChapterMovedToBook,
+  applyChapterReordered,
+  applyChapterToSheetSuccess,
+  applyChapterToSheetUndo,
+} from "./actionCache";
+export {
+  CHAPTER_DROP_CANCEL_LABEL,
+  CHAPTER_DROP_DELETED_TOAST,
+  CHAPTER_DROP_DELETE_FAILED_MESSAGE,
+  CHAPTER_DROP_DELETE_LABEL,
+  CHAPTER_DROP_FALLBACK_TITLE,
+  CHAPTER_DROP_RETRY_LABEL,
+  chapterDeleteConfirmMessage,
+  planChapterReorder,
+  useChapterDropActions,
+} from "./chapterDropActions";
+export type {
+  ChapterDropActions,
+  ChapterDropActionsOptions,
+  ChapterReorderPlan,
+} from "./chapterDropActions";
+export {
+  SEARCH_CHIPS,
+  SEARCH_DEBOUNCE_MS,
+  SEARCH_EMPTY,
+  SEARCH_ERROR_FALLBACK,
+  SEARCH_ERROR_TITLE,
+  SEARCH_FIELD_LABEL,
+  SEARCH_GROUP_TITLES,
+  SEARCH_HINT,
+  SEARCH_LOADING,
+  SEARCH_OVERLAY_ID,
+  SEARCH_PLACEHOLDER,
+  SEARCH_SEMANTIC_TAG,
+  SearchOverlay,
+  readSearchQueryParam,
+  searchBookMetaLabel,
+  searchChapterMetaLabel,
+  searchSheetMetaLabel,
+} from "./SearchOverlay";
+export type { SearchOverlayProps } from "./SearchOverlay";
+export { useDeskToast } from "./useDeskToast";
+export type { DeskToastController } from "./useDeskToast";
+export { useReturnFocus } from "./useReturnFocus";
+export {
+  DESK_DRAG_AUTOSCROLL_EDGE_PX,
+  DESK_DRAG_AUTOSCROLL_MARGIN_PX,
+  DESK_DRAG_AUTOSCROLL_STEP_PX,
+  DESK_DRAG_GHOST,
+  DESK_DRAG_GHOST_ATTR,
+  DESK_DRAG_GHOST_CLASS,
+  DESK_DRAG_KINDS,
+  DESK_DRAG_LAYER_ATTR,
+  DESK_DRAG_LIFT_PX,
+  DESK_DRAG_LONG_PRESS_MS,
+  DESK_DRAG_SEND_LABEL,
+  DESK_DRAG_SOURCE_CLASS,
+  DESK_DRAG_THRESHOLD_PX,
+  DESK_DRAG_TRASH_LABEL,
+  DESK_DROP_OVER_CLASS,
+  DESK_DROP_ZONES,
+  DESK_INSERT_AFTER_CLASS,
+  DESK_INSERT_BEFORE_CLASS,
+  DeskDragProvider,
+  DragLayer,
+  autoScrollAt,
+  isDeskDropZone,
+  isDeskInsertSide,
+  resolveDropTarget,
+  useDeskDrag,
+  useDeskDragController,
+  useDeskDragging,
+} from "./drag";
+export type {
+  DeskDragController,
+  DeskDragItem,
+  DeskDragKind,
+  DeskDragProviderProps,
+  DeskDragState,
+  DeskDropResult,
+  DeskDropTarget,
+  DeskDropZone,
+  DeskInsertSide,
+  DragLayerProps,
+  ResolveDropTargetOptions,
+  UseDeskDragOptions,
+  UseDeskDragResult,
+} from "./drag";

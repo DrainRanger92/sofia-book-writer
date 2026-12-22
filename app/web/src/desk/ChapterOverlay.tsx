@@ -156,8 +156,6 @@ export interface ChapterOverlayProps {
   readonly chapterId: string;
   /** id слоя в `DeskOverlayStack` (для кнопки «поделиться» в шапке). */
   readonly overlayId: string;
-  /** Тост «Сохранено» (общий слот «Стола»). */
-  readonly onToast?: ((text: string) => void) | undefined;
 }
 
 interface ShareTarget {
@@ -170,7 +168,6 @@ interface ShareTarget {
 export function ChapterOverlay({
   chapterId,
   overlayId,
-  onToast,
 }: ChapterOverlayProps): ReactNode {
   const api = useChaptersApi();
   const overlays = useDeskOverlays();

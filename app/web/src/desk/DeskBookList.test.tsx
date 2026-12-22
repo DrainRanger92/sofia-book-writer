@@ -930,20 +930,32 @@ describe("DeskBookList: раскрытие, действия и активаци
     await advanceFakeTimers(DESK_LONG_PRESS_MS - 1);
     expect(screen.queryByRole("dialog")).toBeNull();
     await advanceFakeTimers(1);
-    const dialog = screen.getByRole("dialog", { name: "Повесть" });
+    const dialog = screen.getByRole("dialog", { name: "Название и действия" });
     expect(dialog).toHaveAttribute("aria-modal", "true");
     expect(dialog).toHaveClass("sheet__panel", "theme-menu");
-    expect(dialog.parentElement).toHaveClass("sheet", "action-sheet");
+    expect(dialog.parentElement).toHaveClass("sheet");
     expect(dialog.contains(document.activeElement)).toBe(true);
-    expect(within(dialog).getByRole("button", { name: "Переименовать" })).toBeInTheDocument();
+    expect(
+      within(dialog).getByLabelText("Название"),
+    ).toHaveValue("Повесть");
+    expect(
+      within(dialog).getByRole("button", { name: "Сохранить" }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: "Отправить в чат" }),
+    ).toBeInTheDocument();
     const remove = within(dialog).getByRole("button", { name: "Удалить" });
-    expect(remove).toHaveClass("action-sheet__item--danger");
-    expect(within(dialog).getAllByRole("button")).toHaveLength(3);
-    for (const forbidden of ["Выбрать", "Сделать активной", "Открыть", "Выше", "Ниже", "Главы"]) {
+    expect(remove).toHaveClass(
+      "desk-button",
+      "desk-button--ghost",
+      "desk-button--danger-ghost",
+    );
+    expect(within(dialog).getAllByRole("button")).toHaveLength(4);
+    for (const forbidden of ["Переименовать", "Выбрать", "Сделать активной", "Открыть", "Выше", "Ниже", "Главы", "В книгу…", "Вернуть в листы"]) {
       expect(within(dialog).queryByRole("button", { name: forbidden })).toBeNull();
     }
     fireEvent.pointerUp(head);
-    expect(screen.getByRole("dialog", { name: "Повесть" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Название и действия" })).toBeInTheDocument();
     finishFakeTimers();
   });
 
@@ -965,7 +977,7 @@ describe("DeskBookList: раскрытие, действия и активаци
 
     head.focus();
     expect(fireEvent.contextMenu(head, { button: 2 })).toBe(false);
-    let dialog = screen.getByRole("dialog", { name: "Повесть" });
+    let dialog = screen.getByRole("dialog", { name: "Название и действия" });
     expect(dialog.contains(document.activeElement)).toBe(true);
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -973,13 +985,13 @@ describe("DeskBookList: раскрытие, действия и активаци
 
     head.focus();
     fireEvent.keyDown(head, { key: "F10", shiftKey: true });
-    dialog = screen.getByRole("dialog", { name: "Повесть" });
+    dialog = screen.getByRole("dialog", { name: "Название и действия" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Закрыть" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(head).toHaveFocus();
 
     fireEvent.keyDown(head, { key: "ContextMenu" });
-    expect(screen.getByRole("dialog", { name: "Повесть" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Название и действия" })).toBeInTheDocument();
     fireEvent.keyDown(document, { key: "Escape" });
 
     // Короткий Enter сворачивает книгу без шторки действий.
@@ -995,7 +1007,7 @@ describe("DeskBookList: раскрытие, действия и активаци
     vi.useFakeTimers();
     fireEvent.keyDown(head, { key: "Enter" });
     await advanceFakeTimers(DESK_LONG_PRESS_MS);
-    expect(screen.getByRole("dialog", { name: "Повесть" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Название и действия" })).toBeInTheDocument();
     expect(head).toHaveAttribute("aria-expanded", "true");
     fireEvent.keyUp(head, { key: "Enter" });
     finishFakeTimers();
@@ -1024,26 +1036,43 @@ describe("DeskBookList: раскрытие, действия и активаци
 
     first.focus();
     expect(fireEvent.contextMenu(first, { button: 2 })).toBe(false);
-    let dialog = screen.getByRole("dialog", { name: "Начало" });
-    expect(within(dialog).getByRole("button", { name: "Переименовать" })).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Удалить" })).toHaveClass(
-      "action-sheet__item--danger",
-    );
-    expect(within(dialog).getByRole("button", { name: "Выше" })).toBeDisabled();
+    let dialog = screen.getByRole("dialog", { name: "Название и действия" });
+    expect(
+      within(dialog).getByLabelText("Название"),
+    ).toHaveValue("Начало");
+    expect(
+      within(dialog).getByRole("button", { name: "Удалить" }),
+    ).toHaveClass("desk-button", "desk-button--danger-ghost");
+    expect(within(dialog).getByRole("button", { name: "Выше" })).toBeEnabled();
     expect(within(dialog).getByRole("button", { name: "Ниже" })).toBeEnabled();
-    expect(within(dialog).getAllByRole("button")).toHaveLength(5);
+    expect(
+      within(dialog).getByRole("button", { name: "В книгу…" }),
+    ).toBeEnabled();
+    expect(
+      within(dialog).getByRole("button", { name: "Вернуть в листы" }),
+    ).toBeEnabled();
+    expect(within(dialog).getAllByRole("button")).toHaveLength(8);
     for (const forbidden of ["Сделать активной", "Открыть", "Главы"]) {
       expect(within(dialog).queryByRole("button", { name: forbidden })).toBeNull();
     }
+    fireEvent.click(within(dialog).getByRole("button", { name: "Выше" }));
+    expect(await screen.findByText("Выше некуда")).toBeInTheDocument();
+    expect(server.callsTo("POST", `/api/chapters/${server.chaptersOf(BOOK_A)[0]?.id ?? ""}/move`)).toHaveLength(0);
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(first).toHaveFocus();
 
     const lastChapterId = server.chaptersOf(BOOK_A)[1]?.id ?? "";
     fireEvent.keyDown(last, { key: "F10", shiftKey: true });
-    dialog = screen.getByRole("dialog", { name: "Конец" });
+    dialog = screen.getByRole("dialog", { name: "Название и действия" });
+    expect(
+      within(dialog).getByLabelText("Название"),
+    ).toHaveValue("Конец");
     expect(within(dialog).getByRole("button", { name: "Выше" })).toBeEnabled();
-    expect(within(dialog).getByRole("button", { name: "Ниже" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Ниже" })).toBeEnabled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Ниже" }));
+    expect(await screen.findByText("Ниже некуда")).toBeInTheDocument();
+    expect(server.callsTo("POST", `/api/chapters/${lastChapterId}/move`)).toHaveLength(0);
     fireEvent.click(within(dialog).getByRole("button", { name: "Выше" }));
 
     await waitFor(() => {
@@ -1051,6 +1080,7 @@ describe("DeskBookList: раскрытие, действия и активаци
     });
     const moveCall = server.callsTo("POST", `/api/chapters/${lastChapterId}/move`)[0];
     expect(moveCall?.body).toEqual({ direction: "up" });
+    expect(await screen.findByText("Глава поднята выше")).toBeInTheDocument();
     await waitFor(() => {
       expect(
         within(card).getByRole("button", { name: "1. Конец" }),
@@ -1070,10 +1100,11 @@ describe("DeskBookList: раскрытие, действия и активаци
     };
     const currentFirst = chapterButton(card, "Конец");
     fireEvent.contextMenu(currentFirst, { button: 2 });
-    dialog = screen.getByRole("dialog", { name: "Конец" });
+    dialog = screen.getByRole("dialog", { name: "Название и действия" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Ниже" }));
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(UNAVAILABLE);
+    await waitFor(() => {
+      expect(within(dialog).getByRole("alert")).toHaveTextContent(UNAVAILABLE);
+    });
     expect(within(card).getByRole("button", { name: "1. Конец" })).toBeInTheDocument();
   });
 
@@ -1454,14 +1485,8 @@ describe("DeskBookList: CRUD книг и глав", () => {
     await within(card).findByRole("button", { name: "1. Старая глава" });
 
     fireEvent.contextMenu(bookHead(card), { button: 2 });
-    let actionDialog = screen.getByRole("dialog", { name: "Старая книга" });
-    fireEvent.click(
-      within(actionDialog).getByRole("button", { name: "Переименовать" }),
-    );
-    let formDialog = await screen.findByRole("dialog", {
-      name: "Переименовать книгу",
-    });
-    let input = within(formDialog).getByLabelText("Новое название книги");
+    let actionDialog = screen.getByRole("dialog", { name: "Название и действия" });
+    let input = within(actionDialog).getByLabelText("Название");
     expect(input).toHaveValue("Старая книга");
     expect(input).toHaveFocus();
     fireEvent.change(input, { target: { value: "Новое имя" } });
@@ -1473,10 +1498,10 @@ describe("DeskBookList: CRUD книг и глав", () => {
       }
       return undefined;
     };
-    await user.click(within(formDialog).getByRole("button", { name: "Сохранить" }));
-    expect(await within(formDialog).findByRole("alert")).toHaveTextContent(UNAVAILABLE);
+    await user.click(within(actionDialog).getByRole("button", { name: "Сохранить" }));
+    expect(await within(actionDialog).findByRole("alert")).toHaveTextContent(UNAVAILABLE);
     expect(input).toHaveValue("Новое имя");
-    await user.click(within(formDialog).getByRole("button", { name: "Сохранить" }));
+    await user.click(within(actionDialog).getByRole("button", { name: "Сохранить" }));
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
@@ -1505,15 +1530,11 @@ describe("DeskBookList: CRUD книг и глав", () => {
     const chapter = chapterButton(renamedCard, "Старая глава");
     const chapterId = server.chaptersOf(BOOK_A)[0]?.id ?? "";
     fireEvent.contextMenu(chapter, { button: 2 });
-    actionDialog = screen.getByRole("dialog", { name: "Старая глава" });
-    fireEvent.click(
-      within(actionDialog).getByRole("button", { name: "Переименовать" }),
-    );
-    formDialog = await screen.findByRole("dialog", { name: "Переименовать главу" });
-    input = within(formDialog).getByLabelText("Новое название главы");
+    actionDialog = screen.getByRole("dialog", { name: "Название и действия" });
+    input = within(actionDialog).getByLabelText("Название");
     expect(input).toHaveValue("Старая глава");
     fireEvent.change(input, { target: { value: "Новая глава" } });
-    await user.click(within(formDialog).getByRole("button", { name: "Сохранить" }));
+    await user.click(within(actionDialog).getByRole("button", { name: "Сохранить" }));
     await waitFor(() => {
       expect(
         within(renamedCard).getByRole("button", { name: "1. Новая глава" }),
@@ -1552,24 +1573,23 @@ describe("DeskBookList: CRUD книг и глав", () => {
     });
 
     fireEvent.contextMenu(bookHead(card), { button: 2 });
-    let actionDialog = screen.getByRole("dialog", { name: "Последняя книга" });
+    let actionDialog = screen.getByRole("dialog", { name: "Название и действия" });
     fireEvent.click(within(actionDialog).getByRole("button", { name: "Удалить" }));
-    let confirmDialog = await screen.findByRole("dialog", { name: "Удалить книгу" });
-    let confirm = within(confirmDialog).getByRole("group", {
-      name: "Удаление книги «Последняя книга»",
+    let confirm = await screen.findByRole("group", {
+      name: "Удалить «Последняя книга»?",
     });
-    expect(within(confirm).getByText("Удалить?")).toBeInTheDocument();
-    expect(within(confirm).getByRole("button", { name: "Да" })).toBeInTheDocument();
+    expect(within(confirm).getByText("Удалить «Последняя книга»?")).toBeInTheDocument();
+    expect(within(confirm).getByRole("button", { name: "Удалить" })).toBeInTheDocument();
     await user.click(within(confirm).getByRole("button", { name: "Отмена" }));
+    expect(screen.queryByRole("group", { name: "Удалить «Последняя книга»?" })).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(server.callsTo("DELETE", `/api/books/${BOOK_A}`)).toHaveLength(0);
 
     fireEvent.contextMenu(bookHead(card), { button: 2 });
-    actionDialog = screen.getByRole("dialog", { name: "Последняя книга" });
+    actionDialog = screen.getByRole("dialog", { name: "Название и действия" });
     fireEvent.click(within(actionDialog).getByRole("button", { name: "Удалить" }));
-    confirmDialog = await screen.findByRole("dialog", { name: "Удалить книгу" });
-    confirm = within(confirmDialog).getByRole("group", {
-      name: "Удаление книги «Последняя книга»",
+    confirm = await screen.findByRole("group", {
+      name: "Удалить «Последняя книга»?",
     });
     let fail = true;
     const gate = deferred<void>();
@@ -1581,7 +1601,7 @@ describe("DeskBookList: CRUD книг и глав", () => {
       }
       return undefined;
     };
-    const yes = within(confirm).getByRole("button", { name: "Да" });
+    const yes = within(confirm).getByRole("button", { name: "Удалить" });
     fireEvent.click(yes);
     fireEvent.click(yes);
     expect(yes).toBeDisabled();
@@ -1589,17 +1609,20 @@ describe("DeskBookList: CRUD книг и глав", () => {
       expect(server.callsTo("DELETE", `/api/books/${BOOK_A}`)).toHaveLength(1);
     });
     gate.resolve();
-    expect(await within(confirmDialog).findByRole("alert")).toHaveTextContent(
-      UNAVAILABLE,
-    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(UNAVAILABLE);
     expect(listElement().textContent).toContain("Последняя книга");
     await waitFor(() => {
-      expect(within(confirmDialog).getByRole("button", { name: "Да" })).toBeEnabled();
+      expect(
+        within(screen.getByRole("group", { name: "Удалить «Последняя книга»?" })).getByRole("button", { name: "Удалить" }),
+      ).toBeEnabled();
     });
-    await user.click(within(confirmDialog).getByRole("button", { name: "Да" }));
+    await user.click(
+      within(screen.getByRole("group", { name: "Удалить «Последняя книга»?" })).getByRole("button", { name: "Удалить" }),
+    );
     await waitFor(() => {
-      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole("group", { name: "Удалить «Последняя книга»?" })).toBeNull();
     });
+    expect(screen.queryByRole("dialog")).toBeNull();
     const deletes = server.callsTo("DELETE", `/api/books/${BOOK_A}`);
     expect(deletes).toHaveLength(2);
     expect(deletes[1]?.headers.get(IDEMPOTENCY_HEADER)).toBeNull();
@@ -1640,12 +1663,15 @@ describe("DeskBookList: CRUD книг и глав", () => {
     await openBookList();
     const card = await findBookCard("Уже удалена");
     fireEvent.contextMenu(bookHead(card), { button: 2 });
-    const actionDialog = screen.getByRole("dialog", { name: "Уже удалена" });
+    const actionDialog = screen.getByRole("dialog", { name: "Название и действия" });
     fireEvent.click(within(actionDialog).getByRole("button", { name: "Удалить" }));
-    const confirmDialog = await screen.findByRole("dialog", { name: "Удалить книгу" });
-    await user.click(within(confirmDialog).getByRole("button", { name: "Да" }));
+    const confirm = await screen.findByRole("group", {
+      name: "Удалить «Уже удалена»?",
+    });
+    await user.click(within(confirm).getByRole("button", { name: "Удалить" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(NOT_FOUND_MESSAGE);
     expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Удалить «Уже удалена»?" })).toBeNull();
     expect(
       await screen.findByRole("button", { name: DESK_CLOUD_CREATE_ARIA_LABEL }),
     ).toBeInTheDocument();
@@ -1673,15 +1699,14 @@ describe("DeskBookList: CRUD книг и глав", () => {
 
     const chapter = chapterButton(card, "Начало");
     fireEvent.contextMenu(chapter, { button: 2 });
-    const actionDialog = screen.getByRole("dialog", { name: "Начало" });
+    const actionDialog = screen.getByRole("dialog", { name: "Название и действия" });
     fireEvent.click(within(actionDialog).getByRole("button", { name: "Удалить" }));
-    const confirmDialog = await screen.findByRole("dialog", { name: "Удалить главу" });
-    const confirm = within(confirmDialog).getByRole("group", {
-      name: "Удаление главы «Начало»",
+    const confirm = await screen.findByRole("group", {
+      name: "Удалить «Начало»?",
     });
-    await user.click(within(confirm).getByRole("button", { name: "Да" }));
+    await user.click(within(confirm).getByRole("button", { name: "Удалить" }));
     await waitFor(() => {
-      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole("group", { name: "Удалить «Начало»?" })).toBeNull();
     });
     await waitFor(() => {
       expect(within(card).getByRole("button", { name: "1. Конец" })).toBeInTheDocument();
@@ -1702,13 +1727,13 @@ describe("DeskBookList: CRUD книг и глав", () => {
     // Удаление последней главы даёт «пока без глав» и кнопку «＋ Новая глава».
     const lastChapter = chapterButton(card, "Конец");
     fireEvent.contextMenu(lastChapter, { button: 2 });
-    const lastAction = screen.getByRole("dialog", { name: "Конец" });
+    const lastAction = screen.getByRole("dialog", { name: "Название и действия" });
     fireEvent.click(within(lastAction).getByRole("button", { name: "Удалить" }));
-    const lastConfirmDialog = await screen.findByRole("dialog", {
-      name: "Удалить главу",
+    const lastConfirm = await screen.findByRole("group", {
+      name: "Удалить «Конец»?",
     });
     await user.click(
-      within(lastConfirmDialog).getByRole("button", { name: "Да" }),
+      within(lastConfirm).getByRole("button", { name: "Удалить" }),
     );
     await waitFor(() => {
       expect(within(card).getByText(DESK_BOOK_EMPTY_META)).toBeInTheDocument();
@@ -1811,12 +1836,14 @@ describe("DeskBookList: мобильные контракты, приватно�
     await openBookList();
     const card = await findBookCard("Книга");
     fireEvent.contextMenu(bookHead(card), { button: 2 });
-    expect(screen.getByRole("dialog", { name: "Книга" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("dialog", { name: "Название и действия" }),
+    ).toBeInTheDocument();
     fireEvent.keyDown(document, { key: "Escape" });
     fireEvent.contextMenu(chapterButton(card, "Глава"), { button: 2 });
-    const dialog = screen.getByRole("dialog", { name: "Глава" });
+    const dialog = screen.getByRole("dialog", { name: "Название и действия" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Удалить" }));
-    await screen.findByRole("dialog", { name: "Удалить главу" });
+    await screen.findByRole("group", { name: "Удалить «Глава»?" });
     const html = document.documentElement.outerHTML;
     expect(html).not.toContain(TEST_INIT_DATA);
     expect(html).not.toContain(OWNER_SECRET);

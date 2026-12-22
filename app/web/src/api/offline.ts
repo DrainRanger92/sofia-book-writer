@@ -28,7 +28,12 @@ import type {
   NoteResponse,
   RecordingChunkResponse,
 } from "@contracts";
-import { chapterMovePath, chapterPath } from "./chapters";
+import {
+  chapterMovePath,
+  chapterMoveToBookPath,
+  chapterPath,
+  chapterToSheetPath,
+} from "./chapters";
 import {
   IDEMPOTENCY_HEADER,
   type ApiClient,
@@ -53,15 +58,7 @@ export function chapterTextEditPath(chapterId: string): string {
   return `${chapterPath(chapterId)}/text`;
 }
 
-/** `POST /api/chapters/:chapterId/to-sheet`: возврат главы листом. */
-export function chapterToSheetPath(chapterId: string): string {
-  return `${chapterPath(chapterId)}/to-sheet`;
-}
-
-/** `POST /api/chapters/:chapterId/move-to-book`: перенос главы в книгу. */
-export function chapterMoveToBookPath(chapterId: string): string {
-  return `${chapterPath(chapterId)}/move-to-book`;
-}
+export { chapterMoveToBookPath, chapterToSheetPath } from "./chapters";
 
 /** `PATCH /api/dictation/texts/:textId/text`: ручная правка листа. */
 export function sheetTextEditPath(textId: string): string {

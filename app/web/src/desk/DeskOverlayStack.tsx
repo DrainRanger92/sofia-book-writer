@@ -12,6 +12,7 @@ import {
 import { createPortal } from "react-dom";
 import { Icon } from "../components/Icon";
 import { useTelegram } from "../telegram/context";
+import { FOCUSABLE_SELECTOR, focusAvailableFallback } from "./focusFallback";
 
 /**
  * Стек оверлеев «Стола» (specs/011-sofia-desk/plan.md §2.3, T-017).
@@ -97,15 +98,6 @@ interface FocusIntent {
  */
 export const DESK_OVERLAY_HISTORY_KEY = "sofiaDeskOverlayDepth" as const;
 
-const FOCUSABLE_SELECTOR = [
-  "a[href]",
-  "button:not([disabled])",
-  "input:not([disabled])",
-  "select:not([disabled])",
-  "textarea:not([disabled])",
-  '[tabindex]:not([tabindex="-1"])',
-].join(", ");
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
@@ -148,41 +140,21 @@ function focusInitial(panel: HTMLElement): void {
   target.focus();
 }
 
-/** Доступный фокус, если триггер и явный fallback больше не в DOM. */
-function focusAvailableFallback(): void {
-  if (typeof document === "undefined") {
-    return;
-  }
-  const root =
-    document.querySelector<HTMLElement>("main, [role='main']") ?? document.body;
-  const candidate = Array.from(
-    root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-  ).find(
-    (element) =>
-      element.closest("[hidden]") === null &&
-      element.closest('[aria-hidden="true"]') === null,
+function isVisibleFocusable(element: HTMLElement | null): element is HTMLElement {
+  return (
+    element !== null &&
+    element.isConnected &&
+    element.closest("[hidden]") === null &&
+    element.closest('[aria-hidden="true"]') === null
   );
-  if (candidate) {
-    candidate.focus();
-    return;
-  }
-  const heading = root.querySelector<HTMLElement>(
-    "h1, h2, h3, [role='heading']",
-  );
-  if (heading) {
-    if (!heading.hasAttribute("tabindex")) {
-      heading.setAttribute("tabindex", "-1");
-    }
-    heading.focus();
-  }
 }
 
 function restoreFocus(entry: InternalEntry, currentPanel: HTMLElement | null): void {
-  if (entry.trigger && entry.trigger.isConnected) {
+  if (isVisibleFocusable(entry.trigger)) {
     entry.trigger.focus();
     return;
   }
-  if (entry.fallback && entry.fallback.isConnected) {
+  if (isVisibleFocusable(entry.fallback)) {
     entry.fallback.focus();
     return;
   }

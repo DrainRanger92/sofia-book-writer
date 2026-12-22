@@ -17,25 +17,15 @@ import type {
   ApiChapterSummary,
   BookResponse,
   ChapterCreatedResponse,
-  ChapterStructureResponse,
-  RenameBookResponse,
 } from "@contracts";
-import type { MoveDirection } from "../api/chapters";
 import { useBooksApi, useChaptersApi } from "../api/context";
 import { queryKeys } from "../api/query";
-import {
-  ActionSheet,
-  BottomSheet,
-  Button,
-  Field,
-  InlineConfirm,
-  Toast,
-  type ActionSheetItem,
-} from "../components";
+import { BottomSheet, Button, Field, Toast } from "../components";
 import { describeError, isNotFound } from "../lib/errors";
 import { newIdempotencyKey } from "../lib/uuid";
 import { chaptersLabel, wordsLabel } from "../lib/words";
 import { chapterOverlayId } from "./ChapterOverlay";
+import type { BookFocusRequest } from "./DeskScreen";
 import { BookCloud } from "./BookCloud";
 import { useDeskOverlays } from "./DeskOverlayStack";
 import {
@@ -46,184 +36,109 @@ import {
 import {
   applyBookSelection,
   applyCreatedBook,
-  applyRenamedBook,
   applyStructure,
   putSessionActiveChapter,
-  refreshAfterBookDelete,
-  refreshAfterChapterDelete,
 } from "./bookCache";
 
 const LOAD_BOOKS_FAILED_MESSAGE = "Не удалось загрузить книги. Попробуйте ещё раз.";
 const LOAD_CHAPTERS_FAILED_MESSAGE = "Не удалось загрузить главы. Попробуйте ещё раз.";
 const CREATE_BOOK_FAILED_MESSAGE = "Не удалось создать книгу. Попробуйте ещё раз.";
-const RENAME_BOOK_FAILED_MESSAGE = "Не удалось переименовать книгу. Попробуйте ещё раз.";
-const DELETE_BOOK_FAILED_MESSAGE = "Не удалось удалить книгу. Попробуйте ещё раз.";
 const CREATE_CHAPTER_FAILED_MESSAGE = "Не удалось добавить главу. Попробуйте ещё раз.";
-const RENAME_CHAPTER_FAILED_MESSAGE = "Не удалось переименовать главу. Попробуйте ещё раз.";
-const MOVE_CHAPTER_FAILED_MESSAGE = "Не удалось переставить главу. Попробуйте ещё раз.";
-const DELETE_CHAPTER_FAILED_MESSAGE = "Не удалось удалить главу. Попробуйте ещё раз.";
 const OPEN_CHAPTER_FAILED_MESSAGE = "Не удалось открыть главу. Попробуйте ещё раз.";
-const NOT_FOUND_MESSAGE = "Не найдено.";
 
 const EMPTY_BOOKS: readonly ApiBook[] = [];
 
 type SheetState =
   | { readonly kind: "new-book" }
-  | { readonly kind: "rename-book"; readonly book: ApiBook }
-  | { readonly kind: "add-chapter"; readonly book: ApiBook }
-  | {
-      readonly kind: "rename-chapter";
-      readonly bookId: string;
-      readonly chapter: ApiChapterSummary;
-    };
+  | { readonly kind: "add-chapter"; readonly book: ApiBook };
 
 interface SheetSubmit {
   readonly sheet: SheetState;
   readonly value: string;
-  readonly idempotencyKey: string | null;
+  readonly idempotencyKey: string;
 }
 
 type SheetResult =
   | { readonly kind: "new-book"; readonly response: BookResponse }
   | {
-      readonly kind: "rename-book";
-      readonly bookId: string;
-      readonly response: RenameBookResponse;
-    }
-  | {
       readonly kind: "add-chapter";
       readonly bookId: string;
       readonly response: ChapterCreatedResponse;
-    }
-  | {
-      readonly kind: "rename-chapter";
-      readonly bookId: string;
-      readonly response: ChapterStructureResponse;
-    };
-
-type DeleteTarget =
-  | {
-      readonly kind: "book";
-      readonly bookId: string;
-      readonly title: string;
-    }
-  | {
-      readonly kind: "chapter";
-      readonly bookId: string;
-      readonly chapterId: string;
-      readonly title: string;
-    };
-
-type ActionMenuTarget =
-  | { readonly kind: "book"; readonly bookId: string; readonly title: string }
-  | {
-      readonly kind: "chapter";
-      readonly bookId: string;
-      readonly chapterId: string;
-      readonly title: string;
     };
 
 function sheetTitle(sheet: SheetState): string {
-  switch (sheet.kind) {
-    case "new-book":
-      return "Новая книга";
-    case "rename-book":
-      return "Переименовать книгу";
-    case "add-chapter":
-      return "Добавить главу";
-    case "rename-chapter":
-      return "Переименовать главу";
-  }
+  return sheet.kind === "new-book" ? "Новая книга" : "Добавить главу";
 }
 
 function sheetFieldLabel(sheet: SheetState): string {
-  switch (sheet.kind) {
-    case "new-book":
-      return "Название книги";
-    case "rename-book":
-      return "Новое название книги";
-    case "add-chapter":
-      return "Название главы";
-    case "rename-chapter":
-      return "Новое название главы";
-  }
+  return sheet.kind === "new-book" ? "Название книги" : "Название главы";
 }
 
 function sheetPlaceholder(sheet: SheetState): string {
-  return sheet.kind === "new-book" || sheet.kind === "rename-book"
+  return sheet.kind === "new-book"
     ? "Например, «Моя первая книга»"
     : "Например, «Глава 1. Начало»";
 }
 
 function sheetSubmitLabel(sheet: SheetState): string {
-  switch (sheet.kind) {
-    case "new-book":
-      return "Создать";
-    case "rename-book":
-      return "Сохранить";
-    case "add-chapter":
-      return "Добавить главу";
-    case "rename-chapter":
-      return "Сохранить";
-  }
-}
-
-function sheetInitialValue(sheet: SheetState): string {
-  if (sheet.kind === "rename-book") {
-    return sheet.book.title;
-  }
-  if (sheet.kind === "rename-chapter") {
-    return sheet.chapter.title;
-  }
-  return "";
+  return sheet.kind === "new-book" ? "Создать" : "Добавить главу";
 }
 
 function sheetFallbackError(sheet: SheetState): string {
-  switch (sheet.kind) {
-    case "new-book":
-      return CREATE_BOOK_FAILED_MESSAGE;
-    case "rename-book":
-      return RENAME_BOOK_FAILED_MESSAGE;
-    case "add-chapter":
-      return CREATE_CHAPTER_FAILED_MESSAGE;
-    case "rename-chapter":
-      return RENAME_CHAPTER_FAILED_MESSAGE;
-  }
+  return sheet.kind === "new-book"
+    ? CREATE_BOOK_FAILED_MESSAGE
+    : CREATE_CHAPTER_FAILED_MESSAGE;
 }
 
 export interface DeskBooksProps {
   /** Раскрыт ли список `#booklist` (управляет `DeskScreen`). */
   readonly booksOpen: boolean;
+  /** Запрос раскрыть книгу из поиска (T-028). */
+  readonly focusBookRequest?: BookFocusRequest | null | undefined;
   /** Активная книга из `GET /api/session` — фолбэк названия до `GET /api/books`. */
   readonly sessionActiveBook: { readonly id: string; readonly title: string } | null;
   readonly onToggleBooks: () => void;
   readonly onOpenBooks: () => void;
   readonly onCloseBooks: () => void;
+  /** Шторка «Название и действия» книги (T-027). */
+  readonly onOpenBookActions?: (
+    book: ApiBook,
+    trigger: HTMLElement | null,
+  ) => void;
+  /** Шторка «Название и действия» главы (T-027). */
+  readonly onOpenChapterActions?: (
+    book: ApiBook,
+    chapter: ApiChapterSummary,
+    trigger: HTMLElement | null,
+  ) => void;
 }
 
 /**
  * Контейнер книг и глав «Стола» (specs/011-sofia-desk/spec.md FR-3, T-018).
  *
  * Запрашивает `GET /api/books` и структуры книг (`GET /api/books/:bookId/chapters`),
- * показывает облачко `BookCloud` и список `BookList`, а все действия — создание,
- * переименование, удаление, перемещение и открытие главы — выполняет через
- * существующие `BooksApi`/`ChaptersApi` с прежними русскими ошибками,
- * `Idempotency-Key` на создающих запросах, подтверждением удаления и
- * обновлением кэшей `books`/`structure`/`session`/`chapter`.
+ * показывает облачко `BookCloud` и список `BookList`, а действия создания
+ * книги/главы и открытия главы выполняет через существующие `BooksApi`/
+ * `ChaptersApi` с прежними русскими ошибками, `Idempotency-Key` на создающих
+ * запросах и обновлением кэшей `books`/`structure`/`session`/`chapter`.
+ * Переименование, перемещение, удаление и перенос в книгу открывает шторка
+ * действий `ActionSheet` (T-027) из `DeskScreen`.
  */
 export function DeskBooks({
   booksOpen,
+  focusBookRequest = null,
   sessionActiveBook,
   onToggleBooks,
   onOpenBooks,
   onCloseBooks,
+  onOpenBookActions,
+  onOpenChapterActions,
 }: DeskBooksProps): ReactNode {
   const booksApi = useBooksApi();
   const chaptersApi = useChaptersApi();
   const queryClient = useQueryClient();
   const overlays = useDeskOverlays();
   const sheetInputRef = useRef<HTMLInputElement | null>(null);
-  const actionTriggerRef = useRef<HTMLElement | null>(null);
 
   const [expandedBookIds, setExpandedBookIds] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -231,14 +146,10 @@ export function DeskBooks({
   const [sheet, setSheet] = useState<SheetState | null>(null);
   const [sheetValue, setSheetValue] = useState("");
   const [sheetError, setSheetError] = useState<string | undefined>(undefined);
-  const [actionMenu, setActionMenu] = useState<ActionMenuTarget | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
-  const [deleteError, setDeleteError] = useState<string | undefined>(undefined);
   const [actionError, setActionError] = useState<string | undefined>(undefined);
 
   const initializedExpanded = useRef(false);
   const sheetSubmitting = useRef(false);
-  const deleting = useRef(false);
   const actionInFlight = useRef(false);
   const idempotencyKey = useRef<string | null>(null);
 
@@ -275,6 +186,23 @@ export function DeskBooks({
     ? structureById.get(activeBookFromState.id)?.data
     : undefined;
 
+  // Тап по книге в поиске (T-028): раскрываем именно эту книгу, остальные
+  // сворачиваем; до прихода списка книг выбор запоминается для инициализации.
+  useEffect(() => {
+    if (focusBookRequest === null) {
+      return;
+    }
+    setExpandedBookIds((previous) => {
+      if (
+        previous.size === 1 &&
+        previous.has(focusBookRequest.bookId)
+      ) {
+        return previous;
+      }
+      return new Set([focusBookRequest.bookId]);
+    });
+  }, [focusBookRequest]);
+
   // Раскрываем активную книгу после первой загрузки списка (как в макете) и
   // убираем из раскрытых удалённые книги.
   useEffect(() => {
@@ -285,7 +213,15 @@ export function DeskBooks({
     const ids = new Set(currentBooks.map((book) => book.id));
     if (!initializedExpanded.current && ids.size > 0) {
       initializedExpanded.current = true;
-      const first = currentBooks.find((book) => book.isActive) ?? currentBooks[0];
+      const focusedId = focusBookRequest?.bookId;
+      const focused =
+        focusedId !== undefined && ids.has(focusedId)
+          ? currentBooks.find((book) => book.id === focusedId)
+          : undefined;
+      const first =
+        focused ??
+        currentBooks.find((book) => book.isActive) ??
+        currentBooks[0];
       setExpandedBookIds(new Set(first ? [first.id] : []));
       return;
     }
@@ -293,7 +229,7 @@ export function DeskBooks({
       const next = new Set([...previous].filter((id) => ids.has(id)));
       return next.size === previous.size ? previous : next;
     });
-  }, [booksQuery.isSuccess, booksQuery.data]);
+  }, [booksQuery.isSuccess, booksQuery.data, focusBookRequest]);
 
   // После удаления книги её карточка размонтируется (книги больше нет в
   // снимке), и только затем снимаем кэш структуры: удаление запроса у
@@ -344,13 +280,7 @@ export function DeskBooks({
         case "new-book":
           return {
             kind: "new-book",
-            response: await booksApi.create(value, key ?? ""),
-          };
-        case "rename-book":
-          return {
-            kind: "rename-book",
-            bookId: current.book.id,
-            response: await booksApi.rename(current.book.id, value),
+            response: await booksApi.create(value, key),
           };
         case "add-chapter":
           return {
@@ -359,14 +289,8 @@ export function DeskBooks({
             response: await chaptersApi.create(
               current.book.id,
               value,
-              key ?? "",
+              key,
             ),
-          };
-        case "rename-chapter":
-          return {
-            kind: "rename-chapter",
-            bookId: current.bookId,
-            response: await chaptersApi.rename(current.chapter.id, value),
           };
       }
     },
@@ -385,9 +309,6 @@ export function DeskBooks({
           });
           onOpenBooks();
           break;
-        case "rename-book":
-          applyRenamedBook(queryClient, result.response, result.bookId);
-          break;
         case "add-chapter":
           applyStructure(queryClient, result.bookId, result.response.structure);
           setExpandedBookIds((previous) => {
@@ -399,9 +320,6 @@ export function DeskBooks({
             return next;
           });
           break;
-        case "rename-chapter":
-          applyStructure(queryClient, result.bookId, result.response.structure);
-          break;
       }
     },
     onError: (error, variables) => {
@@ -409,28 +327,6 @@ export function DeskBooks({
     },
     onSettled: () => {
       sheetSubmitting.current = false;
-    },
-  });
-
-  const moveMutation = useMutation({
-    mutationFn: ({
-      chapterId,
-      direction,
-    }: {
-      bookId: string;
-      chapterId: string;
-      direction: MoveDirection;
-    }) => chaptersApi.move(chapterId, direction),
-    onSuccess: (response, variables) => {
-      setActionError(undefined);
-      applyStructure(queryClient, variables.bookId, response.structure);
-    },
-    onError: (error) => {
-      setActionError(describeError(error, MOVE_CHAPTER_FAILED_MESSAGE));
-    },
-    onSettled: () => {
-      actionInFlight.current = false;
-      setActionMenu(null);
     },
   });
 
@@ -482,54 +378,8 @@ export function DeskBooks({
     },
   });
 
-  const deleteMutation = useMutation({
-    mutationFn: (target: DeleteTarget) =>
-      target.kind === "book"
-        ? booksApi.remove(target.bookId)
-        : chaptersApi.remove(target.chapterId),
-    onSuccess: (_data, target) => {
-      setDeleteTarget(null);
-      setDeleteError(undefined);
-      setActionError(undefined);
-      if (target.kind === "book") {
-        refreshAfterBookDelete(queryClient, target.bookId);
-      } else {
-        refreshAfterChapterDelete(queryClient, target.bookId, target.chapterId);
-      }
-    },
-    onError: (error, target) => {
-      if (isNotFound(error)) {
-        setDeleteTarget(null);
-        setDeleteError(undefined);
-        setActionError(NOT_FOUND_MESSAGE);
-        if (target.kind === "book") {
-          refreshAfterBookDelete(queryClient, target.bookId);
-        } else {
-          refreshAfterChapterDelete(queryClient, target.bookId, target.chapterId);
-        }
-        return;
-      }
-      setDeleteError(
-        describeError(
-          error,
-          target.kind === "book"
-            ? DELETE_BOOK_FAILED_MESSAGE
-            : DELETE_CHAPTER_FAILED_MESSAGE,
-        ),
-      );
-    },
-    onSettled: () => {
-      deleting.current = false;
-    },
-  });
-
   const sheetPending = sheetMutation.isPending;
-  const deletePending = deleteMutation.isPending;
-  const busy =
-    sheetPending ||
-    deletePending ||
-    moveMutation.isPending ||
-    openChapterMutation.isPending;
+  const busy = sheetPending || openChapterMutation.isPending;
 
   function openSheet(next: SheetState): void {
     if (busy) {
@@ -538,7 +388,7 @@ export function DeskBooks({
     sheetSubmitting.current = false;
     idempotencyKey.current = null;
     setSheet(next);
-    setSheetValue(sheetInitialValue(next));
+    setSheetValue("");
     setSheetError(undefined);
   }
 
@@ -564,35 +414,11 @@ export function DeskBooks({
     if (!sheet || sheetSubmitting.current || busy) {
       return;
     }
-    const needsKey = sheet.kind === "new-book" || sheet.kind === "add-chapter";
-    const key = needsKey
-      ? (idempotencyKey.current ?? newIdempotencyKey())
-      : null;
-    if (key !== null) {
-      idempotencyKey.current = key;
-    }
+    const key = idempotencyKey.current ?? newIdempotencyKey();
+    idempotencyKey.current = key;
     sheetSubmitting.current = true;
     setSheetError(undefined);
     sheetMutation.mutate({ sheet, value: sheetValue, idempotencyKey: key });
-  }
-
-  function openActionMenu(
-    target: ActionMenuTarget,
-    trigger: HTMLElement | null,
-  ): void {
-    if (busy || actionInFlight.current || deleting.current) {
-      return;
-    }
-    actionTriggerRef.current = trigger;
-    setActionError(undefined);
-    setActionMenu(target);
-  }
-
-  function closeActionMenu(): void {
-    if (moveMutation.isPending) {
-      return;
-    }
-    setActionMenu(null);
   }
 
   function handleToggleBook(bookId: string): void {
@@ -610,21 +436,8 @@ export function DeskBooks({
     });
   }
 
-  function handleMove(
-    bookId: string,
-    chapterId: string,
-    direction: MoveDirection,
-  ): void {
-    if (busy || actionInFlight.current || deleting.current) {
-      return;
-    }
-    actionInFlight.current = true;
-    setActionError(undefined);
-    moveMutation.mutate({ bookId, chapterId, direction });
-  }
-
   function handleOpenChapter(book: ApiBook, chapter: ApiChapterSummary): void {
-    if (busy || actionInFlight.current || deleting.current) {
+    if (busy || actionInFlight.current) {
       return;
     }
     actionInFlight.current = true;
@@ -635,136 +448,6 @@ export function DeskBooks({
       chapterTitle: chapter.title,
     });
   }
-
-  function startDelete(target: DeleteTarget): void {
-    if (busy || deleting.current) {
-      return;
-    }
-    setActionError(undefined);
-    setDeleteError(undefined);
-    setDeleteTarget(target);
-  }
-
-  function closeDeleteSheet(): void {
-    if (deleting.current || deleteMutation.isPending) {
-      return;
-    }
-    setDeleteTarget(null);
-    setDeleteError(undefined);
-  }
-
-  function handleDelete(target: DeleteTarget): void {
-    // Синхронный guard и `isPending`: второе «Да» до перерисовки не отправит
-    // второй DELETE.
-    if (deleting.current || busy) {
-      return;
-    }
-    deleting.current = true;
-    setDeleteError(undefined);
-    setActionError(undefined);
-    deleteMutation.mutate(target);
-  }
-
-  // Пункты шторки действий зависят от актуальных данных книги/главы: границы
-  // «Выше»/«Ниже» считаются по упорядоченной структуре, а не по снимку триггера.
-  let actionSheetTitle = "";
-  let actionItems: ActionSheetItem[] = [];
-  if (actionMenu?.kind === "book") {
-    const target = actionMenu;
-    const book = books.find((entry) => entry.id === target.bookId);
-    actionSheetTitle = book?.title ?? target.title;
-    actionItems = [
-      {
-        id: "rename-book",
-        label: "Переименовать",
-        disabled: book === undefined,
-        onSelect: () => {
-          setActionMenu(null);
-          if (book) {
-            openSheet({ kind: "rename-book", book });
-          }
-        },
-      },
-      {
-        id: "delete-book",
-        label: "Удалить",
-        tone: "danger",
-        onSelect: () => {
-          setActionMenu(null);
-          startDelete({
-            kind: "book",
-            bookId: target.bookId,
-            title: actionSheetTitle,
-          });
-        },
-      },
-    ];
-  } else if (actionMenu?.kind === "chapter") {
-    const target = actionMenu;
-    const book = books.find((entry) => entry.id === target.bookId);
-    const structure = book ? structureById.get(book.id)?.data : undefined;
-    const chapters = structure
-      ? [...structure.chapters].sort(
-          (left, right) => left.position - right.position,
-        )
-      : [];
-    const chapter = chapters.find((entry) => entry.id === target.chapterId);
-    const index = chapter
-      ? chapters.findIndex((entry) => entry.id === chapter.id)
-      : -1;
-    actionSheetTitle = chapter?.title ?? target.title;
-    actionItems = [
-      {
-        id: "rename-chapter",
-        label: "Переименовать",
-        disabled: book === undefined || chapter === undefined,
-        onSelect: () => {
-          setActionMenu(null);
-          if (book && chapter) {
-            openSheet({ kind: "rename-chapter", bookId: book.id, chapter });
-          }
-        },
-      },
-      {
-        id: "delete-chapter",
-        label: "Удалить",
-        tone: "danger",
-        disabled: chapter === undefined,
-        onSelect: () => {
-          setActionMenu(null);
-          startDelete({
-            kind: "chapter",
-            bookId: target.bookId,
-            chapterId: target.chapterId,
-            title: actionSheetTitle,
-          });
-        },
-      },
-      {
-        id: "move-up",
-        label: "Выше",
-        disabled: index <= 0,
-        onSelect: () => {
-          handleMove(target.bookId, target.chapterId, "up");
-        },
-      },
-      {
-        id: "move-down",
-        label: "Ниже",
-        disabled: index < 0 || index >= chapters.length - 1,
-        onSelect: () => {
-          handleMove(target.bookId, target.chapterId, "down");
-        },
-      },
-    ];
-  }
-
-  const deleteSheetTitle =
-    deleteTarget === null
-      ? ""
-      : deleteTarget.kind === "book"
-        ? "Удалить книгу"
-        : "Удалить главу";
 
   const cloudBook: ApiBook | null =
     activeBookFromState ??
@@ -833,6 +516,7 @@ export function DeskBooks({
       <div
         id="booklist"
         className="desk-booklist"
+        data-desk-scroll="booklist"
         hidden={!booksOpen}
         aria-label={DESK_BOOKLIST_TITLE}
       >
@@ -847,22 +531,11 @@ export function DeskBooks({
           disabled={busy}
           onToggleBook={handleToggleBook}
           onOpenBookActions={(book, trigger) => {
-            openActionMenu(
-              { kind: "book", bookId: book.id, title: book.title },
-              trigger,
-            );
+            onOpenBookActions?.(book, trigger);
           }}
           onOpenChapter={handleOpenChapter}
           onOpenChapterActions={(book, chapter, trigger) => {
-            openActionMenu(
-              {
-                kind: "chapter",
-                bookId: book.id,
-                chapterId: chapter.id,
-                title: chapter.title,
-              },
-              trigger,
-            );
+            onOpenChapterActions?.(book, chapter, trigger);
           }}
           onAddChapter={(book) => {
             openSheet({ kind: "add-chapter", book });
@@ -872,15 +545,6 @@ export function DeskBooks({
           }}
         />
       </div>
-
-      <ActionSheet
-        open={actionMenu !== null}
-        title={actionSheetTitle}
-        items={actionItems}
-        onClose={closeActionMenu}
-        pending={moveMutation.isPending}
-        returnFocusRef={actionTriggerRef}
-      />
 
       <BottomSheet
         open={sheet !== null}
@@ -918,34 +582,6 @@ export function DeskBooks({
               </Button>
             </div>
           </form>
-        ) : null}
-      </BottomSheet>
-
-      <BottomSheet
-        open={deleteTarget !== null}
-        title={deleteSheetTitle}
-        onClose={closeDeleteSheet}
-      >
-        {deleteTarget !== null ? (
-          <>
-            {deleteError !== undefined ? (
-              <p className="field__error" role="alert">
-                {deleteError}
-              </p>
-            ) : null}
-            <InlineConfirm
-              ariaLabel={
-                deleteTarget.kind === "book"
-                  ? `Удаление книги «${deleteTarget.title}»`
-                  : `Удаление главы «${deleteTarget.title}»`
-              }
-              pending={deletePending}
-              onConfirm={() => {
-                handleDelete(deleteTarget);
-              }}
-              onCancel={closeDeleteSheet}
-            />
-          </>
         ) : null}
       </BottomSheet>
 

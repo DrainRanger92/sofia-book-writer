@@ -38,6 +38,7 @@ import {
 import { EmptyState, ErrorState, Loading } from "../components/States";
 import { describeError } from "../lib/errors";
 import { newIdempotencyKey } from "../lib/uuid";
+import { useDeskDrag } from "./drag/useDeskDrag";
 import { useDeskOverlays } from "./DeskOverlayStack";
 import { applySheetUpdate, invalidateSheets } from "./sheetCache";
 
@@ -173,9 +174,16 @@ interface SheetCardProps {
     item: DictationTextListItem,
     trigger: HTMLButtonElement,
   ) => void;
+  readonly onOpenActions?:
+    | ((item: DictationTextListItem, trigger: HTMLElement | null) => void)
+    | undefined;
 }
 
-function SheetCard({ item, onOpen }: SheetCardProps): ReactNode {
+function SheetCard({
+  item,
+  onOpen,
+  onOpenActions,
+}: SheetCardProps): ReactNode {
   const api = useDictationTextsApi();
   const queryClient = useQueryClient();
   const [retrying, setRetrying] = useState(false);
@@ -191,7 +199,23 @@ function SheetCard({ item, onOpen }: SheetCardProps): ReactNode {
     };
   }, []);
 
+  const openButtonRef = useRef<HTMLButtonElement | null>(null);
   const title = sheetTitle(item);
+  const { triggerProps } = useDeskDrag({
+    kind: "sheet",
+    id: item.id,
+    title,
+    onOpen: (trigger) => {
+      onOpenActions?.(item, trigger);
+    },
+    primaryAction: () => {
+      const trigger = openButtonRef.current;
+      if (trigger) {
+        onOpen(item, trigger);
+      }
+    },
+    hasPrimaryAction: true,
+  });
   const formatting =
     item.formatStatus === "queued" || item.formatStatus === "running";
   const failed = item.formatStatus === "failed";
@@ -257,8 +281,12 @@ function SheetCard({ item, onOpen }: SheetCardProps): ReactNode {
       >
         <button
           type="button"
-          className="desk-sheets__open"
+          ref={openButtonRef}
+          className="desk-sheets__open long-press-target"
           aria-label={`Открыть лист «${title}»`}
+          data-drag="sheet"
+          data-id={item.id}
+          {...triggerProps}
           onClick={(event) => {
             event.stopPropagation();
             onOpen(item, event.currentTarget);
@@ -308,6 +336,10 @@ export interface SheetsRibbonProps {
   readonly open: boolean;
   /** Тап по кнопке «Листы»: раскрыть/свернуть панель. */
   readonly onToggle: () => void;
+  /** Долгое нажатие/контекстное меню карточки листа (T-027). */
+  readonly onOpenActions?:
+    | ((item: DictationTextListItem, trigger: HTMLElement | null) => void)
+    | undefined;
 }
 
 /**
@@ -318,6 +350,7 @@ export interface SheetsRibbonProps {
 export function SheetsRibbon({
   open,
   onToggle,
+  onOpenActions,
 }: SheetsRibbonProps): ReactNode {
   const api = useDictationTextsApi();
   const overlays = useDeskOverlays();
@@ -386,7 +419,12 @@ export function SheetsRibbon({
             <h3 className="desk-sheets__group-title">{group.label}</h3>
             <ul className="desk-sheets__list" aria-label={group.label}>
               {group.items.map((item) => (
-                <SheetCard key={item.id} item={item} onOpen={openSheet} />
+                <SheetCard
+                  key={item.id}
+                  item={item}
+                  onOpen={openSheet}
+                  onOpenActions={onOpenActions}
+                />
               ))}
             </ul>
           </section>
@@ -404,6 +442,7 @@ export function SheetsRibbon({
       <div
         id="sheets"
         className="desk-tray__panel"
+        data-desk-scroll="sheets"
         hidden={!open}
         aria-label={DESK_TRAY_LABEL}
       >

@@ -1,0 +1,638 @@
+/**
+ * Drop-действия главы «Стола» (specs/011-sofia-desk/spec.md FR-7, plan.md
+ * §2.7, T-031).
+ *
+ * - drop на строку главы своей книги (`ins-before`/`ins-after`) переставляет
+ *   главу существующим `POST /api/chapters/:chapterId/move` (несколько шагов
+ *   по одному, пока порядок не станет целевым); при исходной позиции запросов
+ *   нет, при ошибке кэши не меняются, а частичный сбой откатывается обратно;
+ * - drop на другую книгу (карточку книги или её главу) вызывает
+ *   `POST /api/chapters/:chapterId/move-to-book` с `Idempotency-Key`,
+ *   переносит главу в конец и показывает тост «Глава перенесена в «<книга>»»;
+ * - drop на ленту «Листы» (`drafts`) вызывает
+ *   `POST /api/chapters/:chapterId/to-sheet` (`removeChapter: true`), кладёт
+ *   лист в ленту и показывает тост «Глава вернулась в листы» с «Отменить»
+ *   (6,5 с), откат идёт через `POST /api/operations/:id/undo`;
+ * - drop в корзину открывает подтверждение «Удалить «…»?» с «Отмена»/
+ *   «Удалить»; удаление без отката — только после подтверждения.
+ *
+ * Повторный drop во время запроса блокируется синхронным guard-ом, ключ
+ * идемпотентности переноса/возврата живёт на попытку и переиспользуется при
+ * повторе после ошибки/`409`/сети, чтобы не создать дублей. Ошибки показывают
+ * русский текст и не теряют текст главы/листа; разметка — только React-узлы.
+ */
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import type {
+  ChapterStructure,
+  ChapterToSheetResponse,
+} from "@contracts";
+import { useAttachmentsApi, useChaptersApi } from "../api/context";
+import { queryKeys } from "../api/query";
+import {
+  TOAST_ACTION_DURATION_MS,
+  type ToastMessage,
+} from "../components/ToastHost";
+import { describeError, isNotFound } from "../lib/errors";
+import { newIdempotencyKey } from "../lib/uuid";
+import {
+  ACTION_SHEET_CANCEL_LABEL,
+  ACTION_SHEET_DELETE_CHAPTER_FAILED_MESSAGE,
+  ACTION_SHEET_DELETE_LABEL,
+  ACTION_SHEET_DELETED_TOAST,
+  ACTION_SHEET_MOVE_DOWN_TOAST,
+  ACTION_SHEET_MOVE_FAILED_MESSAGE,
+  ACTION_SHEET_MOVE_UP_TOAST,
+  ACTION_SHEET_NOT_FOUND_MESSAGE,
+  ACTION_SHEET_TO_SHEET_FAILED_MESSAGE,
+  ACTION_SHEET_TO_SHEET_TOAST,
+  ACTION_SHEET_TO_SHEET_UNDO_DONE_TOAST,
+  ACTION_SHEET_TO_SHEET_UNDO_FAILED_MESSAGE,
+  ACTION_SHEET_TO_SHEET_UNDO_LABEL,
+} from "./ActionSheet";
+import {
+  applyChapterDeleted,
+  applyChapterMovedToBook,
+  applyChapterReordered,
+  applyChapterToSheetSuccess,
+  applyChapterToSheetUndo,
+} from "./actionCache";
+import type {
+  DeskDropResult,
+  DeskInsertSide,
+} from "./drag";
+import { isDeskInsertSide } from "./drag";
+import {
+  MOVE_BOOK_MOVE_FAILED_MESSAGE,
+  MOVE_BOOK_RETRY_LABEL,
+  moveBookToastText,
+} from "./MoveBookSheet";
+import type { PushDeskToast } from "./attachFlow";
+import { DropDeleteConfirm } from "./DropDeleteConfirm";
+
+export const CHAPTER_DROP_RETRY_LABEL = MOVE_BOOK_RETRY_LABEL;
+export const CHAPTER_DROP_DELETE_LABEL = ACTION_SHEET_DELETE_LABEL;
+export const CHAPTER_DROP_CANCEL_LABEL = ACTION_SHEET_CANCEL_LABEL;
+export const CHAPTER_DROP_DELETED_TOAST = ACTION_SHEET_DELETED_TOAST;
+export const CHAPTER_DROP_DELETE_FAILED_MESSAGE =
+  ACTION_SHEET_DELETE_CHAPTER_FAILED_MESSAGE;
+export const CHAPTER_DROP_FALLBACK_TITLE = "Глава";
+
+/** Текст подтверждения удаления главы после drop в корзину: «Удалить «…»?». */
+export function chapterDeleteConfirmMessage(title: string): string {
+  return `Удалить «${title}»?`;
+}
+
+export interface ChapterReorderPlan {
+  readonly desiredOrder: readonly string[];
+  readonly direction: "up" | "down";
+  readonly steps: number;
+}
+
+/**
+ * Чистый план перестановки: куда встанет глава при drop до/после целевой.
+ * `null` — исходная позиция (порядок не меняется) или неизвестные id.
+ */
+export function planChapterReorder(
+  chapterIds: readonly string[],
+  sourceId: string,
+  targetId: string,
+  insert: DeskInsertSide,
+): ChapterReorderPlan | null {
+  if (sourceId === targetId) {
+    return null;
+  }
+  const sourceIndex = chapterIds.indexOf(sourceId);
+  if (sourceIndex < 0 || chapterIds.indexOf(targetId) < 0) {
+    return null;
+  }
+  const withoutSource = chapterIds.filter((id) => id !== sourceId);
+  const targetIndex = withoutSource.indexOf(targetId);
+  if (targetIndex < 0) {
+    return null;
+  }
+  const insertAt = targetIndex + (insert === "after" ? 1 : 0);
+  const desired = [...withoutSource];
+  desired.splice(insertAt, 0, sourceId);
+  if (desired.every((id, index) => id === chapterIds[index])) {
+    return null;
+  }
+  const finalIndex = desired.indexOf(sourceId);
+  const steps = Math.abs(finalIndex - sourceIndex);
+  if (steps === 0) {
+    return null;
+  }
+  return {
+    desiredOrder: desired,
+    direction: finalIndex < sourceIndex ? "up" : "down",
+    steps,
+  };
+}
+
+function bookIdFromElement(element: HTMLElement | null | undefined): string | null {
+  const value = element?.closest<HTMLElement>("[data-book-id]")?.dataset.bookId;
+  const trimmed = value?.trim() ?? "";
+  return trimmed === "" ? null : trimmed;
+}
+
+function findChapterInStructures(
+  queryClient: QueryClient,
+  chapterId: string,
+): { readonly bookId: string; readonly title: string } | null {
+  for (const query of queryClient
+    .getQueryCache()
+    .findAll({ queryKey: ["structure"] })) {
+    const structure = query.state.data as ChapterStructure | undefined;
+    if (structure === undefined || structure === null) {
+      continue;
+    }
+    const chapter = structure.chapters.find((entry) => entry.id === chapterId);
+    if (chapter !== undefined) {
+      return { bookId: structure.book.id, title: chapter.title };
+    }
+  }
+  return null;
+}
+
+function resolveChapterBookId(
+  queryClient: QueryClient,
+  chapterId: string,
+  element: HTMLElement | null | undefined,
+): string | null {
+  return bookIdFromElement(element) ?? findChapterInStructures(queryClient, chapterId)?.bookId ?? null;
+}
+
+function resolveChapterTitle(
+  queryClient: QueryClient,
+  chapterId: string,
+  fallback: string | null | undefined,
+): string {
+  const fromItem = fallback?.trim() ?? "";
+  if (fromItem !== "") {
+    return fromItem;
+  }
+  const fromCache = findChapterInStructures(queryClient, chapterId)?.title.trim() ?? "";
+  return fromCache === "" ? CHAPTER_DROP_FALLBACK_TITLE : fromCache;
+}
+
+interface PendingChapterDelete {
+  readonly chapterId: string;
+  readonly bookId: string | null;
+  readonly title: string;
+}
+
+export interface ChapterDropActionsOptions {
+  readonly pushToast: PushDeskToast;
+}
+
+export interface ChapterDropActions {
+  readonly handleDrop: (result: DeskDropResult) => void;
+  /** Панель подтверждения удаления для слота `#confirm` (или `null`). */
+  readonly deleteConfirm: ReactNode;
+}
+
+export function useChapterDropActions({
+  pushToast,
+}: ChapterDropActionsOptions): ChapterDropActions {
+  const chaptersApi = useChaptersApi();
+  const attachmentsApi = useAttachmentsApi();
+  const queryClient = useQueryClient();
+
+  const mountedRef = useRef(true);
+  const reorderInFlightRef = useRef(new Set<string>());
+  const moveBookInFlightRef = useRef(new Set<string>());
+  const moveBookKeysRef = useRef(new Map<string, string>());
+  const toSheetInFlightRef = useRef(new Set<string>());
+  const toSheetKeysRef = useRef(new Map<string, string>());
+  const undoingRef = useRef(new Set<string>());
+  const pendingDeleteRef = useRef<PendingChapterDelete | null>(null);
+  const deletingRef = useRef(false);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const moveBookAttemptRef = useRef<(chapterId: string, targetBookId: string) => void>(
+    () => undefined,
+  );
+  const toSheetAttemptRef = useRef<(chapterId: string) => void>(() => undefined);
+
+  const [pendingDelete, setPendingDelete] =
+    useState<PendingChapterDelete | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const notify = useCallback(
+    (toast: Omit<ToastMessage, "id">): void => {
+      if (mountedRef.current) {
+        pushToast(toast);
+      }
+    },
+    [pushToast],
+  );
+
+  const reorderChapter = useCallback(
+    (
+      chapterId: string,
+      bookId: string,
+      targetId: string,
+      insert: DeskInsertSide,
+    ): void => {
+      if (reorderInFlightRef.current.has(chapterId)) {
+        return;
+      }
+      reorderInFlightRef.current.add(chapterId);
+      void (async () => {
+        let completed = 0;
+        let direction: "up" | "down" | null = null;
+        let affectedIds: readonly string[] = [];
+        try {
+          let structure = queryClient.getQueryData<ChapterStructure>(
+            queryKeys.structure(bookId),
+          );
+          if (structure === undefined) {
+            try {
+              structure = await chaptersApi.structure(bookId);
+            } catch (failure) {
+              notify(
+                {
+                  tone: "error",
+                  text: describeError(failure, ACTION_SHEET_MOVE_FAILED_MESSAGE),
+                },
+              );
+              return;
+            }
+          }
+          const ordered = [...structure.chapters]
+            .sort((left, right) => left.position - right.position)
+            .map((chapter) => chapter.id);
+          const plan = planChapterReorder(ordered, chapterId, targetId, insert);
+          if (plan === null) {
+            return;
+          }
+          direction = plan.direction;
+          affectedIds = plan.desiredOrder;
+          let lastStructure: ChapterStructure | null = null;
+          for (let step = 0; step < plan.steps; step += 1) {
+            const response = await chaptersApi.move(chapterId, plan.direction);
+            lastStructure = response.structure;
+            completed += 1;
+          }
+          if (lastStructure !== null) {
+            applyChapterReordered(queryClient, lastStructure);
+            notify({
+              text:
+                plan.direction === "up"
+                  ? ACTION_SHEET_MOVE_UP_TOAST
+                  : ACTION_SHEET_MOVE_DOWN_TOAST,
+            });
+          }
+        } catch (failure) {
+          // Частичный сбой многошаговой перестановки откатываем обратными
+          // шагами, чтобы данные книги остались прежними (best effort).
+          let rollbackFailed = false;
+          if (completed > 0 && direction !== null) {
+            const opposite = direction === "up" ? "down" : "up";
+            for (let step = 0; step < completed; step += 1) {
+              try {
+                await chaptersApi.move(chapterId, opposite);
+              } catch {
+                rollbackFailed = true;
+                break;
+              }
+            }
+          }
+          if (rollbackFailed) {
+            // Сервер мог остаться в промежуточном порядке: кэш структуры и
+            // затронутых глав не совпадает с ним, перечитываем с сервера.
+            void queryClient.invalidateQueries({
+              queryKey: queryKeys.structure(bookId),
+            });
+            void queryClient.invalidateQueries({
+              queryKey: queryKeys.session,
+            });
+            for (const id of affectedIds) {
+              void queryClient.invalidateQueries({
+                queryKey: queryKeys.chapter(id),
+              });
+            }
+          }
+          notify({
+            tone: "error",
+            text: describeError(failure, ACTION_SHEET_MOVE_FAILED_MESSAGE),
+          });
+        } finally {
+          reorderInFlightRef.current.delete(chapterId);
+        }
+      })();
+    },
+    [chaptersApi, notify, queryClient],
+  );
+
+  const attemptMoveToBook = useCallback(
+    (chapterId: string, targetBookId: string): void => {
+      const inFlightKey = `${chapterId}:${targetBookId}`;
+      if (moveBookInFlightRef.current.has(inFlightKey)) {
+        return;
+      }
+      moveBookInFlightRef.current.add(inFlightKey);
+      let key = moveBookKeysRef.current.get(inFlightKey);
+      if (key === undefined) {
+        key = newIdempotencyKey();
+        moveBookKeysRef.current.set(inFlightKey, key);
+      }
+      const requestKey = key;
+      void (async () => {
+        try {
+          const response = await chaptersApi.moveToBook(
+            chapterId,
+            targetBookId,
+            requestKey,
+          );
+          moveBookKeysRef.current.delete(inFlightKey);
+          applyChapterMovedToBook(queryClient, response);
+          notify({
+            text: moveBookToastText(response.targetBook.book.title),
+          });
+        } catch (failure) {
+          notify({
+            tone: "error",
+            text: describeError(failure, MOVE_BOOK_MOVE_FAILED_MESSAGE),
+            actionLabel: CHAPTER_DROP_RETRY_LABEL,
+            onAction: () => {
+              moveBookAttemptRef.current(chapterId, targetBookId);
+            },
+          });
+        } finally {
+          moveBookInFlightRef.current.delete(inFlightKey);
+        }
+      })();
+    },
+    [chaptersApi, notify, queryClient],
+  );
+  moveBookAttemptRef.current = attemptMoveToBook;
+
+  const attemptToSheet = useCallback(
+    (chapterId: string): void => {
+      if (toSheetInFlightRef.current.has(chapterId)) {
+        return;
+      }
+      toSheetInFlightRef.current.add(chapterId);
+      let key = toSheetKeysRef.current.get(chapterId);
+      if (key === undefined) {
+        key = newIdempotencyKey();
+        toSheetKeysRef.current.set(chapterId, key);
+      }
+      const requestKey = key;
+      void (async () => {
+        try {
+          const response: ChapterToSheetResponse = await chaptersApi.toSheet(
+            chapterId,
+            true,
+            requestKey,
+          );
+          toSheetKeysRef.current.delete(chapterId);
+          applyChapterToSheetSuccess(queryClient, response, chapterId);
+          notify({
+            text: ACTION_SHEET_TO_SHEET_TOAST,
+            actionLabel: ACTION_SHEET_TO_SHEET_UNDO_LABEL,
+            durationMs: TOAST_ACTION_DURATION_MS,
+            onAction: () => {
+              const operationId = response.operationId;
+              if (undoingRef.current.has(operationId)) {
+                return;
+              }
+              undoingRef.current.add(operationId);
+              void (async () => {
+                try {
+                  const undoResponse = await attachmentsApi.undo(
+                    operationId,
+                    newIdempotencyKey(),
+                  );
+                  applyChapterToSheetUndo(
+                    queryClient,
+                    undoResponse,
+                    response.text.id,
+                  );
+                  notify({ text: ACTION_SHEET_TO_SHEET_UNDO_DONE_TOAST });
+                } catch (failure) {
+                  notify({
+                    tone: "error",
+                    text: describeError(
+                      failure,
+                      ACTION_SHEET_TO_SHEET_UNDO_FAILED_MESSAGE,
+                    ),
+                  });
+                } finally {
+                  undoingRef.current.delete(operationId);
+                }
+              })();
+            },
+          });
+        } catch (failure) {
+          notify({
+            tone: "error",
+            text: describeError(
+              failure,
+              ACTION_SHEET_TO_SHEET_FAILED_MESSAGE,
+            ),
+            actionLabel: CHAPTER_DROP_RETRY_LABEL,
+            onAction: () => {
+              toSheetAttemptRef.current(chapterId);
+            },
+          });
+        } finally {
+          toSheetInFlightRef.current.delete(chapterId);
+        }
+      })();
+    },
+    [attachmentsApi, chaptersApi, notify, queryClient],
+  );
+  toSheetAttemptRef.current = attemptToSheet;
+
+  const openDeleteConfirm = useCallback(
+    (chapterId: string, bookId: string | null, title: string, source: HTMLElement | undefined): void => {
+      if (pendingDeleteRef.current !== null || deletingRef.current) {
+        return;
+      }
+      const active =
+        source ??
+        (typeof document !== "undefined" &&
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null);
+      returnFocusRef.current = active;
+      const next: PendingChapterDelete = { chapterId, bookId, title };
+      pendingDeleteRef.current = next;
+      setDeleteError(null);
+      setPendingDelete(next);
+    },
+    [],
+  );
+
+  const cancelDelete = useCallback((): void => {
+    if (deletingRef.current) {
+      return;
+    }
+    pendingDeleteRef.current = null;
+    setPendingDelete(null);
+    setDeleteError(null);
+  }, []);
+
+  const confirmDelete = useCallback((): void => {
+    const current = pendingDeleteRef.current;
+    if (current === null || deletingRef.current) {
+      return;
+    }
+    deletingRef.current = true;
+    setDeleting(true);
+    setDeleteError(null);
+    void (async () => {
+      try {
+        await chaptersApi.remove(current.chapterId);
+        applyChapterDeleted(queryClient, current.bookId, current.chapterId);
+        pendingDeleteRef.current = null;
+        if (mountedRef.current) {
+          setPendingDelete(null);
+          setDeleteError(null);
+          pushToast({ text: CHAPTER_DROP_DELETED_TOAST });
+        }
+      } catch (failure) {
+        if (!mountedRef.current) {
+          return;
+        }
+        if (isNotFound(failure)) {
+          applyChapterDeleted(queryClient, current.bookId, current.chapterId);
+          pendingDeleteRef.current = null;
+          setPendingDelete(null);
+          setDeleteError(null);
+          pushToast({
+            tone: "error",
+            text: ACTION_SHEET_NOT_FOUND_MESSAGE,
+          });
+        } else {
+          setDeleteError(
+            describeError(failure, CHAPTER_DROP_DELETE_FAILED_MESSAGE),
+          );
+        }
+      } finally {
+        deletingRef.current = false;
+        if (mountedRef.current) {
+          setDeleting(false);
+        }
+      }
+    })();
+  }, [chaptersApi, pushToast, queryClient]);
+
+  const handleDrop = useCallback(
+    (result: DeskDropResult): void => {
+      const { item, drop } = result;
+      if (item.kind !== "chapter") {
+        return;
+      }
+      const chapterId = item.id.trim();
+      if (chapterId === "") {
+        return;
+      }
+
+      if (drop.zone === "drafts") {
+        attemptToSheet(chapterId);
+        return;
+      }
+
+      if (drop.zone === "trash") {
+        const bookId = resolveChapterBookId(queryClient, chapterId, result.source);
+        const title = resolveChapterTitle(queryClient, chapterId, item.title);
+        openDeleteConfirm(chapterId, bookId, title, result.source);
+        return;
+      }
+
+      if (drop.zone === "book") {
+        const targetBookId = drop.id?.trim() ?? "";
+        if (targetBookId === "") {
+          return;
+        }
+        const sourceBookId = resolveChapterBookId(
+          queryClient,
+          chapterId,
+          result.source,
+        );
+        if (sourceBookId === targetBookId) {
+          return;
+        }
+        attemptMoveToBook(chapterId, targetBookId);
+        return;
+      }
+
+      if (drop.zone === "chapter") {
+        const targetId = drop.id?.trim() ?? "";
+        if (targetId === "" || targetId === chapterId) {
+          return;
+        }
+        const sourceBookId = resolveChapterBookId(
+          queryClient,
+          chapterId,
+          result.source,
+        );
+        const targetBookId = resolveChapterBookId(
+          queryClient,
+          targetId,
+          drop.element,
+        );
+        if (targetBookId === null) {
+          notify({
+            tone: "error",
+            text: ACTION_SHEET_MOVE_FAILED_MESSAGE,
+          });
+          return;
+        }
+        if (sourceBookId !== null && sourceBookId !== targetBookId) {
+          attemptMoveToBook(chapterId, targetBookId);
+          return;
+        }
+        const insert = drop.insert;
+        if (!isDeskInsertSide(insert)) {
+          return;
+        }
+        if (sourceBookId === null) {
+          return;
+        }
+        reorderChapter(chapterId, sourceBookId, targetId, insert);
+        return;
+      }
+    },
+    [
+      attemptMoveToBook,
+      attemptToSheet,
+      notify,
+      openDeleteConfirm,
+      queryClient,
+      reorderChapter,
+    ],
+  );
+
+  const deleteConfirm =
+    pendingDelete === null ? null : (
+      <DropDeleteConfirm
+        message={chapterDeleteConfirmMessage(pendingDelete.title)}
+        confirmLabel={CHAPTER_DROP_DELETE_LABEL}
+        cancelLabel={CHAPTER_DROP_CANCEL_LABEL}
+        pending={deleting}
+        error={deleteError}
+        returnFocusRef={returnFocusRef}
+        onConfirm={confirmDelete}
+        onCancel={cancelDelete}
+      />
+    );
+
+  return { handleDrop, deleteConfirm };
+}

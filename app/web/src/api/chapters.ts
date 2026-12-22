@@ -19,7 +19,10 @@ import type {
   ChapterTextEditRequest,
   ChapterTextEditResponse,
   ChapterTextResponse,
+  ChapterToSheetResponse,
   MoveChapterRequest,
+  MoveChapterToBookResponse,
+  MoveChapterToBookRequest,
 } from "@contracts";
 import { BOOKS_PATH } from "./books";
 import {
@@ -59,6 +62,16 @@ export function chapterMovePath(chapterId: string): string {
 /** `POST /api/chapters/:chapterId/activate`: выбор активной главы книги. */
 export function chapterActivatePath(chapterId: string): string {
   return `${chapterPath(chapterId)}/activate`;
+}
+
+/** `POST /api/chapters/:chapterId/move-to-book`: перенос главы в книгу. */
+export function chapterMoveToBookPath(chapterId: string): string {
+  return `${chapterPath(chapterId)}/move-to-book`;
+}
+
+/** `POST /api/chapters/:chapterId/to-sheet`: возврат главы листом. */
+export function chapterToSheetPath(chapterId: string): string {
+  return `${chapterPath(chapterId)}/to-sheet`;
 }
 
 export interface ChaptersApi {
@@ -101,6 +114,28 @@ export interface ChaptersApi {
     direction: MoveDirection,
     options?: RequestOptions,
   ): Promise<ChapterStructureResponse>;
+  /**
+   * `POST /api/chapters/:chapterId/move-to-book`: переносит главу в конец
+   * целевой книги и перенумеровывает обе книги. Ключ идемпотентности
+   * обязателен; повтор возвращает сохранённый ответ без второго переноса.
+   */
+  moveToBook(
+    chapterId: string,
+    targetBookId: string,
+    idempotencyKey: string,
+    options?: RequestOptions,
+  ): Promise<MoveChapterToBookResponse>;
+  /**
+   * `POST /api/chapters/:chapterId/to-sheet`: возвращает главу листом
+   * (`removeChapter` удаляет главу и перенумеровывает книгу). Ключ
+   * идемпотентности обязателен; ответ содержит `operationId` для отката.
+   */
+  toSheet(
+    chapterId: string,
+    removeChapter: boolean,
+    idempotencyKey: string,
+    options?: RequestOptions,
+  ): Promise<ChapterToSheetResponse>;
   /** `POST /api/chapters/:chapterId/activate`: активная глава этой книги. */
   activate(
     chapterId: string,
@@ -161,8 +196,37 @@ export function createChaptersApi(client: ApiClient): ChaptersApi {
         { direction },
         options,
       ),
+    moveToBook: (
+      chapterId,
+      targetBookId,
+      idempotencyKey,
+      options = {},
+    ) => {
+      const body: MoveChapterToBookRequest = { targetBookId };
+      return client.post<MoveChapterToBookResponse>(
+        chapterMoveToBookPath(chapterId),
+        body,
+        {
+          ...options,
+          headers: { [IDEMPOTENCY_HEADER]: idempotencyKey },
+        },
+      );
+    },
+    toSheet: (chapterId, removeChapter, idempotencyKey, options = {}) =>
+      client.post<ChapterToSheetResponse>(
+        chapterToSheetPath(chapterId),
+        { removeChapter },
+        {
+          ...options,
+          headers: { [IDEMPOTENCY_HEADER]: idempotencyKey },
+        },
+      ),
     activate: (chapterId, options = {}) =>
-      client.post<ChapterActivatedResponse>(chapterActivatePath(chapterId), undefined, options),
+      client.post<ChapterActivatedResponse>(
+        chapterActivatePath(chapterId),
+        undefined,
+        options,
+      ),
     remove: (chapterId, options = {}) =>
       client.delete<void>(chapterPath(chapterId), options),
   };

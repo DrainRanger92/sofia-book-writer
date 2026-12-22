@@ -193,8 +193,47 @@ description: Каркас «Стола» и его оверлеи — DeskScreen
   95–105 шагов (T-026 30,64M); «Ожидаемого объёма» нет 81 задачу подряд
   (факты `222`–`224`).
 
+## Механика T-027…T-031 (цикл 54)
+
+- **Шторка действий:** `ActionSheet.tsx` (852) — название/«Сохранить»,
+  «Отправить в чат», для главы «Выше»/«Ниже»/«В книгу…»/«Вернуть в листы»
+  (доступная без drag альтернатива), danger-ghost «Удалить» с одним
+  подтверждением; `MoveBookSheet.tsx` (267) — список других книг,
+  `move-to-book` с `Idempotency-Key`; `actionCache.ts` (365) — обновление
+  `books`/`structure`/`session`/`chapter`/ленты/поиска после переноса,
+  возврата листом (`to-sheet` → тост «Отменить» 6,5 с → `undo`) и отката.
+- **Поиск:** `SearchOverlay.tsx` (369) + `api/search.ts` (37, `GET /api/search?q=`,
+  `["search", q]`): чипы ≥36 px, debounce 250 мс + отмена
+  `AbortSignal`, группы «Листы/Главы/Книги» в порядке сервера без клиентской
+  фильтрации, тег «по смыслу» только при `semantic: true`, пусто/ошибка/повтор
+  с сохранением запроса, глубокая ссылка `/search?q=`, открытие книги на
+  «Столе».
+- **Drag-and-drop:** `drag/*` — чистый `dragGeometry.ts` (8 px/520 ms, ghost
+  −46 px, 7 зон, `ins-before/after`, автопрокрутка), `DeskDragContext`/
+  `DragLayer` (портальный ghost без `drag-src`/inline-`opacity`, корзина
+  `right:104px`, «в чат»), `useDeskDrag`; `use-long-press.ts` расширен и
+  фильтрует события по `pointerId`; `sheetDropActions.tsx` (349) и
+  `chapterDropActions.tsx` (638) с общим `onDrop` в `DeskScreen`, синхронными
+  guard-ами, `Idempotency-Key`, `undo`/подтверждением, обновлением кэшей
+  (включая инвалидацию при сбое отката `move`); общие `DropDeleteConfirm.tsx`
+  (79), `focusFallback.ts` (45), `useReturnFocus.ts` (66),
+  `useDeskToast.tsx` (49). Правила механики — скил `desk-drag-drop`.
+- **Границы:** сервер не менялся; старые экраны и `/` работают до T-033.
+  Впереди T-032 (офлайн-UI/очередь), T-033 (cutover `/` → «Стол» + удаление
+  старой оболочки), T-034 (финальная сверка). Долги: `AiEditOverlay.clearPreview()`
+  без `reject` старого `editId` (цикл 53), `git add -N` в
+  одном шаге с новым файлом.
+- **Бюджет (цикл 54):** шторка действий/перенос/возврат 40–46M dev / 115–130
+  шагов (T-027 43,55M); поиск 28–32M / 105–115 (T-028 30,04M); drag-механика
+  14–16M / 70–80 (T-029 14,29M); drop-действия листа 24–28M / 90–100 (T-030
+  25,56M); drop-действия главы 16–18M / 70–80 (T-031 16,78M, ярлык `S`);
+  ревью батча 50 файлов / 29 новых / 14k строк — 13–15M / 80–90 шагов за
+  раунд + фикс 6–8M, при втором `ISSUES` ещё 10–12M + 3–4M (факты `225`–`227`,
+  ADR-108).
+
 ## Связано
 
-Факты `208`–`221`, ADR-101…ADR-106; скилы `offline-outbox`, `mockup-parity`,
-`tma-screen`, `presentational-boundary`, `css-contract-gates`, `review-scope`,
-`readonly-review`, `spec-planning`, `edit-batching`, `intake`.
+Факты `208`–`227`, ADR-101…ADR-108; скилы `desk-drag-drop`, `offline-outbox`,
+`mockup-parity`, `tma-screen`, `presentational-boundary`,
+`css-contract-gates`, `review-scope`, `readonly-review`, `spec-planning`,
+`edit-batching`, `intake`.

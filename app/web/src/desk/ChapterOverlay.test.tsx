@@ -78,7 +78,6 @@ interface HarnessProps {
   readonly openTitle?: string;
   readonly fetchImpl?: typeof fetch | undefined;
   readonly queryClient?: ReturnType<typeof createAppQueryClient>;
-  readonly onToast?: (text: string) => void;
   readonly telegram?: ControllableTelegram;
 }
 
@@ -116,7 +115,6 @@ function Harness({
   openTitle = CHAPTER_TITLE,
   fetchImpl,
   queryClient,
-  onToast,
   telegram: telegramProp,
 }: HarnessProps): ReactNode {
   const [qc] = useState(() => queryClient ?? createAppQueryClient());
@@ -142,7 +140,6 @@ function Harness({
                   <ChapterOverlay
                     chapterId={chapterId}
                     overlayId={entry.id}
-                    onToast={onToast}
                   />
                 );
               }

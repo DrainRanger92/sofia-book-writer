@@ -391,3 +391,23 @@ python-heredoc (факты `186`–`187`, ADR-092).
   Правило: при >1 500 строк изменяемого файла или >800 строк нового теста
   сначала дробить/планировать «Ожидаемый объём», а не лечить 37 python-
   правками.
+
+## Цикл 54: `write`/`edit`/`python` на 5 задачах, 50 файлов / +14 376
+
+- T-027 — 9 `write` + 7 `edit` + 18 python + 1 `cat >`, 133 `bash` (72 `sed`,
+  79 `grep`), 43,55M / 126 шагов; T-028 — 4 `write` + 43 `edit`, **0 python**,
+  116 `bash` (87 `sed`, 65 `grep`), 30,04M / 114; T-029 — 1 `write` + 1
+  `edit` + 11 python **+ 8 `cat >`** (6 модулей и тест собраны `cat >`),
+  14,29M / 74; T-030 — 4 `write` + 21 `edit` + 10 python, 43 `read`, 25,56M /
+  96; T-031 — **0 `write` + 7 `edit`** + 8 python + 3 `cat >`, 16,78M / 74.
+  Фикс №1 — 2 `write` + 44 `edit`, 0 python (6,38M / 45 шагов), фикс №2 — 1
+  `edit` + 6 python (3,12M / 32 шага). Ревью — без правок (0 `edit`/0
+  `write`), 51–97 `bash` (преимущественно `sed`/`grep`), 0 python.
+- Уроки: `write` + `edit` с уникальными якорями (фикс №1: 44 `edit` / 0
+  провалов) дешевле python; `cat >` уместен для новых файлов, но `git add -N`
+  должен идти в том же шаге (T-030 забыла 4 файла / 2 248 строк); тесты
+  1 567 (`ActionSheet.test`), 985 (`SearchOverlay.test`), 878
+  (`useDeskDrag.test`), 867 (`SheetDropAttach.test`), 693
+  (`MoveBookSheet.test`) писать/дробить по >800–1 000 строк; читать код
+  `read offset/limit` вместо 72–87 `sed` на задачу (скилы `context-budget`,
+  `desk-drag-drop`; факты `225`–`227`, ADR-108).

@@ -5,8 +5,12 @@ import type {
   ChapterStructure,
 } from "@contracts";
 import { ErrorState, Icon, Loading } from "../components";
-import { useLongPress } from "../lib/use-long-press";
 import { chaptersLabel, wordsLabel } from "../lib/words";
+import {
+  DESK_DRAG_LONG_PRESS_MS,
+  DESK_DRAG_THRESHOLD_PX,
+} from "./drag/dragGeometry";
+import { useDeskDrag } from "./drag/useDeskDrag";
 
 /**
  * Список книг и глав «Стола» (`#booklist`, specs/011-sofia-desk/spec.md FR-3,
@@ -33,9 +37,9 @@ export const DESK_BOOK_ADD_BOOK = "＋ Новая книга";
 export const DESK_BOOK_NOT_FOUND_MESSAGE = "Книга не найдена среди ваших книг.";
 
 /** Долгое нажатие списка книг/глав: 520 мс без смещения (FR-3, §7). */
-export const DESK_LONG_PRESS_MS = 520;
+export const DESK_LONG_PRESS_MS = DESK_DRAG_LONG_PRESS_MS;
 /** Смещение указателя, после которого удержание отменяется (порог drag 8 px). */
-export const DESK_LONG_PRESS_MOVE_PX = 8;
+export const DESK_LONG_PRESS_MOVE_PX = DESK_DRAG_THRESHOLD_PX;
 
 /** Мета книги: «<N глав> · <M слов>», а для книги без глав — «пока без глав». */
 export function deskBookMetaLabel(
@@ -131,6 +135,7 @@ export function BookList({
           <button
             type="button"
             className="desk-booklist__add desk-booklist__add-book"
+            data-drop="newbook"
             disabled={disabled}
             onClick={onAddBook}
           >
@@ -169,7 +174,10 @@ function BookCard({
   onAddChapter,
 }: BookCardProps): ReactNode {
   const { book, open, structure } = entry;
-  const { triggerProps } = useLongPress({
+  const { triggerProps } = useDeskDrag({
+    kind: "book",
+    id: book.id,
+    title: book.title,
     onOpen: (trigger) => {
       onOpenBookActions(book, trigger);
     },
@@ -177,8 +185,6 @@ function BookCard({
       onToggleBook(book.id);
     },
     disabled,
-    delayMs: DESK_LONG_PRESS_MS,
-    moveTolerancePx: DESK_LONG_PRESS_MOVE_PX,
   });
   const chapters = structure
     ? [...structure.chapters].sort(
@@ -250,6 +256,9 @@ function BookCard({
         aria-expanded={open}
         aria-controls={chaptersId}
         disabled={disabled}
+        data-drag="book"
+        data-id={book.id}
+        data-drop="book"
         {...triggerProps}
         onClick={() => {
           onToggleBook(book.id);
@@ -294,7 +303,10 @@ function ChapterRow({
   onOpenChapter,
   onOpenChapterActions,
 }: ChapterRowProps): ReactNode {
-  const { triggerProps } = useLongPress({
+  const { triggerProps } = useDeskDrag({
+    kind: "chapter",
+    id: chapter.id,
+    title: chapter.title,
     onOpen: (trigger) => {
       onOpenChapterActions(book, chapter, trigger);
     },
@@ -302,8 +314,6 @@ function ChapterRow({
       onOpenChapter(book, chapter);
     },
     disabled,
-    delayMs: DESK_LONG_PRESS_MS,
-    moveTolerancePx: DESK_LONG_PRESS_MOVE_PX,
   });
 
   return (
@@ -313,6 +323,9 @@ function ChapterRow({
         className="desk-book__chapter long-press-target"
         aria-label={`${chapter.position + 1}. ${chapter.title}`}
         data-chapter-id={chapter.id}
+        data-drag="chapter"
+        data-id={chapter.id}
+        data-drop="chapter"
         disabled={disabled}
         {...triggerProps}
         onClick={() => {

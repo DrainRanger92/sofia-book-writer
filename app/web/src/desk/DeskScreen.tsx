@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useInRouterContext, useLocation } from "react-router-dom";
@@ -17,14 +24,21 @@ import { ConfirmBar, type ConfirmBarTone } from "../components/ConfirmBar";
 import { Icon } from "../components/Icon";
 import { OfflineBanner } from "../components/OfflineBanner";
 import { ErrorState, Loading } from "../components/States";
-import { ToastHost, type ToastMessage } from "../components/ToastHost";
+import {
+  ToastHost,
+  type ToastMessage,
+} from "../components/ToastHost";
 import { describeError } from "../lib/errors";
 import { useLampMode } from "../theme/context";
+import {
+  ActionSheet,
+  type DeskActionTarget,
+} from "./ActionSheet";
 import {
   ATTACH_PICKER_TITLE,
   AttachPicker,
 } from "./AttachPicker";
-import { useAttachFlow } from "./attachFlow";
+import { useAttachFlow, type AttachFlow } from "./attachFlow";
 import {
   AI_EDIT_OVERLAY_PREFIX,
   ChapterOverlay,
@@ -58,13 +72,27 @@ import {
   parseManualChapterOverlayId,
 } from "./ManualChapterEdit";
 import { ManualSheetEdit } from "./ManualSheetEdit";
+import { DESK_SEARCH_PATH } from "./paths";
 import { putFinishedSheets } from "./sheetCache";
 import {
   resolveSheetVariant,
   type SheetTextVariant,
 } from "./sheetFormat";
+import {
+  readSearchQueryParam,
+  SEARCH_OVERLAY_ID,
+  SearchOverlay,
+} from "./SearchOverlay";
 import { SheetOverlay } from "./SheetOverlay";
 import { SheetsRibbon } from "./SheetsRibbon";
+import {
+  DeskDragProvider,
+  useDeskDragController,
+  useDeskDragging,
+} from "./drag/DeskDragContext";
+import { useChapterDropActions } from "./chapterDropActions";
+import { useSheetDropActions } from "./sheetDropActions";
+import type { OpenAttachPickerInput } from "./sheetDropActions";
 
 export { DESK_TRAY_EMPTY, DESK_TRAY_LABEL } from "./SheetsRibbon";
 
@@ -83,8 +111,8 @@ export { DESK_CLOUD_LABEL } from "./BookCloud";
  * (без сети в тестах): сессия даёт название активной книги, список текстов —
  * признак «стол с записями» для подсказки и счётчик «Листов». Состояния
  * загрузки/пустоты/ошибки рисуют существующие `Loading`/`EmptyState`/
- * `ErrorState` на токенах «Рукописи». Лупа открывает будущий оверлей поиска,
- * микрофон — будущую шторку записи через `DeskOverlayStack`.
+ * `ErrorState` на токенах «Рукописи». Лупа открывает оверлей поиска
+ * (`SearchOverlay`), микрофон — шторку записи через `DeskOverlayStack`.
  */
 export interface DeskConfirmState {
   readonly message: string;
@@ -168,6 +196,7 @@ interface AttachMeta {
   readonly textId: string;
   readonly variant: SheetTextVariant;
   readonly onlyBookId?: string | undefined;
+  readonly firstBook?: boolean | undefined;
 }
 
 /**
@@ -267,28 +296,119 @@ function DeskLampButton(): ReactNode {
   );
 }
 
-interface DeskScreenContentProps extends DeskScreenProps {
-  readonly querySearch: string;
-  readonly sheetsOpen: boolean;
-  readonly onSheetsToggle: () => void;
+export interface BookFocusRequest {
+  readonly bookId: string;
+  readonly nonce: number;
 }
 
-function DeskScreenContent({
+interface DeskScreenContentProps extends DeskScreenProps {
+  readonly querySearch: string;
+  readonly pathname: string;
+  readonly booksOpen: boolean;
+  readonly onBooksOpenChange: (
+    value: boolean | ((previous: boolean) => boolean),
+  ) => void;
+  readonly bookFocusRequest: BookFocusRequest | null;
+  readonly sheetsOpen: boolean;
+  readonly onSheetsToggle: () => void;
+  readonly onSearchSeed: (query: string) => void;
+  readonly pushToast: (toast: Omit<ToastMessage, "id">) => void;
+}
+
+interface DeskScreenMainProps extends DeskScreenContentProps {
+  /** Подтверждение удаления листа после drop в корзину (T-030). */
+  readonly sheetDeleteConfirm?: ReactNode;
+  /** Подтверждение удаления главы после drop в корзину (T-031). */
+  readonly chapterDeleteConfirm?: ReactNode;
+}
+
+function DeskScreenMain({
   confirm,
   dragging = false,
-  initialBooksOpen = false,
+  booksOpen,
+  onBooksOpenChange,
+  bookFocusRequest,
   offline = false,
   querySearch,
+  pathname,
   sheetsOpen,
   onSheetsToggle,
+  onSearchSeed,
+  pushToast,
   toast,
   onToastDismiss,
-}: DeskScreenContentProps): ReactNode {
+  sheetDeleteConfirm = null,
+  chapterDeleteConfirm = null,
+}: DeskScreenMainProps): ReactNode {
   const sessionApi = useSessionApi();
   const dictationTextsApi = useDictationTextsApi();
   const overlays = useDeskOverlays();
-  const [booksOpen, setBooksOpen] = useState(initialBooksOpen);
+  const dragActive = useDeskDragging();
+  const dragController = useDeskDragController();
+  const isDragging = dragging || dragActive;
+  const [actionTarget, setActionTarget] = useState<DeskActionTarget | null>(
+    null,
+  );
+  const actionTriggerRef = useRef<HTMLElement | null>(null);
   const handledExportQueryRef = useRef<string | null>(null);
+  const handledSearchLinkRef = useRef<string | null>(null);
+
+  // Закрытие/открытие оверлея поверх «Стола» всегда очищает активный drag:
+  // исходник восстанавливается, ghost и зоны исчезают, фокус не ломается.
+  useEffect(() => {
+    if (overlays.top !== null) {
+      dragController?.cancelDrag();
+    }
+  }, [overlays.top, dragController]);
+
+  const openSearch = useCallback(
+    (trigger: HTMLElement | null): void => {
+      onSearchSeed("");
+      overlays.open(SEARCH_OVERLAY_ID, {
+        title: DESK_SEARCH_TITLE,
+        closeKind: "back",
+        returnFocus: trigger,
+      });
+    },
+    [onSearchSeed, overlays],
+  );
+
+  // Глубокая ссылка `/search?q=…` открывает оверлей поиска с начальным
+  // запросом. Повторно не открывается после закрытия, пока маршрут не
+  // сменится: ключ — строка query текущего перехода.
+  useEffect(() => {
+    if (pathname !== DESK_SEARCH_PATH) {
+      handledSearchLinkRef.current = null;
+      return;
+    }
+    if (handledSearchLinkRef.current === querySearch) {
+      return;
+    }
+    handledSearchLinkRef.current = querySearch;
+    onSearchSeed(readSearchQueryParam(querySearch));
+    if (overlays.isOpen(SEARCH_OVERLAY_ID)) {
+      return;
+    }
+    overlays.open(SEARCH_OVERLAY_ID, {
+      title: DESK_SEARCH_TITLE,
+      closeKind: "back",
+    });
+  }, [pathname, querySearch, onSearchSeed, overlays]);
+
+  const openActionSheet = useCallback(
+    (target: DeskActionTarget, trigger: HTMLElement | null): void => {
+      if (trigger !== null && trigger.isConnected) {
+        trigger.focus();
+      }
+      actionTriggerRef.current = trigger;
+      setActionTarget(target);
+    },
+    [],
+  );
+
+  const closeActionSheet = useCallback((): void => {
+    setActionTarget(null);
+  }, []);
 
   // Предвыбор `/export?bookId=…&chapterId=…&sheetId=…`: переходный «Стол»
   // открывает шторку «Отправить в чат» с целью из query (T-026); закрытие
@@ -338,13 +458,13 @@ function DeskScreenContent({
     void sheetsQuery.refetch();
   };
 
-  const toolsHidden = booksOpen || dragging;
+  const toolsHidden = booksOpen || isDragging;
   const midhintHidden = booksOpen || sheetsOpen;
   const screenClasses = [
     "desk",
     "desk-screen",
     offline ? "desk-screen--offline" : "",
-    dragging ? "desk-screen--dragging" : "",
+    isDragging ? "desk-screen--dragging" : "",
   ]
     .filter((value) => value !== "")
     .join(" ");
@@ -377,7 +497,7 @@ function DeskScreenContent({
       className={screenClasses}
       aria-labelledby="desk-title"
       data-desk-state={isPending ? "loading" : error ? "error" : "ready"}
-      data-dragging={dragging ? "true" : undefined}
+      data-dragging={isDragging ? "true" : undefined}
     >
       <h1 className="visually-hidden" id="desk-title">
         Стол
@@ -387,15 +507,34 @@ function DeskScreenContent({
         <div className="desk-bookzone">
           <DeskBooks
             booksOpen={booksOpen}
+            focusBookRequest={bookFocusRequest}
             sessionActiveBook={sessionQuery.data?.activeBook ?? null}
             onToggleBooks={() => {
-              setBooksOpen((open) => !open);
+              onBooksOpenChange((open) => !open);
             }}
             onOpenBooks={() => {
-              setBooksOpen(true);
+              onBooksOpenChange(true);
             }}
             onCloseBooks={() => {
-              setBooksOpen(false);
+              onBooksOpenChange(false);
+            }}
+
+            onOpenBookActions={(book, trigger) => {
+              openActionSheet(
+                { kind: "book", bookId: book.id, title: book.title },
+                trigger,
+              );
+            }}
+            onOpenChapterActions={(book, chapter, trigger) => {
+              openActionSheet(
+                {
+                  kind: "chapter",
+                  bookId: book.id,
+                  chapterId: chapter.id,
+                  title: chapter.title,
+                },
+                trigger,
+              );
             }}
           />
         </div>
@@ -407,11 +546,7 @@ function DeskScreenContent({
             className="desk-tool desk-tool--search"
             aria-label="Поиск"
             onClick={(event) => {
-              overlays.open("search", {
-                title: DESK_SEARCH_TITLE,
-                closeKind: "back",
-                returnFocus: event.currentTarget,
-              });
+              openSearch(event.currentTarget);
             }}
           >
             <Icon name="search" />
@@ -424,7 +559,16 @@ function DeskScreenContent({
       </div>
 
       <div className="desk-screen__bottom">
-        <SheetsRibbon open={sheetsOpen} onToggle={onSheetsToggle} />
+        <SheetsRibbon
+          open={sheetsOpen}
+          onToggle={onSheetsToggle}
+          onOpenActions={(item, trigger) => {
+            openActionSheet(
+              { kind: "sheet", textId: item.id, title: item.title },
+              trigger,
+            );
+          }}
+        />
 
         <button
           type="button"
@@ -464,8 +608,79 @@ function DeskScreenContent({
             onCancel={confirm.onCancel}
           />
         ) : null}
+        {sheetDeleteConfirm}
+        {chapterDeleteConfirm}
       </div>
+
+      {actionTarget !== null ? (
+        <ActionSheet
+          open
+          target={actionTarget}
+          onClose={closeActionSheet}
+          returnFocusRef={actionTriggerRef}
+          onToast={pushToast}
+        />
+      ) : null}
     </main>
+  );
+}
+
+interface DeskScreenContentWrapperProps extends DeskScreenContentProps {
+  readonly attachFlow: AttachFlow;
+  readonly attachMetaRef: RefObject<Map<string, AttachMeta>>;
+}
+
+function DeskScreenContent({
+  pushToast,
+  attachFlow,
+  attachMetaRef,
+  ...rest
+}: DeskScreenContentWrapperProps): ReactNode {
+  const overlays = useDeskOverlays();
+  const openAttachPicker = useCallback(
+    (input: OpenAttachPickerInput): void => {
+      const overlayId = `attach:${input.textId}`;
+      if (overlays.isOpen(overlayId)) {
+        return;
+      }
+      attachMetaRef.current.set(overlayId, {
+        textId: input.textId,
+        variant: input.variant,
+        firstBook: input.firstBookOnly || undefined,
+      });
+      overlays.open(overlayId, {
+        title: ATTACH_PICKER_TITLE,
+        closeKind: "close",
+        ...(input.returnFocus ? { returnFocus: input.returnFocus } : {}),
+      });
+    },
+    [attachMetaRef, overlays],
+  );
+  const sheetDrop = useSheetDropActions({
+    pushToast,
+    attachFlow,
+    openAttachPicker,
+  });
+  const chapterDrop = useChapterDropActions({ pushToast });
+  const handleDrop = useCallback(
+    (result: Parameters<typeof sheetDrop.handleDrop>[0]): void => {
+      if (result.item.kind === "chapter") {
+        chapterDrop.handleDrop(result);
+        return;
+      }
+      sheetDrop.handleDrop(result);
+    },
+    [chapterDrop, sheetDrop],
+  );
+  return (
+    <DeskDragProvider onDrop={handleDrop}>
+      <DeskScreenMain
+        {...rest}
+        pushToast={pushToast}
+        sheetDeleteConfirm={sheetDrop.deleteConfirm}
+        chapterDeleteConfirm={chapterDrop.deleteConfirm}
+      />
+    </DeskDragProvider>
   );
 }
 
@@ -475,23 +690,39 @@ export function DeskScreen(props: DeskScreenProps): ReactNode {
     return <RouterDeskScreen {...props} />;
   }
   const search = typeof window === "undefined" ? "" : window.location.search;
-  return <DeskScreenImpl {...props} querySearch={search} />;
+  const pathname =
+    typeof window === "undefined" ? "" : window.location.pathname;
+  return (
+    <DeskScreenImpl {...props} querySearch={search} pathname={pathname} />
+  );
 }
 
 function RouterDeskScreen(props: DeskScreenProps): ReactNode {
   const location = useLocation();
-  return <DeskScreenImpl {...props} querySearch={location.search} />;
+  return (
+    <DeskScreenImpl
+      {...props}
+      querySearch={location.search}
+      pathname={location.pathname}
+    />
+  );
 }
 
 interface DeskScreenImplProps extends DeskScreenProps {
   readonly querySearch: string;
+  readonly pathname: string;
 }
 
 function DeskScreenImpl({
   querySearch,
+  pathname,
   ...props
 }: DeskScreenImplProps): ReactNode {
   const queryClient = useQueryClient();
+  const [booksOpen, setBooksOpen] = useState(props.initialBooksOpen ?? false);
+  const [bookFocusRequest, setBookFocusRequest] =
+    useState<BookFocusRequest | null>(null);
+  const bookFocusSeqRef = useRef(0);
   const [sheetsOpen, setSheetsOpen] = useState(
     props.initialSheetsOpen ?? false,
   );
@@ -499,6 +730,17 @@ function DeskScreenImpl({
   const sheetVariantsRef = useRef<Record<string, SheetTextVariant>>({});
   const attachMetaRef = useRef(new Map<string, AttachMeta>());
   const toastSeqRef = useRef(0);
+  const searchInitialQueryRef = useRef(readSearchQueryParam(querySearch));
+
+  const setSearchSeed = useCallback((query: string): void => {
+    searchInitialQueryRef.current = query;
+  }, []);
+
+  const openBookFromSearch = useCallback((bookId: string): void => {
+    setBooksOpen(true);
+    bookFocusSeqRef.current += 1;
+    setBookFocusRequest({ bookId, nonce: bookFocusSeqRef.current });
+  }, []);
 
   const pushToast = useCallback((toast: Omit<ToastMessage, "id">): void => {
     toastSeqRef.current += 1;
@@ -515,7 +757,8 @@ function DeskScreenImpl({
     [pushToast],
   );
 
-  const { completeAttach } = useAttachFlow(pushToast);
+  const attachFlow = useAttachFlow(pushToast);
+  const { completeAttach } = attachFlow;
 
   const handleRecordFinished = useCallback(
     (result: RecordSheetFinishResult): void => {
@@ -564,6 +807,7 @@ function DeskScreenImpl({
             textId={textId}
             variant={variant}
             onlyBookId={meta.onlyBookId}
+            onlyFirstBook={meta.firstBook}
             overlayId={entry.id}
             onAttached={(result, target) => {
               completeAttach(result, { textId, target });
@@ -588,11 +832,7 @@ function DeskScreenImpl({
           return null;
         }
         return (
-          <ChapterOverlay
-            chapterId={chapterId}
-            overlayId={entry.id}
-            onToast={showToast}
-          />
+          <ChapterOverlay chapterId={chapterId} overlayId={entry.id} />
         );
       }
       if (entry.id.startsWith(MANUAL_CHAPTER_OVERLAY_PREFIX)) {
@@ -634,12 +874,11 @@ function DeskScreenImpl({
         return <ExportSheet overlayId={entry.id} onToast={showToast} />;
       }
       switch (entry.id) {
-        case "search":
+        case SEARCH_OVERLAY_ID:
           return (
-            <div
-              className="desk-overlay__body"
-              data-overlay-content="search"
-              aria-label={DESK_SEARCH_TITLE}
+            <SearchOverlay
+              initialQuery={searchInitialQueryRef.current}
+              onOpenBook={openBookFromSearch}
             />
           );
         case "record":
@@ -658,7 +897,14 @@ function DeskScreenImpl({
           );
       }
     },
-    [completeAttach, handleRecordFinished, props.recordSheetProps, pushToast, showToast],
+    [
+      completeAttach,
+      handleRecordFinished,
+      openBookFromSearch,
+      props.recordSheetProps,
+      pushToast,
+      showToast,
+    ],
   );
 
   const handleToastDismiss = useCallback(
@@ -675,11 +921,19 @@ function DeskScreenImpl({
     <DeskOverlayStack renderOverlay={renderOverlay}>
       <DeskScreenContent
         {...props}
+        attachFlow={attachFlow}
+        attachMetaRef={attachMetaRef}
+        booksOpen={booksOpen}
+        onBooksOpenChange={setBooksOpen}
+        bookFocusRequest={bookFocusRequest}
+        pushToast={pushToast}
         querySearch={querySearch}
+        pathname={pathname}
         sheetsOpen={sheetsOpen}
         onSheetsToggle={() => {
           setSheetsOpen((open) => !open);
         }}
+        onSearchSeed={setSearchSeed}
         toast={props.toast ?? internalToast}
         onToastDismiss={handleToastDismiss}
       />

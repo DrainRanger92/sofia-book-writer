@@ -103,6 +103,8 @@ export interface AttachPickerProps {
   readonly variant: SheetTextVariant;
   /** Ограничить выбор одной книгой (например, бросок на `cloud`). */
   readonly onlyBookId?: string | undefined;
+  /** Показать только первую книгу списка (бросок на `cloud`). */
+  readonly onlyFirstBook?: boolean | undefined;
   /** id слоя в `DeskOverlayStack` для блокировки закрытия во время запроса. */
   readonly overlayId?: string | undefined;
   /** Успешное прикрепление: обновление кэшей и тост с «Отменить». */
@@ -122,6 +124,7 @@ export function AttachPicker({
   textId,
   variant,
   onlyBookId,
+  onlyFirstBook = false,
   overlayId,
   onAttached,
 }: AttachPickerProps): ReactNode {
@@ -170,13 +173,12 @@ export function AttachPicker({
     queryFn: ({ signal }) => booksApi.list({ signal }),
   });
   const allBooks = booksQuery.data?.books ?? EMPTY_BOOKS;
-  const books = useMemo(
-    () =>
-      onlyBookId === undefined
-        ? allBooks
-        : allBooks.filter((book) => book.id === onlyBookId),
-    [allBooks, onlyBookId],
-  );
+  const books = useMemo(() => {
+    if (onlyBookId !== undefined) {
+      return allBooks.filter((book) => book.id === onlyBookId);
+    }
+    return onlyFirstBook ? allBooks.slice(0, 1) : allBooks;
+  }, [allBooks, onlyBookId, onlyFirstBook]);
   const structureQueries = useQueries({
     queries: books.map((book) => ({
       queryKey: queryKeys.structure(book.id),

@@ -6,3 +6,6 @@
  * чтобы граница T-017 не меняла старые карты путей.
  */
 export const DESK_PATH = "/desk";
+
+/** Канонический путь оверлея поиска «Стола» (T-028): `/search?q=…`. */
+export const DESK_SEARCH_PATH = "/search";

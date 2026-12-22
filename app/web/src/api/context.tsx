@@ -25,6 +25,7 @@ import {
 import { createEditsApi, type EditsApi } from "./edits";
 import { createExportApi, type ExportApi } from "./export";
 import { queryKeys } from "./query";
+import { createSearchApi, type SearchApi } from "./search";
 import { createSessionApi, type SessionApi } from "./session";
 
 const ApiClientContext = createContext<ApiClient | null>(null);
@@ -108,6 +109,14 @@ export function useChaptersApi(): ChaptersApi {
         invalidateSessionAfter(queryClient, () =>
           apiForClient.move(chapterId, direction, options),
         )(),
+      moveToBook: (chapterId, targetBookId, idempotencyKey, options) =>
+        invalidateSessionAfter(queryClient, () =>
+          apiForClient.moveToBook(chapterId, targetBookId, idempotencyKey, options),
+        )(),
+      toSheet: (chapterId, removeChapter, idempotencyKey, options) =>
+        invalidateSessionAfter(queryClient, () =>
+          apiForClient.toSheet(chapterId, removeChapter, idempotencyKey, options),
+        )(),
       activate: (chapterId, options) =>
         invalidateSessionAfter(queryClient, () =>
           apiForClient.activate(chapterId, options),
@@ -154,4 +163,10 @@ export function useExportApi(): ExportApi {
 export function useAttachmentsApi(): AttachmentsApi {
   const client = useApiClient();
   return useMemo(() => createAttachmentsApi(client), [client]);
+}
+
+/** API поиска по листам, главам и книгам поверх клиента. */
+export function useSearchApi(): SearchApi {
+  const client = useApiClient();
+  return useMemo(() => createSearchApi(client), [client]);
 }

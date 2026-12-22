@@ -249,3 +249,18 @@ description: Как подготовить рабочую копию к ревь
   python и `cat >`, поэтому `write`-шаг легко пропустить); в отчёте dev —
   поимённый список untracked и «diffstat после `git add -N`»; служебный
   перенос `specs/011-sofia-desk/tasks.md` (+7/−7) — оркестратор, не boundary.
+
+## Цикл 54 (011 T-027…T-031): 4 untracked пойманы ревью, фикс №1 исправил
+
+- T-027/T-028/T-029/T-031 сделали `git add -N`, **T-030 — нет**: 4 untracked /
+  **2 248 строк** (`sheetDropActions.tsx` 349, `SheetDropAttach.test.tsx` 867,
+  `SheetDropTrashSend.test.tsx` 386, `test/desk-drop-fakes.ts` 646; 15,6%
+  вставок приложения) не попали в diffstat ревью №1 (41 файл / +11 706 против
+  реальных 50 файлов `app/web` / +14 376). Ревьюер первым шагом `git status`
+  + `ls` + `read` прочитал их; замечание №3 — untracked и служебный
+  `tasks.md`. Фикс №1 перевёл все новые файлы (включая созданные в фиксе
+  `DropDeleteConfirm.tsx`/`focusFallback.ts` и новые экспорты) в `git add -N`;
+  ревью №2 получило полный 51 файл / +14 059, финально untracked в `app/`
+  нет. Правило то же: `git add -N` после **каждой** задачи/нового файла, а
+  перед отчётом — `git status --porcelain=v1 --untracked-files=all` и сверка
+  с `git diff --stat`; не откладывать на конец батча.

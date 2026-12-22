@@ -6534,6 +6534,558 @@ input[type="search"].lamp-shadow-card::placeholder {
   min-height: var(--tap-min);
 }
 
+/* Шторка «Название и действия», перенос главы в книгу и тосты действий
+   (specs/011-sofia-desk, design-system.md §6.9, §6.12, T-027): поле названия,
+   ряды кнопок, danger-ghost «Удалить», список других книг и ошибки. Цвета,
+   радиусы, тени и движение — только из токенов; зоны ≥44×44 px, длинные
+   названия переносятся на 320–430 px. */
+.desk-button--danger-ghost {
+  border-color: var(--danger);
+  background-color: transparent;
+  color: var(--ink-danger);
+}
+
+.desk-button--danger-ghost:hover:not(:disabled) {
+  background-color: var(--danger-soft);
+  color: var(--ink-danger);
+}
+
+.desk-action-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.desk-action-sheet__input {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--tap-min);
+}
+
+.desk-action-sheet__error {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.desk-action-sheet__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.desk-action-sheet__row > .desk-button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: var(--tap-min);
+  padding-inline: var(--space-3);
+}
+
+.desk-action-sheet__move-row > .desk-button {
+  min-height: var(--tap-min);
+  padding-inline: var(--space-2);
+}
+
+.desk-action-sheet__to-sheet,
+.desk-action-sheet__delete {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--tap-min);
+}
+
+.desk-action-sheet__share {
+  min-height: var(--tap-min);
+}
+
+.desk-action-sheet__confirm {
+  position: relative;
+  z-index: var(--z-sheet);
+}
+
+.desk-move-book {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.desk-move-book__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.desk-move-book__item {
+  min-width: 0;
+}
+
+.desk-move-book__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  min-height: var(--tap-min);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-field);
+  background-color: var(--surface-2);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-body-md);
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    background-color var(--motion-state) var(--ease-state),
+    border-color var(--motion-state) var(--ease-state);
+}
+
+.desk-move-book__row:hover:not(:disabled) {
+  border-color: var(--line-strong);
+}
+
+.desk-move-book__row:active:not(:disabled) {
+  transform: scale(var(--motion-press-scale));
+}
+
+.desk-move-book__row:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.desk-move-book__row:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+.desk-move-book__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.desk-move-book__meta {
+  flex: 0 0 auto;
+  max-width: 45%;
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--font-size-meta-sm);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-meta-sm);
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.desk-move-book__empty {
+  margin: 0;
+  min-width: 0;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body-md);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+.desk-move-book__error {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-field);
+  background-color: var(--surface-2);
+}
+
+.desk-move-book__error-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  color: var(--ink-danger);
+  font-family: var(--font-body);
+  font-size: var(--font-size-min);
+  line-height: var(--line-height-meta-sm);
+  overflow-wrap: anywhere;
+}
+
+.desk-move-book__retry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background-color: transparent;
+  color: var(--accent);
+  font-family: var(--font-body);
+  font-size: var(--font-size-min);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-meta-sm);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  touch-action: manipulation;
+  overflow-wrap: anywhere;
+}
+
+.desk-move-book__retry:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.desk-move-book__retry:disabled {
+  color: var(--muted);
+  cursor: default;
+  opacity: 0.6;
+  text-decoration: none;
+}
+
+/* Оверлей поиска «Стола» (specs/011-sofia-desk/spec.md FR-12,
+   design-system.md §6.10, T-028): поле, чипы ≥36 px, подсказка, группы
+   «Листы»/«Главы»/«Книги», карточки с тегом «по смыслу», двухстрочным
+   сниппетом и метой. Цвета, радиусы и движение — только из токенов; длинные
+   названия строк переносятся на 320–430 px без горизонтальной прокрутки. */
+.desk-search {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 0;
+}
+
+.desk-search__field {
+  gap: 0;
+}
+
+.desk-search__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.desk-search__chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--tap-chip);
+  min-height: var(--tap-chip);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background-color: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: var(--font-size-min);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-label-md);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    background-color var(--motion-state) var(--ease-state),
+    border-color var(--motion-state) var(--ease-state),
+    color var(--motion-state) var(--ease-state),
+    transform var(--motion-state) var(--ease-state);
+}
+
+.desk-search__chip:hover {
+  border-color: var(--line-strong);
+  background-color: var(--surface-2);
+}
+
+.desk-search__chip:active {
+  transform: scale(var(--motion-press-scale));
+}
+
+.desk-search__chip:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.desk-search__hint {
+  margin: 0;
+  min-width: 0;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: var(--font-size-min);
+  line-height: var(--line-height-meta-sm);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+.desk-search__results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 0;
+}
+
+.desk-search__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.desk-search__group-title {
+  margin: 0;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: var(--font-size-label);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--letter-spacing-section);
+  line-height: var(--line-height-label-sm);
+  text-transform: uppercase;
+}
+
+.desk-search__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+
+.desk-search__item {
+  min-width: 0;
+}
+
+.desk-search__card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-1);
+  width: 100%;
+  min-width: 0;
+  min-height: var(--tap-min);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background-color: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-body);
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    background-color var(--motion-state) var(--ease-state),
+    border-color var(--motion-state) var(--ease-state),
+    transform var(--motion-state) var(--ease-state);
+}
+
+.desk-search__card:hover {
+  border-color: var(--line-strong);
+  background-color: var(--surface-2);
+}
+
+.desk-search__card:active {
+  transform: scale(var(--motion-press-scale));
+}
+
+.desk-search__card:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.desk-search__title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.desk-search__title {
+  min-width: 0;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: var(--font-size-sheet-item);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-tight);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.desk-search__tag {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  color: var(--accent);
+  font-family: var(--font-body);
+  font-size: var(--font-size-label);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-label-sm);
+  text-wrap: pretty;
+}
+
+.desk-search__snippet {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: var(--font-size-meta-sm);
+  line-height: var(--line-height-meta-sm);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+.desk-search__meta {
+  min-width: 0;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: var(--font-size-min);
+  line-height: var(--line-height-meta-sm);
+  overflow-wrap: anywhere;
+}
+
+.desk-search__empty {
+  margin: 0;
+  min-width: 0;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body-md);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+/* Перетаскивание «Стола» (specs/011-sofia-desk/spec.md §7, T-029): ghost в
+   портале с подъёмом −46 px, приглушённый исходник, корзина (right:104px) и
+   зона «в чат», активная подсветка зоны --accent-soft-2 и индикаторы
+   вставки ins-before/ins-after. Движение — только токенами. */
+.desk-drag-layer {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-sheet) + 100);
+  pointer-events: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.desk-dropzone {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  width: 78px;
+  height: 78px;
+  border: 1.5px dashed var(--line-strong);
+  border-radius: var(--radius-xl);
+  background-color: var(--surface);
+  color: var(--accent);
+  font-family: var(--font-body);
+  font-size: var(--font-size-min);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.02em;
+  line-height: var(--line-height-tight);
+  text-align: center;
+  pointer-events: none;
+  transition:
+    background-color var(--motion-state) var(--ease-state),
+    border-color var(--motion-state) var(--ease-state),
+    color var(--motion-state) var(--ease-state);
+}
+
+.desk-dropzone .icon {
+  font-size: 1.35em;
+}
+
+.desk-dropzone--trash {
+  right: 104px;
+  bottom: calc(22px + var(--safe-bottom));
+  width: 86px;
+  height: 96px;
+  border-radius: 26px;
+}
+
+.desk-dropzone--send {
+  top: calc(44px + var(--safe-top));
+  right: 14px;
+}
+
+.drag-ghost {
+  position: fixed;
+  z-index: calc(var(--z-sheet) + 101);
+  margin: 0;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-lg);
+  opacity: 0.86;
+  pointer-events: none;
+  transform: scale(1.03);
+  transition:
+    opacity var(--motion-state) var(--ease-state),
+    transform var(--motion-state) var(--ease-state);
+}
+
+.desk-drag-ghost__content {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.desk-drag-ghost__content * {
+  pointer-events: none;
+}
+
+.drag-src {
+  opacity: 0.32;
+}
+
+.desk-cloud.over,
+.desk-tray.over,
+.desk-book__head.over,
+.desk-book__chapter.over,
+.desk-booklist__add-book.over,
+.desk-dropzone.over {
+  outline: 1.5px solid var(--accent);
+  outline-offset: -1.5px;
+  background-color: var(--accent-soft-2);
+  color: var(--accent);
+}
+
+.desk-dropzone.over {
+  border: 1.5px solid var(--accent);
+}
+
+.desk-book__chapter.ins-before {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.desk-book__chapter.ins-after {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
 /* reduced-motion: убираем движение и масштаб, оставляя статичный индикатор
    загрузки (полосы скелетона и подпись «Загрузка…»). */
 @media (prefers-reduced-motion: reduce) {
@@ -6555,7 +7107,10 @@ input[type="search"].lamp-shadow-card::placeholder {
   .desk-tray__button:active,
   .desk-sheets__open:active,
   .desk-sheets__retry:active,
-  .desk-mic:active {
+  .desk-mic:active,
+  .desk-move-book__row:active:not(:disabled),
+  .desk-search__chip:active,
+  .desk-search__card:active {
     transform: none;
   }
 
@@ -6594,8 +7149,16 @@ input[type="search"].lamp-shadow-card::placeholder {
   .wave-recording .wave-bar,
   .rec-dot-pulse,
   .drafts__details[open] > :not(summary),
-  .drafts__picker[open] > :not(summary) {
+  .drafts__picker[open] > :not(summary),
+  .drag-ghost,
+  .desk-dropzone {
     animation: none;
+  }
+
+  .drag-ghost,
+  .desk-dropzone {
+    transition: none;
+    transform: none;
   }
 
   .desk-wave__bar {

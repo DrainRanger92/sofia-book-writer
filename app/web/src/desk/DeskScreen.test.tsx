@@ -42,6 +42,8 @@ const SESSION_BODY = {
 };
 
 const TEXT_ID = "33333333-3333-4333-8333-333333333333";
+const CHAPTER_A = "44444444-4444-4444-8444-444444444444";
+const CHAPTER_B = "55555555-5555-4555-8555-555555555555";
 
 const SESSION_BOOKS_BODY = {
   books: [
@@ -80,6 +82,7 @@ function makeTextItem(overrides: Record<string, unknown> = {}) {
 interface TestClientOptions {
   readonly session?: () => Promise<Response> | Response;
   readonly texts?: () => Promise<Response> | Response;
+  readonly structure?: () => Promise<Response> | Response;
   readonly getInitData?: () => string;
 }
 
@@ -104,7 +107,9 @@ function makeTestClient(options: TestClientOptions = {}) {
         return jsonResponse(SESSION_BOOKS_BODY);
       }
       if (url === `/api/books/${SESSION_BODY.activeBook.id}/chapters`) {
-        return jsonResponse(SESSION_STRUCTURE_BODY);
+        return options.structure
+          ? options.structure()
+          : jsonResponse(SESSION_STRUCTURE_BODY);
       }
       throw new Error(`Неожиданный запрос: ${url}`);
     },
@@ -665,6 +670,173 @@ describe("DeskScreen: маршрут, мобильные классы и при�
         );
       }
     }
+  });
+
+  it("перетаскивание показывает ghost/зоны и очищается при открытии оверлея", async () => {
+    vi.spyOn(window.history, "back").mockImplementation(() => undefined);
+    renderDesk();
+    await screen.findByText(DESK_HINTS_EMPTY[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Книги и главы" }));
+    const titleNode = await screen.findByText(SESSION_TITLE, {
+      selector: ".desk-book__title",
+    });
+    const head = titleNode.closest("button");
+    expect(head).not.toBeNull();
+    const headElement = head as HTMLButtonElement;
+    expect(headElement).toHaveAttribute("data-drag", "book");
+    expect(headElement).toHaveAttribute("data-drop", "book");
+    expect(headElement).toHaveAttribute("data-id", SESSION_BODY.activeBook.id);
+    vi.spyOn(headElement, "getBoundingClientRect").mockReturnValue({
+      x: 10,
+      y: 20,
+      left: 10,
+      top: 20,
+      width: 300,
+      height: 52,
+      right: 310,
+      bottom: 72,
+      toJSON: () => ({}),
+    });
+
+    fireEvent.pointerDown(headElement, {
+      button: 0,
+      isPrimary: true,
+      pointerId: 1,
+      clientX: 20,
+      clientY: 30,
+    });
+    fireEvent.pointerMove(window, {
+      clientX: 40,
+      clientY: 30,
+      pointerId: 1,
+    });
+
+    const main = screen.getByRole("main", { name: "Стол" });
+    expect(main).toHaveAttribute("data-dragging", "true");
+    expect(main).toHaveClass("desk-screen--dragging");
+    expect(screen.queryByRole("button", { name: "Поиск" })).toBeNull();
+    const layer = document.querySelector<HTMLElement>(
+      "[data-desk-drag-layer]",
+    );
+    expect(layer).not.toBeNull();
+    expect(layer?.parentElement).toBe(document.body);
+    const ghost = layer?.querySelector<HTMLElement>(".drag-ghost");
+    expect(ghost).toHaveTextContent(SESSION_TITLE);
+    expect(ghost?.style.top).toBe(`${20 - 46}px`);
+    const clone = ghost?.firstElementChild as HTMLElement | null;
+    expect(clone).not.toBeNull();
+    expect(clone).not.toHaveClass("drag-src");
+    expect(clone?.style.opacity).toBe("");
+    expect(layer?.querySelector('[data-drop="trash"]')).toHaveTextContent(
+      "удалить",
+    );
+    expect(layer?.querySelector('[data-drop="send"]')).toHaveTextContent(
+      "в чат",
+    );
+    expect(headElement).toHaveClass("drag-src");
+    expect(headElement.style.opacity).toBe("0.32");
+
+    // Открытие оверлея поверх «Стола» очищает drag и восстанавливает исходник.
+    fireEvent.click(screen.getByRole("button", { name: "Диктовать" }));
+    const recordDialog = await screen.findByRole("dialog", {
+      name: "Новая запись",
+    });
+    expect(document.querySelector("[data-desk-drag-layer]")).toBeNull();
+    expect(headElement).not.toHaveClass("drag-src");
+    expect(headElement.style.opacity).toBe("");
+    expect(main).not.toHaveAttribute("data-dragging");
+    fireEvent.click(
+      within(recordDialog).getByRole("button", { name: "Закрыть" }),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("перетаскивание главы показывает ins-before/ins-after на строке и очищается по pointerup", async () => {
+    const structure = {
+      ...SESSION_STRUCTURE_BODY,
+      activeChapterId: CHAPTER_A,
+      totalWords: 4,
+      chapters: [
+        { id: CHAPTER_A, title: "Начало", position: 0, wordCount: 2 },
+        { id: CHAPTER_B, title: "Конец", position: 1, wordCount: 2 },
+      ],
+    };
+    renderDesk({
+      client: makeTestClient({
+        structure: () => jsonResponse(structure),
+      }).client,
+    });
+    await screen.findByText(DESK_HINTS_EMPTY[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Книги и главы" }));
+    const first = await screen.findByRole("button", {
+      name: "1. Начало",
+    });
+    const second = screen.getByRole("button", { name: "2. Конец" });
+    expect(first.tagName).toBe("BUTTON");
+    expect(first).toHaveAttribute("data-drag", "chapter");
+    expect(first).toHaveAttribute("data-drop", "chapter");
+    expect(first).toHaveAttribute("data-id", CHAPTER_A);
+    expect(second).toHaveAttribute("data-drop", "chapter");
+    expect(second).toHaveAttribute("data-id", CHAPTER_B);
+
+    const rect = (top: number): DOMRect => ({
+      x: 0,
+      y: top,
+      left: 0,
+      top,
+      width: 300,
+      height: 44,
+      right: 300,
+      bottom: top + 44,
+      toJSON: () => ({}),
+    });
+    vi.spyOn(first, "getBoundingClientRect").mockReturnValue(rect(200));
+    vi.spyOn(second, "getBoundingClientRect").mockReturnValue(rect(260));
+
+    fireEvent.pointerDown(first, {
+      button: 0,
+      isPrimary: true,
+      pointerId: 1,
+      clientX: 20,
+      clientY: 210,
+    });
+    fireEvent.pointerMove(window, {
+      clientX: 40,
+      clientY: 210,
+      pointerId: 1,
+    });
+    const ghost = document.querySelector(".drag-ghost");
+    expect(ghost).toHaveTextContent("1. Начало");
+    expect(document.querySelector('[data-drop="trash"]')).not.toBeNull();
+    expect(document.querySelector('[data-drop="send"]')).not.toBeNull();
+
+    // Верхняя половина второй строки — вставка до неё.
+    fireEvent.pointerMove(window, {
+      clientX: 50,
+      clientY: 265,
+      pointerId: 1,
+    });
+    expect(second).toHaveClass("over", "ins-before");
+    expect(second).not.toHaveClass("ins-after");
+    expect(first).not.toHaveClass("over");
+
+    // Нижняя половина — вставка после.
+    fireEvent.pointerMove(window, {
+      clientX: 50,
+      clientY: 300,
+      pointerId: 1,
+    });
+    expect(second).toHaveClass("over", "ins-after");
+    expect(second).not.toHaveClass("ins-before");
+
+    fireEvent.pointerUp(window, {
+      clientX: 50,
+      clientY: 300,
+      pointerId: 1,
+    });
+    expect(document.querySelector("[data-desk-drag-layer]")).toBeNull();
+    expect(first).not.toHaveClass("drag-src");
+    expect(second).not.toHaveClass("over", "ins-before", "ins-after");
   });
 
   it("не использует innerHTML/dangerouslySetInnerHTML в исходниках каркаса", () => {

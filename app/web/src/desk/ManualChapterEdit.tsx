@@ -45,7 +45,7 @@ import { describeError, isNotFound } from "../lib/errors";
 import { splitParagraphs } from "../lib/paragraphs";
 import { newIdempotencyKey } from "../lib/uuid";
 import { wordsLabel } from "../lib/words";
-import { applyChapterEditSuccess, applyChapterUpdate } from "./chapterCache";
+import { applyChapterEditSuccess } from "./chapterCache";
 import { useDeskOverlays } from "./DeskOverlayStack";
 
 export const MANUAL_CHAPTER_TITLE = "Правка текста";

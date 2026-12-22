@@ -196,7 +196,6 @@ function ManualHarness({
                   <ChapterOverlay
                     chapterId={chapterId}
                     overlayId={entry.id}
-                    onToast={showToast}
                   />
                 );
               }

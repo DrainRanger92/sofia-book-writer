@@ -207,3 +207,22 @@ read-инструмент обрезал `AGENTS.md`/`MEMORY.md` до 39,5/35,9 
   тестов читать адресно `read offset/limit` вместо `sed -n`-диапазонов, а
   новые компоненты писать `write`/`cat >` целиком в одном шаге (факт `215`,
   ADR-103).
+
+## Цикл 54: 5 задач «Стола» и 703 шага
+
+- T-027 — 43,55M / 126 шагов / 346k на шаг / 133 `bash` (72 `sed`, 79 `grep`)
+  / 36 `read` / 9 `write` + 7 `edit` + 18 python; T-028 — 30,04M / 114 / 263k
+  / 116 `bash` (87 `sed`, 65 `grep`) / 4 `read` / 43 `edit`; T-030 — 25,56M /
+  96 / 266k / 69 `bash` / 43 `read` / 4 `write` + 21 `edit` + 10 python;
+  T-031 — 16,78M / 74 / 227k / 91 `bash` / 2 `read` / 7 `edit` + 8 python;
+  T-029 — 14,29M / 74 / 193k / 88 `bash` + 8 `cat >` + 11 python / 7 `read`.
+  Ревью/фиксы — 147k на шаг, 219 шагов. Итог цикла 162,48M / 703 шага.
+- Уроки: `sed`/`grep`-разведка остаётся главной статьёй (72–87 `sed` и 36–79
+  `grep` на задачу); `read` с `offset/limit` дешевле, но `T-027`/`T-028` всё
+  равно шли через `bash`; тесты >1 000 строк (`ActionSheet.test` 1 567,
+  `SearchOverlay.test` 985, `useDeskDrag.test` 878, `SheetDropAttach.test`
+  867) писать/дробить осознанно; 3 `write` + 21 `edit` на `T-030` против 18
+  python на `T-027` — `edit` с уникальными якорями дешевле python; `git add -N`
+  в том же шаге, что `cat >`/`write`; `npm test` не писать в `/tmp` в
+  read-only (см. `readonly-review`), в отчёте — живой `EXIT` и число тестов
+  (факты `225`–`227`, ADR-108).
