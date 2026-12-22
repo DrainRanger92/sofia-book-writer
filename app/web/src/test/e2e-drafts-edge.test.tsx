@@ -1,11 +1,13 @@
 /**
- * E2E TMA (007/T-008): крайние случаи подтверждения голосовых текстов.
+ * E2E TMA (007/T-008, T-033): крайние случаи листов на «Столе».
  *
- * - удалённая/отсутствующая целевая глава превращает подтверждение в черновик
- *   без изменения глав, а затем черновик пишется в выбранную книгу/главу;
- * - `409 chapter_busy` сохраняет текст и не добавляет его в главу, повтор
- *   дописывает ровно один раз;
- * - повтор подтверждения с тем же и новым `Idempotency-Key` не дублирует текст.
+ * - удалённая целевая глава не ломает лист: он остаётся без цели и
+ *   прикрепляется к выбранной главе через шторку «Куда прикрепить лист?»;
+ * - голос без активной главы сохраняется с пустой целью и подтверждается
+ *   черновиком, не меняя главы;
+ * - `409 chapter_busy` при прикреплении сохраняет лист и текст, повтор
+ *   дописывает ровно один раз; повтор подтверждения с тем же и новым
+ *   `Idempotency-Key` не дублирует текст.
  */
 import { randomUUID } from "node:crypto";
 import { screen, waitFor, within } from "@testing-library/react";
@@ -44,9 +46,7 @@ const REPEAT_RAW = "Текст для повтора ключа.";
 
 const fixture = useTmaFixture();
 
-async function authorIdOf(
-  f: ReturnType<typeof fixture>,
-): Promise<string> {
+async function authorIdOf(f: ReturnType<typeof fixture>): Promise<string> {
   const author = await f.app.repositories.authors.findByTelegramId(
     ALICE_TELEGRAM_ID,
   );
@@ -56,12 +56,23 @@ async function authorIdOf(
   return author.id;
 }
 
-describe("e2e TMA: черновики — удалённая глава, busy и идемпотентность", () => {
-  it("удалённая целевая глава даёт черновик без изменения глав, затем текст пишется в выбранную книгу и главу", async () => {
+async function openSheetCard(
+  user: ReturnType<typeof userEvent.setup>,
+  rawText: string,
+): Promise<HTMLElement> {
+  const preview = await screen.findByText(rawText, {
+    selector: ".desk-sheets__text",
+  });
+  const card = preview.closest(".desk-sheets__item") as HTMLElement;
+  await user.click(card.querySelector<HTMLElement>(".desk-sheets__open")!);
+  return screen.findByRole("dialog", { name: "Новая запись" });
+}
+
+describe("e2e TMA: листы — удалённая глава, busy и идемпотентность", () => {
+  it("удалённая целевая глава оставляет лист без цели, затем он прикрепляется к выбранной главе", async () => {
     const f = fixture();
     const user = userEvent.setup();
 
-    // Вторая книга с главой — цель для выбора черновика.
     const chosenBook = await createBookViaApi(f.aliceClient, "Книга выбора");
     const chosenStructure = await createChapterViaApi(
       f.aliceClient,
@@ -72,19 +83,15 @@ describe("e2e TMA: черновики — удалённая глава, busy и
     if (chosenChapterId === "") {
       throw new Error("e2e: выбранная глава не создана");
     }
-    // Последняя созданная книга/глава становится активной: диктовка целится
-    // именно в неё, а затем глава удаляется.
     const { chapterId: deletedChapterId } = await seedBookWithChapter(
       f.aliceClient,
       "Книга с удаляемой главой",
       TARGET_TITLE,
     );
-
     f.script.transcripts.push(TARGET_RAW);
     const uploaded = await uploadAudioViaApi(f.uploader);
     expect(uploaded.status).toBe("recognized");
     expect(uploaded.text.target?.chapterId).toBe(deletedChapterId);
-    expect(uploaded.text.target?.chapterTitle).toBe(TARGET_TITLE);
 
     const authorId = await authorIdOf(f);
     await f.app.chapters.deleteChapter(authorId, deletedChapterId);
@@ -98,61 +105,35 @@ describe("e2e TMA: черновики — удалённая глава, busy и
     ).toBe("");
 
     openTma({ fixture: f, initialEntries: [PATHS.drafts] });
+    const sheet = await openSheetCard(user, TARGET_RAW);
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Черновики" }),
+      await within(sheet).findByText(TARGET_RAW),
     ).toBeInTheDocument();
-    const preview = await screen.findByText(TARGET_RAW);
-    const card = preview.closest("article") as HTMLElement;
-    expect(within(card).getByText("Цель не выбрана")).toBeInTheDocument();
-
-    // Шторка «Просмотр черновика»: подтверждение без явной главы при
-    // удалённой цели превращает запись в черновик, выбранная глава не меняется.
-    await user.click(within(card).getByRole("button", { name: "Открыть" }));
-    const sheet = await screen.findByRole("dialog", {
-      name: "Просмотр черновика",
-    });
     await user.click(
-      within(sheet).getByRole("button", { name: "Записать в главу" }),
-    );
-    expect(
-      await within(sheet).findByText(DRAFT_SAVED_MESSAGE),
-    ).toBeInTheDocument();
-    const draft = await dictationTextDetail(f.aliceClient, uploaded.text.id);
-    expect(draft.text.state).toBe("draft");
-    expect(draft.text.rawText).toBe(TARGET_RAW);
-    expect(
-      (await chapterText(f.aliceClient, chosenChapterId)).chapter.text,
-    ).toBe("");
-
-    // Выбор другой книги и главы в шторке: черновик пишется в выбранную цель.
-    const targetSelect = await within(sheet).findByLabelText("Целевая глава");
-    expect(
-      await within(targetSelect).findByRole("option", {
-        name: CHOSEN_TITLE,
+      await within(sheet).findByRole("button", {
+        name: "Прикрепить к книге или главе…",
       }),
-    ).toBeInTheDocument();
-    await user.selectOptions(targetSelect, chosenChapterId);
-    await user.click(
-      within(sheet).getByRole("button", { name: "Записать в главу" }),
     );
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).toBeNull();
-      expect(screen.queryByText(TARGET_RAW)).toBeNull();
+    const picker = await screen.findByRole("dialog", {
+      name: "Куда прикрепить лист?",
     });
-    expect(
-      await screen.findByText("Черновиков пока нет"),
-    ).toBeInTheDocument();
-
-    const written = await chapterText(f.aliceClient, chosenChapterId);
-    expect(written.chapter.text).toBe(TARGET_RAW);
-    expect(written.chapter.title).toBe(CHOSEN_TITLE);
-    expect((await listDictationTexts(f.aliceClient)).items).toEqual([]);
+    await user.click(
+      await within(picker).findByRole("button", {
+        name: new RegExp(CHOSEN_TITLE, "u"),
+      }),
+    );
+    await waitFor(async () => {
+      const written = await chapterText(f.aliceClient, chosenChapterId);
+      expect(written.chapter.text).toBe(TARGET_RAW);
+      expect(written.chapter.title).toBe(CHOSEN_TITLE);
+    });
     expect(
       occurrences(
         (await chapterText(f.aliceClient, chosenChapterId)).chapter.text,
         TARGET_RAW,
       ),
     ).toBe(1);
+    expect((await listDictationTexts(f.aliceClient)).items).toEqual([]);
     expectCleanLogs(
       f,
       [
@@ -178,7 +159,6 @@ describe("e2e TMA: черновики — удалённая глава, busy и
     );
     const authorId = await authorIdOf(f);
     await f.app.chapters.appendToChapter(authorId, chapterId, "Текст главы.");
-    // Активной становится книга без глав: активной главы нет, цель пустая.
     await createBookViaApi(f.aliceClient, "Книга без глав");
 
     f.script.transcripts.push(MISSING_RAW);
@@ -201,8 +181,6 @@ describe("e2e TMA: черновики — удалённая глава, busy и
     expect(confirmed.text.state).toBe("draft");
     expect(confirmed.text.rawText).toBe(MISSING_RAW);
     expect(confirmed.text.target).toBeNull();
-
-    // Глава с текстом не изменилась, запись осталась черновиком в списке.
     expect((await chapterText(f.aliceClient, chapterId)).chapter.text).toBe(
       beforeChapter.chapter.text,
     );
@@ -228,7 +206,7 @@ describe("e2e TMA: черновики — удалённая глава, busy и
     );
   });
 
-  it("409 chapter_busy сохраняет текст без дубля при повторе; повтор подтверждения и Idempotency-Key не добавляют текст второй раз", async () => {
+  it("409 chapter_busy сохраняет лист и текст, повтор прикрепляет один раз; повтор подтверждения идемпотентен", async () => {
     const f = fixture();
     const user = userEvent.setup();
     const { chapterId } = await seedBookWithChapter(
@@ -236,28 +214,24 @@ describe("e2e TMA: черновики — удалённая глава, busy и
       "Книга занятости",
       BUSY_TITLE,
     );
-
-    openTma({ fixture: f, initialEntries: [PATHS.dictation] });
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Диктовка" }),
-    ).toBeInTheDocument();
-    expect(
-      await screen.findByText(BUSY_TITLE, { selector: ".dictation__chapter" }),
-    ).toBeInTheDocument();
-
     f.script.transcripts.push(BUSY_RAW);
-    await user.click(await screen.findByRole("button", { name: "Начать запись" }));
-    await user.click(
-      await screen.findByRole("button", { name: "Остановить и сохранить" }),
-    );
-    // Стоп записи сразу ведёт в «Черновики»: ASR → черновик → форматирование.
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Черновики" }),
-    ).toBeInTheDocument();
-    const preview = await screen.findByText(BUSY_RAW);
-    const card = preview.closest("article") as HTMLElement;
+    const uploaded = await uploadAudioViaApi(f.uploader);
+    expect(uploaded.text.rawText).toBe(BUSY_RAW);
 
-    // Глава «занята» на первой попытке подтверждения: CAS не смог дописать.
+    openTma({ fixture: f, initialEntries: [PATHS.drafts] });
+    const sheet = await openSheetCard(user, BUSY_RAW);
+    await user.click(
+      await within(sheet).findByRole("button", {
+        name: "Прикрепить к книге или главе…",
+      }),
+    );
+    const picker = await screen.findByRole("dialog", {
+      name: "Куда прикрепить лист?",
+    });
+    const row = await within(picker).findByRole("button", {
+      name: new RegExp(BUSY_TITLE, "u"),
+    });
+
     const originalAppend = f.app.chapters.appendToChapter.bind(f.app.chapters);
     let busyOnce = true;
     f.app.chapters.appendToChapter = async (ownerId, targetId, addition) => {
@@ -268,41 +242,34 @@ describe("e2e TMA: черновики — удалённая глава, busy и
       return originalAppend(ownerId, targetId, addition);
     };
 
-    await user.click(within(card).getByRole("button", { name: "Записать" }));
+    await user.click(row);
     expect(
-      await screen.findByText("Дождитесь окончания обработки."),
+      await screen.findByText("Глава меняется слишком часто. Попробуйте ещё раз."),
     ).toBeInTheDocument();
-
-    // Текст и запись не потеряны, глава не изменилась.
-    expect(screen.getByText(BUSY_RAW)).toBeInTheDocument();
     expect((await chapterText(f.aliceClient, chapterId)).chapter.text).toBe("");
     const afterBusyList = await listDictationTexts(f.aliceClient);
     expect(afterBusyList.items).toHaveLength(1);
-    const afterBusyDetail = await dictationTextDetail(
-      f.aliceClient,
-      afterBusyList.items[0]?.id ?? "",
-    );
-    expect(afterBusyDetail.text.state).toBe("draft");
-    expect(afterBusyDetail.text.rawText).toBe(BUSY_RAW);
+    expect(afterBusyList.items[0]?.state).toBe("unconfirmed");
+    expect(afterBusyList.items[0]?.preview).toBe(BUSY_RAW);
 
-    // Повтор подтверждения дописывает текст ровно один раз.
-    await user.click(within(card).getByRole("button", { name: "Записать" }));
-    expect(
-      await screen.findByText(`Текст записан в главу «${BUSY_TITLE}».`),
-    ).toBeInTheDocument();
-    const afterRetry = await chapterText(f.aliceClient, chapterId);
-    expect(afterRetry.chapter.text).toBe(BUSY_RAW);
-    expect(occurrences(afterRetry.chapter.text, BUSY_RAW)).toBe(1);
-    expect((await listDictationTexts(f.aliceClient)).items).toEqual([]);
+    // Повтор прикрепления дописывает текст ровно один раз.
+    await user.click(row);
+    await waitFor(async () => {
+      const afterRetry = await chapterText(f.aliceClient, chapterId);
+      expect(afterRetry.chapter.text).toBe(BUSY_RAW);
+      expect(occurrences(afterRetry.chapter.text, BUSY_RAW)).toBe(1);
+    });
+    await waitFor(async () => {
+      expect((await listDictationTexts(f.aliceClient)).items).toEqual([]);
+    });
 
-    // Отдельная запись: повтор с тем же ключом возвращает сохранённый ответ,
-    // новый ключ — сохранённый результат без второго добавления в главу.
+    // Отдельная запись: повтор подтверждения с тем же/новым ключом не дублирует.
     f.script.transcripts.push(REPEAT_RAW);
-    const uploaded = await uploadAudioViaApi(f.uploader);
+    const repeatUpload = await uploadAudioViaApi(f.uploader);
     const key = randomUUID();
     const first = await confirmDictationTextViaApi(
       f.aliceClient,
-      uploaded.text.id,
+      repeatUpload.text.id,
       { variant: "raw" },
       key,
     );
@@ -311,10 +278,9 @@ describe("e2e TMA: черновики — удалённая глава, busy и
     expect((await chapterText(f.aliceClient, chapterId)).chapter.text).toBe(
       afterFirst,
     );
-
     const replay = await confirmDictationTextViaApi(
       f.aliceClient,
-      uploaded.text.id,
+      repeatUpload.text.id,
       { variant: "raw" },
       key,
     );
@@ -322,10 +288,9 @@ describe("e2e TMA: черновики — удалённая глава, busy и
     expect((await chapterText(f.aliceClient, chapterId)).chapter.text).toBe(
       afterFirst,
     );
-
     const anotherKey = await confirmDictationTextViaApi(
       f.aliceClient,
-      uploaded.text.id,
+      repeatUpload.text.id,
       { variant: "raw" },
       randomUUID(),
     );

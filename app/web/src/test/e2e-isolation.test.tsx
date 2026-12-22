@@ -127,12 +127,17 @@ describe("e2e TMA: второй автор", () => {
       telegram: fakeTelegram(bobInitData),
       uploader: f.createUploader(bobInitData),
     });
-    expect(await screen.findByText("У вас пока нет книг")).toBeInTheDocument();
-    expect(screenMain().queryByText("Книга Анны")).toBeNull();
+    const bobMain = await screen.findByRole("main", { name: "Стол" });
+    expect(
+      await within(bobMain).findByRole("button", { name: "Создать книгу" }),
+    ).toHaveClass("desk-cloud", "desk-cloud--empty");
+    expect(screen.queryByText("Книга Анны")).toBeNull();
 
     // Своя книга и глава: у Бориса появляется активная цель для проверки
     // «поддельные id не переключают и не меняют мои данные».
-    await user.click(screen.getByRole("button", { name: "Новая книга" }));
+    await user.click(
+      await within(bobMain).findByRole("button", { name: "Создать книгу" }),
+    );
     const newBookDialog = await screen.findByRole("dialog", {
       name: "Новая книга",
     });
@@ -143,12 +148,15 @@ describe("e2e TMA: второй автор", () => {
     await user.click(
       within(newBookDialog).getByRole("button", { name: "Создать" }),
     );
-    const bobBookRow = (await screenMain().findByText("Книга Бориса")).closest(
-      "li",
-    ) as HTMLElement;
+    await waitFor(() => {
+      expect(document.querySelector(".desk-book__title")?.textContent).toBe(
+        "Книга Бориса",
+      );
+    });
+    const bobBookRow = document.querySelector<HTMLElement>(".desk-book")!;
     await user.click(
       await within(bobBookRow).findByRole("button", {
-        name: /^Добавить главу/u,
+        name: "＋ Новая глава",
       }),
     );
     const newChapterDialog = await screen.findByRole("dialog", {
@@ -163,7 +171,9 @@ describe("e2e TMA: второй автор", () => {
         name: "Добавить главу",
       }),
     );
-    await screenMain().findByText("Глава Бориса");
+    expect(
+      await within(bobBookRow).findByText("Глава Бориса"),
+    ).toBeInTheDocument();
 
     const bobBooks = await bobClient.get<BooksResponse>("/api/books");
     expect(bobBooks.books.map((book) => book.title)).toEqual(["Книга Бориса"]);
@@ -339,16 +349,20 @@ describe("e2e TMA: второй автор", () => {
     );
     expect(bobApply.kind).toBe("none");
 
-    // --- UI: старый путь книги редиректит в своё «Оглавление» без чужих книг.
+    // --- UI: старый путь книги редиректит на «Стол» без чужих книг.
     await bobView.router.navigate(`/books/${bookId}/chapters`);
     await waitFor(() => {
       expect(bobView.router.state.location.pathname).toBe(PATHS.toc);
     });
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Оглавление" }),
+      await screen.findByRole("main", { name: "Стол" }),
     ).toBeInTheDocument();
-    expect(await screenMain().findByText("Книга Бориса")).toBeInTheDocument();
-    expect(screenMain().queryByText("Книга Анны")).toBeNull();
+    await waitFor(() => {
+      expect(document.querySelector(".desk-book__title")?.textContent).toBe(
+        "Книга Бориса",
+      );
+    });
+    expect(screen.queryByText("Книга Анны")).toBeNull();
 
     await bobView.router.navigate(`/chapters/${chapterId}`);
     expect(
@@ -373,7 +387,10 @@ describe("e2e TMA: второй автор", () => {
 
     await bobView.router.navigate("/drafts");
     expect(
-      await screen.findByText("Черновиков пока нет"),
+      await screen.findByRole("main", { name: "Стол" }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText("Листов нет — нажмите микрофон."),
     ).toBeInTheDocument();
     expect(screen.queryByText(ALICE_VOICE_RAW)).toBeNull();
 

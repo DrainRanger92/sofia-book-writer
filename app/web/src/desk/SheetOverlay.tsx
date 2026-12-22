@@ -179,6 +179,11 @@ export function SheetOverlay({
       : fallbackTitle?.trim()
         ? fallbackTitle.trim()
         : DESK_SHEET_FALLBACK_TITLE;
+  useEffect(() => {
+    if (detail !== null) {
+      overlays.setTitle(`sheet:${textId}`, sheetTitle(detail));
+    }
+  }, [detail, overlays, textId]);
   const subtitle = detail !== null ? sheetDateTimeSubtitle(detail.createdAt) : "";
   const formattedReady =
     detail !== null && isFormattedSheetReady(detail);

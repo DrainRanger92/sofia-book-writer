@@ -191,7 +191,10 @@ export function ChapterOverlay({
             chapterId: detail.chapter.id,
             chapterTitle: detail.chapter.title,
           };
-  }, [detail]);
+    if (detail !== null) {
+      overlays.setTitle(overlayId, detail.chapter.title);
+    }
+  }, [detail, overlayId, overlays]);
 
   // Кнопка «поделиться» живёт в правом краю шапки `DeskOverlayStack`: так «‹»,
   // название главы и иконка остаются частью верхней строки оверлея.

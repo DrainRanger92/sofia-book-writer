@@ -21,7 +21,7 @@ import {
 import { EDIT_PARAGRAPH_INDEX_HEADER } from "./edits";
 import { getTelegramContext } from "../telegram/adapter";
 
-/** Длительность аудио в секундах: сервер проверяет лимит 600 с до ASR. */
+/** Длительность аудио в секундах: сервер проверяет лимит 3600 с (401–3600). */
 export const AUDIO_DURATION_HEADER = "X-Audio-Duration-Sec";
 export { EDIT_PARAGRAPH_INDEX_HEADER };
 export const DEFAULT_UPLOAD_TIMEOUT_MS = 180_000;

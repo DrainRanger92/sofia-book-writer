@@ -41,6 +41,11 @@ export interface DeskOverlayOpenOptions {
   /** Доступный fallback, если триггер исчез из DOM. */
   readonly fallbackFocus?: HTMLElement | null | undefined;
   readonly className?: string | undefined;
+  /**
+   * Вызывается вместо `history.back()` при закрытии слоя. Нужен слоям,
+   * открытым маршрутом: закрытие возвращает URL к родительскому состоянию.
+   */
+  readonly onClose?: (() => void) | undefined;
 }
 
 export interface DeskOverlayEntry {
@@ -50,6 +55,18 @@ export interface DeskOverlayEntry {
   /** Глубина слоя, 1 — первый оверлей. */
   readonly depth: number;
   readonly className?: string | undefined;
+}
+
+/**
+ * Слой, заданный маршрутом (deep link). `syncRouteStack` кладёт его в стек
+ * без новой записи истории: текущая запись истории уже представляет URL.
+ */
+export interface DeskRouteOverlay {
+  readonly id: string;
+  readonly title: string;
+  readonly closeKind: DeskOverlayCloseKind;
+  readonly className?: string | undefined;
+  readonly onClose?: (() => void) | undefined;
 }
 
 export interface DeskOverlays {
@@ -71,6 +88,14 @@ export interface DeskOverlays {
    * убирает её. Элемент рисует стек в своём `.desk-overlay__header`.
    */
   setHeaderAction(id: string, action: ReactNode | null): void;
+  /**
+   * Синхронизирует стек со слоями, заданными текущим маршрутом, не добавляя
+   * записей в историю. Маркер глубины в `history.state` выставляется равным
+   * числу слоёв, чтобы `popstate`/BackButton закрывал ровно верхний слой.
+   */
+  syncRouteStack(layers: readonly DeskRouteOverlay[]): void;
+  /** Обновляет заголовок слоя после загрузки названия сущности. */
+  setTitle(id: string, title: string): void;
 }
 
 export type DeskOverlayRenderer = (entry: DeskOverlayEntry) => ReactNode;
@@ -84,6 +109,8 @@ export interface DeskOverlayStackProps {
 interface InternalEntry extends DeskOverlayEntry {
   readonly trigger: HTMLElement | null;
   readonly fallback: HTMLElement | null;
+  readonly route?: boolean | undefined;
+  readonly onClose?: (() => void) | undefined;
 }
 
 interface FocusIntent {
@@ -231,6 +258,7 @@ export function DeskOverlayStack({
         trigger,
         fallback: options?.fallbackFocus ?? null,
         className: options?.className,
+        onClose: options?.onClose,
       };
       const next = [...current, entry];
       focusIntentRef.current = { kind: "initial" };
@@ -268,6 +296,8 @@ export function DeskOverlayStack({
             : previous.trigger,
         fallback: options?.fallbackFocus ?? previous.fallback,
         className: options?.className ?? previous.className,
+        route: previous.route,
+        onClose: options?.onClose ?? previous.onClose,
       };
       beforeCloseRef.current.delete(previous.id);
       setHeaderActionsState((previousActions) => {
@@ -309,6 +339,10 @@ export function DeskOverlayStack({
     const next = current.slice(0, -1);
     focusIntentRef.current = { kind: "restore", entry: closed };
     applyStack(next);
+    if (closed.onClose !== undefined) {
+      closed.onClose();
+      return;
+    }
     if (typeof window !== "undefined") {
       const currentDepth = readHistoryDepth(window.history.state);
       // Один `back` на закрытие: если предыдущий переход истории ещё не
@@ -332,7 +366,12 @@ export function DeskOverlayStack({
     // Возврат фокуса — на триггер нижнего слоя: он живёт на экране, а триггеры
     // верхних слоёв исчезают вместе с закрытыми диалогами.
     focusIntentRef.current = { kind: "restore", entry: current[0]! };
+    const routeClose = current.find((entry) => entry.onClose !== undefined)?.onClose;
     applyStack([]);
+    if (routeClose !== undefined) {
+      routeClose();
+      return;
+    }
     if (typeof window !== "undefined") {
       const currentDepth = readHistoryDepth(window.history.state);
       if (currentDepth > 0) {
@@ -351,6 +390,67 @@ export function DeskOverlayStack({
     (id: string): boolean => stack.some((entry) => entry.id === id),
     [stack],
   );
+
+  const syncRouteStack = useCallback(
+    (layers: readonly DeskRouteOverlay[]): void => {
+      const current = stackRef.current;
+      const same =
+        current.length === layers.length &&
+        layers.every((layer, index) => {
+          const entry = current[index];
+          return (
+            entry !== undefined &&
+            entry.id === layer.id &&
+            entry.title === layer.title &&
+            entry.closeKind === layer.closeKind &&
+            entry.className === layer.className &&
+            entry.route === true
+          );
+        });
+      if (!same) {
+        const desired: InternalEntry[] = layers.map((layer, index) => ({
+          id: layer.id,
+          title: layer.title,
+          closeKind: layer.closeKind,
+          depth: index + 1,
+          trigger: null,
+          fallback: null,
+          className: layer.className,
+          route: true,
+          onClose: layer.onClose,
+        }));
+        focusIntentRef.current = { kind: "initial" };
+        applyStack(desired);
+      }
+      if (typeof window !== "undefined") {
+        try {
+          window.history.replaceState(
+            withHistoryDepth(window.history.state, layers.length),
+            "",
+          );
+        } catch {
+          // История недоступна (ограничения WebView) — стек всё равно задан.
+        }
+      }
+    },
+    [applyStack],
+  );
+
+  const setTitle = useCallback((id: string, title: string): void => {
+    const current = stackRef.current;
+    const index = current.findIndex((entry) => entry.id === id);
+    if (index === -1) {
+      return;
+    }
+    const target = current[index]!;
+    if (target.title === title) {
+      return;
+    }
+    const next = current.slice();
+    next[index] = { ...target, title };
+    stackRef.current = next;
+    setStack(next);
+  }, []);
 
   const setBeforeClose = useCallback(
     (id: string, guard: (() => boolean) | null): void => {
@@ -394,6 +494,8 @@ export function DeskOverlayStack({
       isOpen,
       setBeforeClose,
       setHeaderAction,
+      syncRouteStack,
+      setTitle,
     }),
     [
       stack,
@@ -404,6 +506,8 @@ export function DeskOverlayStack({
       isOpen,
       setBeforeClose,
       setHeaderAction,
+      syncRouteStack,
+      setTitle,
     ],
   );
 
@@ -610,7 +714,7 @@ export function DeskOverlayStack({
                       </button>
                     ) : null}
                   </div>
-                  <div className="desk-overlay__content">
+                  <div className="desk-overlay__content" key={top.id}>
                     {renderOverlayRef.current?.(top) ?? null}
                   </div>
                 </div>

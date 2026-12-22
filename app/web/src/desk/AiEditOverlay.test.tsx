@@ -47,11 +47,9 @@ import {
   AI_EDIT_ACTIVATING,
   AI_EDIT_AFTER_LABEL,
   AI_EDIT_APPLIED_TOAST,
-  AI_EDIT_LIMIT,
   AI_EDIT_LOADING,
   AI_EDIT_NOT_FOUND,
   AI_EDIT_NOT_FOUND_MESSAGE,
-  AI_EDIT_WARNING,
   AI_EDIT_APPLY_LABEL,
   AI_EDIT_BEFORE_LABEL,
   AI_EDIT_BUSY_MESSAGE,
@@ -70,6 +68,7 @@ import {
   AI_EDIT_UNDO_DONE_TOAST,
   AI_EDIT_UNDO_LABEL,
   AiEditOverlay,
+  parseAiEditPreviewOverlayId,
   type PushAiEditToast,
 } from "./AiEditOverlay";
 import {
@@ -744,7 +743,7 @@ describe("AiEditOverlay: загрузка, ошибки чтения и лими
     expect(server.calls.some((call) => call.url.startsWith("/api/edits"))).toBe(false);
   });
 
-  it("голосовая инструкция сохраняет прежние лимиты: предупреждение за 30 с и автостоп на 600 с", async () => {
+  it("голосовая инструкция не останавливается на 10-й минуте и не показывает лимит 10 минут", async () => {
     const server = new FakeEditServer();
     const harness = createRecorderHarness();
     const uploader = new FakeEditUploader();
@@ -761,24 +760,25 @@ describe("AiEditOverlay: загрузка, ошибки чтения и лими
         await Promise.resolve();
       });
       await act(async () => {
-        vi.advanceTimersByTime(569_000);
+        vi.advanceTimersByTime(610_000);
       });
-      expect(within(dialog).queryByText(AI_EDIT_WARNING)).toBeNull();
-      await act(async () => {
-        vi.advanceTimersByTime(1_000);
-      });
-      expect(within(dialog).getByText(AI_EDIT_WARNING)).toBeInTheDocument();
-      expect(within(dialog).getByRole("timer")).toHaveTextContent("09:30");
+      expect(
+        within(dialog).getByRole("timer", { name: "Длительность записи" }),
+      ).toHaveTextContent("10:10");
+      expect(within(dialog).queryByText(/10 минут|До лимита|осталось 30/u)).toBeNull();
+      expect(uploader.calls).toHaveLength(0);
+      expect(
+        within(dialog).getByRole("button", { name: AI_EDIT_RECORD_STOP }),
+      ).toBeEnabled();
 
-      await act(async () => {
-        vi.advanceTimersByTime(30_000);
-      });
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: AI_EDIT_RECORD_STOP }),
+      );
       await act(async () => {
         await Promise.resolve();
       });
       expect(uploader.calls).toHaveLength(1);
-      expect(uploader.last().request.durationSec).toBe(600);
-      expect(within(dialog).getByText(AI_EDIT_LIMIT)).toBeInTheDocument();
+      expect(uploader.last().request.durationSec).toBe(610);
     } finally {
       vi.useRealTimers();
     }
@@ -1170,5 +1170,18 @@ describe("AiEditOverlay: стили, длинный текст и доступн
     expect(dialog.querySelector("[style]")).toBeNull();
     expect(document.documentElement.outerHTML).not.toContain(TEST_INIT_DATA);
     expect(SOURCE).not.toMatch(/innerHTML|dangerouslySetInnerHTML|outerHTML/u);
+  });
+});
+
+describe("AiEditOverlay: разбор id возобновлённой правки", () => {
+  it("принимает только UUID после префикса и отвергает строку с дефисами", () => {
+    expect(parseAiEditPreviewOverlayId(`ai-edit-preview:${EDIT_ID}`)).toBe(
+      EDIT_ID,
+    );
+    expect(parseAiEditPreviewOverlayId("ai-edit-preview:not-a-uuid")).toBeNull();
+    expect(
+      parseAiEditPreviewOverlayId("ai-edit-preview:foo-bar-baz-qux-quux"),
+    ).toBeNull();
+    expect(parseAiEditPreviewOverlayId("other:not-a-uuid")).toBeNull();
   });
 });

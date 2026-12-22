@@ -1,468 +1,705 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryRouter } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiClient } from "./api/client";
 import { ApiClientProvider } from "./api/context";
 import { createAppQueryClient } from "./api/query";
 import { PATHS, routes } from "./routes";
 import { OpenFromBotScreen } from "./screens/OpenFromBotScreen";
 import { TelegramProvider } from "./telegram/context";
-import { fakeTelegram } from "./test/fakes";
+import { LampProvider } from "./theme/context";
+import { rememberEditChapter, rememberEditScope } from "./lib/edit-chapter";
+import {
+  apiError,
+  fakeTelegram,
+  fakeTelegramWithBack,
+  jsonResponse,
+  type ControllableTelegram,
+} from "./test/fakes";
 import { TEST_SESSION_RESPONSE } from "./test/session";
 
 const BOOK_ID = "11111111-1111-4111-8111-111111111111";
+const SECOND_BOOK_ID = "55555555-5555-4555-8555-555555555555";
 const CHAPTER_ID = "22222222-2222-4222-8222-222222222222";
+const SECOND_CHAPTER_ID = "66666666-6666-4666-8666-666666666666";
 const EDIT_ID = "33333333-3333-4333-8333-333333333333";
+const SHEET_ID = "44444444-4444-4444-8444-444444444444";
+const MISSING_ID = "99999999-9999-4999-8999-999999999999";
+const OWNER_MARKER = "owner-secret-7f3a";
 
-/**
- * Фейковый API: пустой список книг, пустая структура главам и текст одной главы,
- * сеть не используется. Ответ зависит от пути, поэтому «Оглавление» и
- * «Глава» получают валидные данные, а не пустоту.
- */
-const fakeClient = (textItems: unknown[] = []): ApiClient =>
-  new ApiClient({
-    getInitData: () => "test-init-data",
-    fetchImpl: async (input, init) => {
-      const url = String(input);
-      const method = init?.method ?? "GET";
-      let body: string;
-      if (url === "/api/session" && method === "GET") {
-        body = JSON.stringify(TEST_SESSION_RESPONSE);
-      } else if (url === "/api/dictation/texts" && method === "GET") {
-        body = JSON.stringify({ items: textItems });
-      } else if (/^\/api\/books\/[^/]+\/chapters$/u.test(url)) {
-        body = JSON.stringify({
-          book: {
-            id: BOOK_ID,
-            title: "Тестовая книга",
-            isActive: true,
-            createdAt: "2026-02-14T10:00:00.000Z",
-          },
-          activeChapterId: null,
-          chapters: [],
-          totalWords: 0,
-        });
-      } else if (/^\/api\/chapters\/[^/]+\/activate$/u.test(url)) {
-        body = JSON.stringify({
-          structure: {
-            book: {
-              id: BOOK_ID,
-              title: "Тестовая книга",
-              isActive: true,
-              createdAt: "2026-02-14T10:00:00.000Z",
-            },
-            activeChapterId: CHAPTER_ID,
-            chapters: [
-              {
-                id: CHAPTER_ID,
-                title: "Тестовая глава",
-                position: 0,
-                wordCount: 2,
-              },
-            ],
-            totalWords: 2,
-          },
-          activeChapterId: CHAPTER_ID,
-        });
-      } else if (/^\/api\/edits\/[^/]+$/u.test(url)) {
-        body = JSON.stringify({
-          editId: EDIT_ID,
-          chapterTitle: "Тестовая глава",
-          summary: "Сократить первый абзац.",
-          fragment: {
-            paragraphIndex: 0,
-            before: "Текст главы.",
-            after: "Текст.",
-          },
-        });
-      } else if (/^\/api\/chapters\/[^/]+$/u.test(url)) {
-        body = JSON.stringify({
-          book: {
-            id: BOOK_ID,
-            title: "Тестовая книга",
-            isActive: true,
-            createdAt: "2026-02-14T10:00:00.000Z",
-          },
-          chapter: {
-            id: CHAPTER_ID,
-            title: "Тестовая глава",
-            position: 0,
-            text: "Текст главы.",
-            wordCount: 2,
-          },
-          activeChapterId: CHAPTER_ID,
-        });
-      } else {
-        body = JSON.stringify({ books: [], activeBookId: null });
-      }
-      return { ok: true, status: 200, text: async () => body } as Response;
+const BOOK = {
+  id: BOOK_ID,
+  title: "Тихая книга",
+  isActive: true,
+  createdAt: "2026-02-14T10:00:00.000Z",
+} as const;
+
+const SECOND_BOOK = {
+  id: SECOND_BOOK_ID,
+  title: "Вторая книга",
+  isActive: false,
+  createdAt: "2026-02-14T11:00:00.000Z",
+} as const;
+
+const STRUCTURE = {
+  book: BOOK,
+  activeChapterId: CHAPTER_ID,
+  chapters: [
+    {
+      id: CHAPTER_ID,
+      title: "Первая глава",
+      position: 0,
+      wordCount: 2,
     },
+  ],
+  totalWords: 2,
+} as const;
+
+const CHAPTER_RESPONSE = {
+  book: BOOK,
+  chapter: {
+    id: CHAPTER_ID,
+    title: "Первая глава",
+    position: 0,
+    text: "Первый абзац.\n\nВторой абзац.",
+    wordCount: 4,
+    updatedAt: "2026-02-14T10:00:00.000Z",
+  },
+  activeChapterId: CHAPTER_ID,
+} as const;
+
+const DRAFT_DETAIL = {
+  id: SHEET_ID,
+  title: "Поезд",
+  state: "draft",
+  formatStatus: "ready",
+  rawText: "Сырой текст листа.",
+  formattedText: "Готовый текст листа.",
+  target: {
+    bookId: BOOK_ID,
+    bookTitle: "Тихая книга",
+    chapterId: CHAPTER_ID,
+    chapterTitle: "Первая глава",
+  },
+  createdAt: "2026-02-14T10:00:00.000Z",
+  updatedAt: "2026-02-14T10:00:00.000Z",
+} as const;
+
+const DRAFT_ITEM = {
+  id: SHEET_ID,
+  title: "Поезд",
+  state: "draft",
+  formatStatus: "ready",
+  preview: "Готовый текст листа.",
+  hasFormatted: true,
+  target: DRAFT_DETAIL.target,
+  createdAt: "2026-02-14T10:00:00.000Z",
+  updatedAt: "2026-02-14T10:00:00.000Z",
+} as const;
+
+const EDIT_PREVIEW = {
+  editId: EDIT_ID,
+  chapterTitle: "Первая глава",
+  summary: "Сократить первый абзац.",
+  fragment: {
+    paragraphIndex: 0,
+    before: "Первый абзац.",
+    after: "Первый.",
+  },
+} as const;
+
+const SEARCH_RESPONSE = {
+  query: "поезд",
+  groups: {
+    sheets: [
+      {
+        kind: "sheet",
+        id: SHEET_ID,
+        title: "Поезд",
+        snippet: "Готовый текст листа.",
+        semantic: true,
+        meta: { createdAt: "2026-02-14T10:00:00.000Z" },
+      },
+    ],
+    chapters: [],
+    books: [],
+  },
+} as const;
+
+interface FakeRouteServerOptions {
+  readonly missingIds?: readonly string[];
+  readonly sessionOwnerId?: string | undefined;
+}
+
+/** Фейковый API маршрутов: полный состав состояний «Стола» без сети. */
+function fakeServer(options: FakeRouteServerOptions = {}) {
+  const calls: string[] = [];
+  const missing = new Set(options.missingIds ?? []);
+  const sessionBody = {
+    ...TEST_SESSION_RESPONSE,
+    ...(options.sessionOwnerId === undefined
+      ? {}
+      : { ownerId: options.sessionOwnerId }),
+  };
+  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const method = (init?.method ?? "GET").toUpperCase();
+    const url = raw;
+    const path = raw.split("?")[0] ?? raw;
+    calls.push(`${method} ${url}`);
+    if (method === "GET" && path === "/api/session") {
+      return jsonResponse(sessionBody);
+    }
+    if (method === "GET" && path === "/api/books") {
+      return jsonResponse({ books: [BOOK, SECOND_BOOK], activeBookId: BOOK_ID });
+    }
+    if (method === "GET" && path === `/api/books/${BOOK_ID}/chapters`) {
+      return jsonResponse(STRUCTURE);
+    }
+    if (method === "GET" && path === `/api/books/${SECOND_BOOK_ID}/chapters`) {
+      return jsonResponse({
+        book: SECOND_BOOK,
+        activeChapterId: null,
+        chapters: [],
+        totalWords: 0,
+      });
+    }
+    if (method === "POST" && path === `/api/chapters/${CHAPTER_ID}/activate`) {
+      return jsonResponse({ structure: STRUCTURE, activeChapterId: CHAPTER_ID });
+    }
+    if (method === "POST" && path === `/api/books/${BOOK_ID}/activate`) {
+      return jsonResponse({ book: BOOK, activeBookId: BOOK_ID });
+    }
+    if (method === "GET" && path === `/api/chapters/${CHAPTER_ID}`) {
+      if (missing.has(CHAPTER_ID)) {
+        return apiError(404, "not_found", "Не найдено.");
+      }
+      return jsonResponse(CHAPTER_RESPONSE);
+    }
+    if (method === "GET" && path === `/api/chapters/${SECOND_CHAPTER_ID}`) {
+      return apiError(404, "not_found", "Не найдено.");
+    }
+    if (method === "GET" && path === "/api/dictation/texts") {
+      const q = new URL(url, "http://route.test").searchParams.get("q") ?? "";
+      return jsonResponse({
+        items: q === "" ? [DRAFT_ITEM] : q.toLowerCase().includes("поезд") ? [DRAFT_ITEM] : [],
+      });
+    }
+    if (method === "GET" && path === `/api/dictation/texts/${SHEET_ID}`) {
+      if (missing.has(SHEET_ID)) {
+        return apiError(404, "not_found", "Не найдено.");
+      }
+      return jsonResponse({ text: DRAFT_DETAIL });
+    }
+    if (method === "GET" && path === `/api/edits/${EDIT_ID}`) {
+      if (missing.has(EDIT_ID)) {
+        return apiError(404, "not_found", "Не найдено.");
+      }
+      return jsonResponse(EDIT_PREVIEW);
+    }
+    if (method === "POST" && path === `/api/edits/${EDIT_ID}/reject`) {
+      return jsonResponse({ kind: "rejected" });
+    }
+    if (method === "POST" && path === `/api/edits/${EDIT_ID}/apply`) {
+      return jsonResponse({
+        kind: "applied",
+        chapter: CHAPTER_RESPONSE.chapter,
+      });
+    }
+    if (method === "GET" && path === "/api/search") {
+      return jsonResponse(SEARCH_RESPONSE);
+    }
+    if (method === "POST" && path === "/api/export") {
+      return jsonResponse({
+        kind: "sent",
+        filename: "Тихая книга-2026-02-14.md",
+        format: "markdown",
+      });
+    }
+    return apiError(404, "not_found", "Не найдено.");
+  }) as typeof fetch;
+  return { calls, fetchImpl };
+}
+
+function makeClient(server: ReturnType<typeof fakeServer>, initData = "test-init-data") {
+  return new ApiClient({
+    getInitData: () => initData,
+    fetchImpl: server.fetchImpl,
   });
+}
 
 async function open(
   path: string,
-  client: ApiClient = fakeClient(),
-): Promise<ReturnType<typeof createMemoryRouter>> {
-  // В одном тесте проверяется несколько путей — предыдущий рендер снимаем,
-  // чтобы заголовки не дублировались в DOM.
+  options: {
+    server?: ReturnType<typeof fakeServer>;
+    telegram?: ControllableTelegram;
+  } = {},
+) {
   cleanup();
+  const server = options.server ?? fakeServer();
+  const client = makeClient(server);
+  const telegram = options.telegram ?? fakeTelegramWithBack("test-init-data");
   const router = createMemoryRouter(routes, { initialEntries: [path] });
-  render(
-    <ApiClientProvider client={client}>
-      <QueryClientProvider client={createAppQueryClient()}>
-        <RouterProvider router={router} />
-      </QueryClientProvider>
-    </ApiClientProvider>,
+  const view = render(
+    <LampProvider>
+      <TelegramProvider context={telegram}>
+        <ApiClientProvider client={client}>
+          <QueryClientProvider client={createAppQueryClient()}>
+            <RouterProvider router={router} />
+          </QueryClientProvider>
+        </ApiClientProvider>
+      </TelegramProvider>
+    </LampProvider>,
   );
-  return router;
+  return { server, router, telegram, ...view };
 }
 
-const expectRedirect = async (path: string): Promise<void> => {
-  const router = await open(path);
-  await waitFor(() => expect(router.state.location.pathname).toBe(PATHS.toc));
+const expectRedirect = async (
+  path: string,
+  target: string,
+  options: Parameters<typeof open>[1] = {},
+) => {
+  const view = await open(path, options);
+  await waitFor(() => {
+    expect(view.router.state.location.pathname).toBe(target);
+  });
   expect(
-    await screen.findByRole("heading", { level: 1, name: "Оглавление" }),
+    await screen.findByRole("main", { name: "Стол" }),
   ).toBeInTheDocument();
+  return view;
 };
 
-describe("маршруты мини-приложения", () => {
-  it("объявляет все обязательные маршруты", () => {
+afterEach(() => {
+  cleanup();
+  window.sessionStorage.clear();
+  vi.restoreAllMocks();
+});
+
+describe("маршруты «Стола» после cutover", () => {
+  it("объявляет все канонические пути и редиректы", () => {
     const declared = routes.flatMap(function paths(route): Array<string | undefined> {
       return [route.path, ...(route.children ?? []).flatMap(paths)];
     });
     for (const path of [
       "/",
       "/toc",
+      "/drafts",
+      "/dictation",
+      "/export",
+      "/search",
+      "/chapters/:chapterId",
+      "/chapters/:chapterId/text",
+      "/chapters/:chapterId/edit",
+      "/edits/:editId",
+      "/sheets/:textId",
+      "/sheets/:textId/edit",
       "/books",
       "/books/:bookId",
       "/books/:bookId/chapters",
-      "/chapters/:chapterId",
-      "/dictation",
+      "/chapters",
       "/chapters/:chapterId/dictate",
-      "/chapters/:chapterId/edit",
-      "/edits/:editId",
-      "/export",
-      "/drafts",
+      "/edits",
+      "/desk",
       "*",
     ]) {
       expect(declared).toContain(path);
     }
   });
 
-  it("неизвестный маршрут ведёт в «Оглавление»", async () => {
-    await expectRedirect("/unknown/screen");
-  });
-
-  it("корень открывает основной экран «Глава» для активной главы из сессии", async () => {
-    await open(PATHS.home);
-
-    expect(await screen.findByRole("heading", { level: 1, name: "Глава" })).toBeInTheDocument();
-    expect(
-      await screen.findByRole("heading", { level: 2, name: "Тестовая глава" }),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Позиция 1 · 2 слова")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Все главы →" })).toHaveAttribute(
-      "href",
-      PATHS.toc,
+  it("`/` рендерит «Стол» без старой оболочки, оверлеев и лишних кнопок", async () => {
+    const view = await open(PATHS.home);
+    expect(await screen.findByRole("main", { name: "Стол" })).toHaveClass(
+      "desk-screen",
     );
-    // Корневой экран — основной: кнопки возврата у него нет.
-    expect(screen.queryByRole("link", { name: /Назад/u })).toBeNull();
+    expect(view.router.state.location.pathname).toBe("/");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.querySelector(".app-layout")).toBeNull();
+    expect(document.querySelector(".tma-header")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Открыть меню блокнота" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Раскрыть переплёт" })).toBeNull();
+    expect(screen.queryByRole("heading", { level: 1, name: "Оглавление" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Диктовать" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Поиск" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Переключить свет лампы" })).toBeInTheDocument();
   });
 
-  it("неполные пути ведут в «Оглавление»", async () => {
-    await expectRedirect("/chapters");
-    await expectRedirect("/edits");
+  it("`/toc` открывает список книг, а `/drafts` — ленту «Листы»", async () => {
+    const toc = await open(PATHS.toc);
+    expect(await screen.findByRole("main", { name: "Стол" })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(document.getElementById("booklist")).not.toHaveAttribute("hidden");
+    });
+    expect(
+      (await screen.findAllByText("Тихая книга")).length,
+    ).toBeGreaterThan(0);
+    expect(toc.router.state.location.pathname).toBe("/toc");
+    cleanup();
+
+    const drafts = await open(PATHS.drafts);
+    expect(await screen.findByRole("main", { name: "Стол" })).toBeInTheDocument();
+    expect(await screen.findByText("Поезд")).toBeInTheDocument();
+    expect(drafts.router.state.location.pathname).toBe("/drafts");
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("невалидный или отсутствующий id ведёт на родительский экран", async () => {
-    await expectRedirect("/books/not-a-uuid/chapters");
+  it("`/dictation` открывает шторку записи, `/chapters/:id` — оверлей главы", async () => {
+    const dictation = await open(PATHS.dictation);
+    expect(
+      await screen.findByRole("dialog", { name: "Новая запись" }),
+    ).toBeInTheDocument();
+    expect(dictation.router.state.location.pathname).toBe("/dictation");
+    cleanup();
 
-    // Невалидный id главы или правки ведёт на основной экран «Глава» (`/`).
-    for (const path of [
-      "/chapters/not-a-uuid",
-      "/chapters/not-a-uuid/edit",
-      "/edits/not-a-uuid",
-    ]) {
-      const router = await open(path);
-      await waitFor(() => expect(router.state.location.pathname).toBe(PATHS.home));
-      await waitFor(() => {
-        expect(
-          screen.getByRole("heading", { level: 1, name: "Глава" }),
-          path,
-        ).toBeInTheDocument();
-      });
-      cleanup();
-    }
+    const chapter = await open(PATHS.chapter(CHAPTER_ID));
+    const dialog = await screen.findByRole("dialog", { name: "Первая глава" });
+    expect(
+      await within(dialog).findByRole("button", { name: "Первый абзац." }),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Второй абзац." })).toBeInTheDocument();
+    expect(chapter.router.state.location.pathname).toBe(
+      `/chapters/${CHAPTER_ID}`,
+    );
   });
 
-  it("старые /books и /books/:bookId/chapters редиректят на /toc", async () => {
+  it("`/chapters/:id/text?paragraph=N` открывает ручную правку поверх главы и возвращает на главу", async () => {
+    const user = userEvent.setup();
+    const view = await open(PATHS.textParagraph(CHAPTER_ID, 1));
+    const dialog = await screen.findByRole("dialog", { name: "Правка абзаца" });
+    expect(
+      await within(dialog).findByDisplayValue("Второй абзац."),
+    ).toBeInTheDocument();
+    expect(view.router.state.location.pathname).toBe(
+      `/chapters/${CHAPTER_ID}/text`,
+    );
+    expect(view.router.state.location.search).toBe("?paragraph=1");
+
+    await user.click(within(dialog).getByRole("button", { name: "Назад" }));
+    await waitFor(() => {
+      expect(view.router.state.location.pathname).toBe(
+        `/chapters/${CHAPTER_ID}`,
+      );
+    });
+    expect(
+      await screen.findByRole("dialog", { name: "Первая глава" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Правка абзаца" })).toBeNull();
+  });
+
+  it("`/chapters/:id/edit?paragraph=N` открывает ИИ-правку с прежней областью", async () => {
+    const view = await open(PATHS.editParagraph(CHAPTER_ID, 1));
+    const dialog = await screen.findByRole("dialog", { name: "ИИ-правка" });
+    expect(
+      await within(dialog).findByRole("tab", { name: "Текстом" }),
+    ).toBeInTheDocument();
+    expect(view.router.state.location.pathname).toBe(
+      `/chapters/${CHAPTER_ID}/edit`,
+    );
+    expect(view.router.state.location.search).toBe("?paragraph=1");
+    expect(view.server.calls).toContain(
+      `POST /api/chapters/${CHAPTER_ID}/activate`,
+    );
+  });
+
+  it("`/edits/:editId` возобновляет предпросмотр и «Отмена» возвращает к правке с сохранённой областью", async () => {
+    rememberEditChapter(EDIT_ID, CHAPTER_ID);
+    rememberEditScope(EDIT_ID, 1);
+    const user = userEvent.setup();
+    const view = await open(PATHS.editPreview(EDIT_ID));
+    const dialog = await screen.findByRole("dialog", { name: "ИИ-правка" });
+
+    expect(await within(dialog).findByText("Первый абзац.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Первый.")).toBeInTheDocument();
+    expect(within(dialog).getByText("До")).toBeInTheDocument();
+    expect(within(dialog).getByText("После")).toBeInTheDocument();
+    expect(view.server.calls).toContain(`GET /api/edits/${EDIT_ID}`);
+
+    await user.click(within(dialog).getByRole("button", { name: "Отмена" }));
+    await waitFor(() => {
+      expect(view.router.state.location.pathname).toBe(
+        `/chapters/${CHAPTER_ID}/edit`,
+      );
+      expect(view.router.state.location.search).toBe("?paragraph=1");
+    });
+    expect(await screen.findByRole("dialog", { name: "ИИ-правка" })).toBeInTheDocument();
+  });
+
+  it("после «Применить» на `/edits/:editId` закрытие главы возвращает на `/`", async () => {
+    const user = userEvent.setup();
+    rememberEditChapter(EDIT_ID, CHAPTER_ID);
+    rememberEditScope(EDIT_ID, 0);
+    const view = await open(PATHS.editPreview(EDIT_ID));
+    const previewDialog = await screen.findByRole("dialog", {
+      name: "ИИ-правка",
+    });
+    expect(
+      await within(previewDialog).findByText("Первый абзац."),
+    ).toBeInTheDocument();
+    await user.click(
+      within(previewDialog).getByRole("button", { name: "Применить" }),
+    );
+    await waitFor(() => {
+      expect(view.router.state.location.pathname).toBe(
+        PATHS.chapter(CHAPTER_ID),
+      );
+    });
+    const chapterDialog = await screen.findByRole("dialog", {
+      name: "Первая глава",
+    });
+    expect(
+      await within(chapterDialog).findByRole("button", {
+        name: "Первый абзац.",
+      }),
+    ).toBeInTheDocument();
+    await user.click(
+      within(chapterDialog).getByRole("button", { name: "Назад" }),
+    );
+    await waitFor(() => {
+      expect(view.router.state.location.pathname).toBe("/");
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      await screen.findByRole("main", { name: "Стол" }),
+    ).toBeInTheDocument();
+  });
+
+  it("`/sheets/:id` и `/sheets/:id/edit` открывают лист и ручную правку листа", async () => {
+    const user = userEvent.setup();
+    const view = await open(PATHS.sheet(SHEET_ID));
+    const sheet = await screen.findByRole("dialog", { name: "Поезд" });
+    expect(await within(sheet).findByText("Готовый текст листа.")).toBeInTheDocument();
+    expect(view.router.state.location.pathname).toBe(`/sheets/${SHEET_ID}`);
+    await user.click(within(sheet).getByRole("button", { name: "Назад" }));
+    await waitFor(() => {
+      expect(view.router.state.location.pathname).toBe("/");
+    });
+    cleanup();
+
+    const editView = await open(PATHS.sheetEdit(SHEET_ID));
+    const editDialog = await screen.findByRole("dialog", { name: "Правка листа" });
+    expect(
+      await within(editDialog).findByDisplayValue("Готовый текст листа."),
+    ).toBeInTheDocument();
+    expect(editView.router.state.location.pathname).toBe(
+      `/sheets/${SHEET_ID}/edit`,
+    );
+    await user.click(within(editDialog).getByRole("button", { name: "Назад" }));
+    await waitFor(() => {
+      expect(editView.router.state.location.pathname).toBe(
+        `/sheets/${SHEET_ID}`,
+      );
+    });
+    expect(await screen.findByRole("dialog", { name: "Поезд" })).toBeInTheDocument();
+  });
+
+  it("`/export?bookId=&chapterId=&sheetId=` открывает шторку «Отправить в чат» и `/search?q=` — поиск", async () => {
+    const exportView = await open(
+      `${PATHS.export}?bookId=${BOOK_ID}&chapterId=${CHAPTER_ID}&sheetId=${SHEET_ID}`,
+    );
+    expect(
+      await screen.findByRole("dialog", { name: "Отправить в чат" }),
+    ).toBeInTheDocument();
+    expect(exportView.router.state.location.pathname).toBe("/export");
+    expect(exportView.server.calls.some((call) => call.includes("not-a-uuid"))).toBe(false);
+    cleanup();
+
+    const searchView = await open(`${PATHS.search}?q=${encodeURIComponent("поезд")}`);
+    const search = await screen.findByRole("dialog", { name: "Поиск" });
+    expect(
+      await within(search).findByRole("searchbox"),
+    ).toHaveValue("поезд");
+    expect(searchView.router.state.location.pathname).toBe("/search");
+    expect(
+      searchView.server.calls.some(
+        (call) => call.startsWith("GET /api/search?q=") && call.includes(encodeURIComponent("поезд")),
+      ),
+    ).toBe(true);
+  });
+
+  it("`/books*`, `/chapters` → `/toc`, `/chapters/:id/dictate` → `/dictation`, `/edits`, `/desk` и `*` → `/`", async () => {
     for (const path of [
       "/books",
       `/books/${BOOK_ID}`,
       `/books/${BOOK_ID}/chapters`,
       "/books/not-a-uuid/chapters",
+      "/chapters",
     ]) {
-      const router = await open(path);
-      await waitFor(() => {
-        expect(router.state.location.pathname).toBe(PATHS.toc);
-      });
+      const view = await expectRedirect(path, "/toc");
+      expect(view.server.calls.some((call) => call.includes("not-a-uuid"))).toBe(false);
+      cleanup();
+    }
+
+    const dictated = await open(`/chapters/${CHAPTER_ID}/dictate`);
+    await waitFor(() => {
+      expect(dictated.router.state.location.pathname).toBe("/dictation");
+    });
+    expect(
+      await screen.findByRole("dialog", { name: "Новая запись" }),
+    ).toBeInTheDocument();
+    cleanup();
+
+    for (const path of ["/edits", "/desk", "/unknown/screen"]) {
+      const view = await expectRedirect(path, "/");
+      expect(screen.queryByRole("dialog")).toBeNull();
+      view.unmount();
+    }
+  });
+
+  it("невалидные UUID отсекаются guard-ом до запросов", async () => {
+    const paths = [
+      "/chapters/not-a-uuid",
+      "/chapters/not-a-uuid/text",
+      "/chapters/not-a-uuid/edit",
+      "/edits/not-a-uuid",
+      "/sheets/not-a-uuid",
+      "/sheets/not-a-uuid/edit",
+    ];
+    for (const path of paths) {
+      const view = await expectRedirect(path, "/");
       expect(
-        await screen.findByRole("heading", { level: 1, name: "Оглавление" }),
+        view.server.calls.some((call) => call.includes("not-a-uuid")),
+        path,
+      ).toBe(false);
+      view.unmount();
+    }
+  });
+
+  it("отсутствующая/чужая сущность показывает «Не найдено.» в оверлее и возвращает на «Стол»", async () => {
+    const user = userEvent.setup();
+    for (const [path, closeName, initialName] of [
+      [PATHS.chapter(MISSING_ID), "Назад", "Глава"],
+      [PATHS.sheet(MISSING_ID), "Назад", "Новая запись"],
+      [PATHS.editPreview(MISSING_ID), "Назад", "ИИ-правка"],
+    ] as const) {
+      const view = await open(path);
+      const dialog = await screen.findByRole("dialog", { name: initialName });
+      expect(
+        await within(dialog).findByText("Не найдено."),
       ).toBeInTheDocument();
-      cleanup();
-    }
-  });
-
-  it("открывает экран «Глава» с возвратом к главам книги", async () => {
-    await open(PATHS.chapter(CHAPTER_ID));
-
-    const heading = await screen.findByRole("heading", { level: 1, name: "Глава" });
-    expect(heading).toHaveClass("visually-hidden");
-    // Название главы приходит из GET /api/chapters/:chapterId; видимого
-    // экранного Header с подзаголовком книги и кнопкой возврата нет.
-    expect(await screen.findByText("Тестовая глава")).toBeInTheDocument();
-    expect(screen.queryByText("Тестовая книга")).toBeNull();
-    expect(screen.queryByRole("link", { name: "Назад к главам книги" })).toBeNull();
-    expect(document.querySelector(".screen > .header")).toBeNull();
-  });
-
-  it("открывает диктовку без дублирующей шапки и редиректит старый путь", async () => {
-    for (const path of [PATHS.dictation, PATHS.dictate(CHAPTER_ID), "/chapters/not-a-uuid/dictate"]) {
-      const router = await open(path);
+      expect(dialog.textContent).not.toContain(MISSING_ID);
+      await user.click(within(dialog).getByRole("button", { name: closeName }));
       await waitFor(() => {
-        expect(router.state.location.pathname).toBe(PATHS.dictation);
+        expect(view.router.state.location.pathname).toBe("/");
       });
-      const heading = await screen.findByRole("heading", {
-        level: 1,
-        name: "Диктовка",
-      });
-      expect(heading).toHaveClass("dictation__title");
-      expect(document.querySelector(".screen > .header")).toBeNull();
-      expect(screen.queryByRole("link", { name: "Назад к главе" })).toBeNull();
+      expect(screen.queryByRole("dialog")).toBeNull();
       cleanup();
     }
   });
 
-  it("открывает шторку правки главы поверх главы", async () => {
-    await open(PATHS.edit(CHAPTER_ID));
-    const dialog = await screen.findByRole("dialog", { name: "Правка главы" });
+  it("Telegram BackButton закрывает только верхний оверлей и не выводит из приложения при пустом стеке", async () => {
+    const telegram = fakeTelegramWithBack("test-init-data");
+    const view = await open(PATHS.text(CHAPTER_ID), { telegram });
     expect(
-      await within(dialog).findByRole("heading", { level: 2, name: "Правка главы" }),
+      await screen.findByRole("dialog", { name: "Правка текста" }),
     ).toBeInTheDocument();
-    // Шторка открыта поверх экрана «Глава».
-    expect(screen.getByRole("heading", { level: 1, name: "Глава" })).toBeInTheDocument();
-    // Глава из URL активируется: инструкция относится именно к ней.
-    const textTab = await within(dialog).findByRole("tab", { name: "Текстом" });
-    const voiceTab = within(dialog).getByRole("tab", { name: "Голосом" });
-    expect(textTab.closest(".tabs--segmented")).not.toBeNull();
-    expect(voiceTab).toHaveAttribute("aria-selected", "true");
-    expect(textTab).toHaveAttribute("aria-selected", "false");
-    const textPanelId = textTab.getAttribute("aria-controls") ?? "";
-    const voicePanelId = voiceTab.getAttribute("aria-controls") ?? "";
-    expect(document.getElementById(voicePanelId)).toHaveClass(
-      "tabs__panel",
-      "edit__panel",
-    );
-    expect(document.getElementById(textPanelId)).toHaveAttribute("hidden");
-    expect(within(dialog).getByRole("button", { name: "Закрыть" })).toBeInTheDocument();
-  });
+    expect(telegram.isBackVisible()).toBe(true);
 
-  it("открывает шторку предпросмотра правки по editId", async () => {
-    await open(PATHS.editPreview(EDIT_ID));
-    const dialog = await screen.findByRole("dialog", {
-      name: "Правка главы",
+    telegram.pressBack();
+    await waitFor(() => {
+      expect(view.router.state.location.pathname).toBe(
+        `/chapters/${CHAPTER_ID}`,
+      );
     });
     expect(
-      await within(dialog).findByRole("heading", {
-        level: 2,
-        name: "Правка главы",
-      }),
+      await screen.findByRole("dialog", { name: "Первая глава" }),
     ).toBeInTheDocument();
-    const summary = await within(dialog).findByText(
-      "Абзац 1 · Сократить первый абзац.",
-    );
-    expect(summary).toHaveClass("edit-preview__summary");
-    expect(dialog.querySelector(".edit-preview")).not.toBeNull();
-    expect(
-      dialog.querySelectorAll(".edit-preview__fragment-part--before"),
-    ).toHaveLength(1);
-    expect(
-      dialog.querySelectorAll(".edit-preview__fragment-part--after"),
-    ).toHaveLength(1);
-    expect(dialog.querySelectorAll(".edit-preview__fragment-text")).toHaveLength(2);
-  });
+    expect(screen.queryByRole("dialog", { name: "Правка текста" })).toBeNull();
+    expect(telegram.isBackVisible()).toBe(true);
 
-  it("открывает экспорт", async () => {
-    await open(PATHS.export);
-    expect(await screen.findByRole("heading", { level: 1, name: "Экспорт" })).toBeInTheDocument();
-    expect(await screen.findByText("Нет книг для экспорта")).toBeInTheDocument();
-    expect(document.querySelector("form.export")).not.toBeNull();
-    expect(document.querySelector(".state--empty")).not.toBeNull();
-  });
-
-  it("открывает экран «Черновики» с заголовком и счётчиком по макету", async () => {
-    await open(PATHS.drafts);
-    const heading = await screen.findByRole("heading", {
-      level: 1,
-      name: "Черновики",
+    telegram.pressBack();
+    await waitFor(() => {
+      expect(view.router.state.location.pathname).toBe("/");
     });
-    expect(heading).toHaveClass("drafts__title", "theme-desk-ink");
-    expect(document.querySelector(".screen > .header")).toBeNull();
-    expect(screen.queryByText("Ваши записи")).toBeNull();
-    const emptyTitle = await screen.findByText("Черновиков пока нет");
-    expect(document.querySelector(".drafts__count")).toHaveTextContent(
-      "0 черновиков",
-    );
-    expect(emptyTitle.closest(".state")).toHaveClass("state", "state--empty");
-    expect(screen.getByRole("link", { name: "К книгам" })).toHaveClass(
-      "button",
-      "button--secondary",
-    );
-    expect(screen.queryByRole("link", { name: "Назад к книгам" })).toBeNull();
+    await waitFor(() => {
+      expect(
+        screen.queryAllByRole("dialog").map((dialog) => dialog.textContent),
+      ).toEqual([]);
+    });
+    await waitFor(() => {
+      expect(telegram.isBackVisible()).toBe(false);
+    });
+
+    // При пустом стеке BackButton не перехватывается и не закрывает стол.
+    expect(() => telegram.pressBack()).not.toThrow();
+    expect(await screen.findByRole("main", { name: "Стол" })).toBeInTheDocument();
   });
 
-  it("показывает стартовый экран «Откройте из бота» в стиле карточек", () => {
+  it("закрытие оверлея по «✕»/«‹»/Escape возвращает фокус и предыдущее состояние стола", async () => {
+    const user = userEvent.setup();
+    const view = await open(PATHS.sheet(SHEET_ID));
+    const dialog = await screen.findByRole("dialog", { name: "Поезд" });
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(view.router.state.location.pathname).toBe("/");
+    expect(await screen.findByRole("main", { name: "Стол" })).toBeInTheDocument();
+    cleanup();
+
+    const chapterView = await open(PATHS.chapter(CHAPTER_ID));
+    const chapterDialog = await screen.findByRole("dialog", { name: "Первая глава" });
+    await user.click(within(chapterDialog).getByRole("button", { name: "Назад" }));
+    await waitFor(() => {
+      expect(chapterView.router.state.location.pathname).toBe("/");
+    });
+  });
+
+  it("initData и ownerId не попадают в URL, DOM и консоль", async () => {
+    const marker = "init-data-marker-routes-do-not-leak";
+    const consoleSpies = (["log", "info", "warn", "error", "debug"] as const).map(
+      (method) => vi.spyOn(console, method).mockImplementation(() => undefined),
+    );
+    const server = fakeServer({ sessionOwnerId: OWNER_MARKER });
+    const paths = [
+      "/",
+      "/toc",
+      "/drafts",
+      "/dictation",
+      `/chapters/${CHAPTER_ID}`,
+      `/chapters/${CHAPTER_ID}/text?paragraph=0`,
+      `/chapters/${CHAPTER_ID}/edit?paragraph=1`,
+      PATHS.editPreview(EDIT_ID),
+      `/sheets/${SHEET_ID}`,
+      `/sheets/${SHEET_ID}/edit`,
+      `/export?bookId=${BOOK_ID}&chapterId=${CHAPTER_ID}`,
+      "/search?q=поезд",
+    ];
+    for (const path of paths) {
+      rememberEditChapter(EDIT_ID, CHAPTER_ID);
+      rememberEditScope(EDIT_ID, 1);
+      const view = await open(path, { server });
+      await waitFor(() => {
+        expect(document.querySelector("h1")).not.toBeNull();
+      });
+      const dom = document.documentElement.outerHTML;
+      expect(dom, path).not.toContain(marker);
+      expect(dom, path).not.toContain(OWNER_MARKER);
+      const location = view.router.state.location;
+      expect(`${location.pathname}${location.search}${location.hash}`).not.toContain(marker);
+      expect(`${location.pathname}${location.search}${location.hash}`).not.toContain(OWNER_MARKER);
+      expect(window.location.href).not.toContain(marker);
+      expect(window.location.href).not.toContain(OWNER_MARKER);
+      view.unmount();
+    }
+    for (const spy of consoleSpies) {
+      for (const call of spy.mock.calls) {
+        expect(call.map(String).join(" ")).not.toContain(marker);
+        expect(call.map(String).join(" ")).not.toContain(OWNER_MARKER);
+      }
+    }
+  });
+
+  it("показывает «Откройте из бота» после 401 и не рендерит маршруты", () => {
     cleanup();
     render(
       <TelegramProvider context={fakeTelegram("")}>
         <OpenFromBotScreen />
       </TelegramProvider>,
     );
-    const heading = screen.getByRole("heading", {
-      level: 1,
-      name: "Откройте из бота",
-    });
-    expect(heading).toHaveAttribute("id", "open-from-bot-title");
-    expect(screen.getByRole("main")).toHaveAttribute(
-      "aria-labelledby",
-      "open-from-bot-title",
-    );
-    const start = screen.getByRole("region", { name: "Откройте из бота" });
-    expect(start).toHaveClass("open-from-bot");
-    expect(start).toHaveAttribute("aria-describedby", "open-from-bot-text");
-    expect(screen.getByText(/Приложение работает внутри Telegram/u)).toHaveClass(
-      "open-from-bot__text",
-    );
-  });
-
-  it("не показывает лишнюю ссылку «Черновики» на «Диктовке», а на «Главе» сохраняет «Правку»", async () => {
-    await open(PATHS.books);
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Оглавление" }),
+      screen.getByRole("heading", { level: 1, name: "Откройте из бота" }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Черновики" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Черновики" })).toBeNull();
-    cleanup();
-
-    await open(PATHS.dictation);
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Диктовка" }),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Черновики" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Черновики" })).toBeNull();
-    cleanup();
-
-    await open(PATHS.chapter(CHAPTER_ID));
-    const editLink = await screen.findByRole("link", { name: "Правка" });
-    expect(editLink).toHaveAttribute("href", PATHS.edit(CHAPTER_ID));
-    expect(screen.queryByRole("link", { name: "Правка главы" })).toBeNull();
-  });
-
-  it("оборачивает экраны оболочкой TMA и открывает меню-переплёт со счётчиком черновиков", async () => {
-    const user = userEvent.setup();
-    const router = await open(PATHS.toc, fakeClient([{ id: "1" }, { id: "2" }, { id: "3" }]));
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Оглавление" }),
-    ).toBeInTheDocument();
-    expect(await screen.findByText("Тихая книга")).toHaveClass(
-      "tma-header__book",
-      "theme-desk-ink",
-    );
-    expect(document.querySelector("header")).toHaveClass(
-      "tma-header",
-      "theme-header",
-    );
-    const menu = screen.getByRole("button", { name: "Открыть меню блокнота" });
-    expect(menu).toHaveClass("tma-header__menu", "theme-desk-btn");
-    expect(menu).toHaveAttribute("aria-expanded", "false");
-    expect(menu).toHaveAttribute("aria-haspopup", "dialog");
-
-    await user.click(menu);
-    const dialog = await screen.findByRole("dialog", {
-      name: "Навигация по блокноту",
-    });
-    expect(dialog).toHaveAttribute("aria-modal", "true");
-    expect(menu).toHaveAttribute("aria-expanded", "true");
-    expect(dialog).toHaveClass(
-      "binding-drawer__panel",
-      "notebook-spine",
-      "theme-menu",
-    );
-    expect(within(dialog).getByText("Блокнот · Sofia")).toHaveClass(
-      "binding-drawer__eyebrow",
-    );
-    expect(
-      within(dialog).getByText("Тихая книга", {
-        selector: ".binding-drawer__title",
-      }),
-    ).toHaveClass("binding-drawer__title", "theme-desk-ink");
-    const chapterLink = within(dialog).getByRole("link", {
-      name: "Первая глава",
-    });
-    expect(chapterLink).toHaveAttribute("href", `/chapters/${CHAPTER_ID}`);
-    expect(within(chapterLink).getByText("Лист")).toBeInTheDocument();
-    const draftsLink = within(dialog).getByRole("link", { name: "Черновики" });
-    expect(draftsLink).toHaveAttribute("href", PATHS.drafts);
-    await waitFor(() => {
-      const count = within(draftsLink).getByText("3");
-      expect(count).toHaveClass("binding-drawer__count", "theme-active-badge");
-    });
-    expect(
-      within(dialog).getByText(
-        "Переключайтесь между листами — активный всегда подсвечен лампой.",
-      ),
-    ).toBeInTheDocument();
-    expect(within(dialog).getByRole("link", { name: "Оглавление" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    expect(within(dialog).getByRole("link", { name: "Оглавление" })).toHaveAttribute(
-      "href",
-      PATHS.toc,
-    );
-    expect(within(dialog).getByRole("link", { name: "Экспорт" })).toHaveAttribute(
-      "href",
-      PATHS.export,
-    );
-
-    await user.click(within(dialog).getByRole("link", { name: "Оглавление" }));
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).toBeNull();
-    });
-    expect(menu).toHaveAttribute("aria-expanded", "false");
-    expect(router.state.location.pathname).toBe(PATHS.toc);
-  });
-
-  it("не выводит initData в DOM на старых маршрутах", async () => {
-    for (const path of [
-      PATHS.home,
-      PATHS.toc,
-      "/books",
-      `/books/${BOOK_ID}/chapters`,
-      PATHS.chapter(CHAPTER_ID),
-      PATHS.dictation,
-      PATHS.dictate(CHAPTER_ID),
-      PATHS.edit(CHAPTER_ID),
-      PATHS.editPreview(EDIT_ID),
-      PATHS.export,
-      PATHS.drafts,
-    ]) {
-      await open(path);
-      expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
-      expect(document.documentElement.outerHTML).not.toContain("test-init-data");
-      cleanup();
-    }
+    expect(screen.queryByRole("main", { name: "Стол" })).toBeNull();
   });
 });

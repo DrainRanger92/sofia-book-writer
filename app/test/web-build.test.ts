@@ -301,33 +301,58 @@ describe("исходники UI: границы адаптера и безопа
     }
   });
 
-  it("все экраны объявлены в routes.tsx, а URL-пути — в paths.ts", () => {
+  it("все маршруты «Стола» объявлены в routes.tsx, а URL-пути — в paths.ts", () => {
     const routes = readText(join(WEB_ROOT, "src", "routes.tsx"));
     const paths = readText(join(WEB_ROOT, "src", "paths.ts"));
 
-    // Шаблоны маршрутов с параметрами остаются в таблице маршрутов.
+    // Канонические маршруты «Стола», оверлеи и совместимые редиректы
+    // остаются в таблице маршрутов.
     for (const path of [
-      "/books/:bookId/chapters",
       "/chapters/:chapterId",
-      "/chapters/:chapterId/dictate",
+      "/chapters/:chapterId/text",
       "/chapters/:chapterId/edit",
       "/edits/:editId",
+      "/sheets/:textId",
+      "/sheets/:textId/edit",
+      "/chapters/:chapterId/dictate",
+      "/books/:bookId/chapters",
+      "/books/:bookId",
+      "/chapters",
+      "/desk",
     ]) {
-      expect(routes).toContain(`"${path}"`);
+      expect(routes, path).toContain(`"${path}"`);
     }
     expect(routes).toContain('path: "*"');
+    expect(routes).toContain("PATHS.home");
+    expect(routes).toContain("PATHS.toc");
+    expect(routes).toContain("PATHS.drafts");
+    expect(routes).toContain("PATHS.dictation");
+    expect(routes).toContain("PATHS.search");
     expect(routes).toContain("PATHS.books");
     expect(routes).toContain("PATHS.export");
+    expect(routes).toContain("LEGACY_PATHS.books");
+    // Единственный экран — «Стол»; старые экраны/оболочка не импортируются.
+    expect(routes).toContain("DeskScreen");
+    expect(routes).not.toMatch(
+      /ChapterScreen|TocScreen|DictationScreen|DraftsScreen|ExportScreen|DraftSheet|EditSheet|AppLayout|TmaHeader|BindingDrawer/u,
+    );
 
     // Ссылки экранов строятся из PATHS, а не из строк по месту.
     for (const path of [
-      '"/books"',
+      '"/"',
+      '"/toc"',
+      '"/drafts"',
+      '"/dictation"',
       '"/export"',
-      "`/books/${bookId}/chapters`",
+      '"/search"',
+      '"/books"',
       "`/chapters/${chapterId}`",
+      "`/chapters/${chapterId}/text`",
+      "`/sheets/${textId}`",
       "`/edits/${editId}`",
+      "`/books/${bookId}/chapters`",
     ]) {
-      expect(paths).toContain(path);
+      expect(paths, path).toContain(path);
     }
   });
 });

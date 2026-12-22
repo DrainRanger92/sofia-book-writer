@@ -1,22 +1,22 @@
 /**
- * e2e TMA (009/T-017): «Черновики» и шторка «Просмотр черновика» на настоящем
- * HTTP API — серверный поиск `?q=`, фолбэк названия «Без названия»,
- * переименование через `PATCH`, выбор цели для любого черновика,
- * «Исходный»/«Отформатированный», явное подтверждение записи и удаление с
- * инлайн-подтверждением.
+ * e2e TMA (009/T-017, T-033): «Листы» «Стола» на настоящем HTTP API —
+ * серверный поиск `/api/search?q=`, переименование листа через шторку
+ * действий (`PATCH /api/dictation/texts/:id`), оверлей листа с вариантами
+ * «Отформатировал»/«Как сказал», ручная правка текста
+ * (`PATCH /api/dictation/texts/:id/text`), прикрепление к главе и удаление с
+ * подтверждением.
  */
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { PATHS } from "../paths";
 import {
-  createBookViaApi,
-  createChapterViaApi,
   createObservedClient,
   dictationTextDetail,
   expectCleanLogs,
   formatDictationTextViaApi,
   listDictationTexts,
+  occurrences,
   seedBookWithChapter,
   uploadAudioViaApi,
 } from "./e2e-helpers";
@@ -28,13 +28,14 @@ import {
   useTmaFixture,
 } from "./e2e-harness";
 
-const BOOK_TITLE = "Книга черновиков";
-const CHAPTER_TITLE = "Глава черновиков";
-const OTHER_BOOK_TITLE = "Другая книга";
-const OTHER_CHAPTER_TITLE = "Другая глава";
+const BOOK_TITLE = "Книга листов";
+const CHAPTER_TITLE = "Глава листов";
+const INITIAL_TEXT = "Начальный текст главы.";
 const RAW_FORMATTED = "Уникальное слово форматируемой записи.";
 const FORMATTED_TEXT = "Отформатированная запись для главы.";
 const RAW_UNFORMATTED = "Второе сырое слово другой записи.";
+const EDITED_RAW = "Исправленный вручную текст листа.";
+const DELETE_RAW = "Текст листа для удаления.";
 const SEARCH_QUERY = "форматируемой";
 const RENAMED_TITLE = "Мой черновик";
 
@@ -50,11 +51,40 @@ async function waitFormatReady(
   });
 }
 
-describe("e2e TMA: «Черновики» — поиск, название, цель, варианты, удаление", () => {
-  it("ищет на сервере, переименовывает, выбирает цель и вариант, подтверждает запись и удаляет черновик", async () => {
+function sheetCardByText(text: string): HTMLElement {
+  const preview = screen.getByText(text, { selector: ".desk-sheets__text" });
+  const card = preview.closest(".desk-sheets__item");
+  if (card === null) {
+    throw new Error(`e2e: не найдена карточка листа «${text}»`);
+  }
+  return card as HTMLElement;
+}
+
+async function openSheetCard(
+  user: ReturnType<typeof userEvent.setup>,
+  text: string,
+): Promise<HTMLElement> {
+  const card = sheetCardByText(text);
+  await user.click(card.querySelector<HTMLElement>(".desk-sheets__open")!);
+  return screen.findByRole("dialog");
+}
+
+describe("e2e TMA: «Листы» — поиск, название, правка, прикрепление и удаление", () => {
+  it("ищет на сервере, переименовывает, правит текст, прикрепляет вариант и удаляет лист", async () => {
     const f = fixture();
     const user = userEvent.setup();
-    await seedBookWithChapter(f.aliceClient, BOOK_TITLE, CHAPTER_TITLE);
+    const { chapterId } = await seedBookWithChapter(
+      f.aliceClient,
+      BOOK_TITLE,
+      CHAPTER_TITLE,
+    );
+    const author = await f.app.repositories.authors.findByTelegramId(
+      ALICE_TELEGRAM_ID,
+    );
+    if (author === null) {
+      throw new Error("e2e: автор не создан");
+    }
+    await f.app.chapters.appendToChapter(author.id, chapterId, INITIAL_TEXT);
 
     f.script.transcripts.push(RAW_FORMATTED);
     const formatted = await uploadAudioViaApi(f.uploader);
@@ -63,213 +93,255 @@ describe("e2e TMA: «Черновики» — поиск, название, це
     });
     f.script.transcripts.push(RAW_UNFORMATTED);
     const unformatted = await uploadAudioViaApi(f.uploader);
-    expect(unformatted.text.rawText).toBe(RAW_UNFORMATTED);
+    if (unformatted.text.id === undefined) {
+      throw new Error("e2e: второй лист не создан");
+    }
+    f.script.transcripts.push(DELETE_RAW);
+    const deletable = await uploadAudioViaApi(f.uploader);
 
     f.script.formats.set(RAW_FORMATTED, FORMATTED_TEXT);
     await formatDictationTextViaApi(f.aliceClient, formatted.text.id);
     await waitFormatReady(f.aliceClient, formatted.text.id);
 
-    // Вторая книга с главой — новая цель для черновика.
-    const otherBook = await createBookViaApi(f.aliceClient, OTHER_BOOK_TITLE);
-    const otherStructure = await createChapterViaApi(
-      f.aliceClient,
-      otherBook.id,
-      OTHER_CHAPTER_TITLE,
-    );
-    const otherChapterId = otherStructure.chapters[0]?.id ?? "";
-    if (otherChapterId === "") {
-      throw new Error("e2e: целевая глава не создана");
-    }
-
-    const { client, requests } = createObservedClient(
-      f.server,
-      f.aliceInitData,
-    );
-    openTma({ fixture: f, client, initialEntries: [PATHS.drafts] });
-
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Черновики" }),
-    ).toBeInTheDocument();
-    expect(await screen.findByText(RAW_FORMATTED)).toBeInTheDocument();
-    expect(await screen.findByText(RAW_UNFORMATTED)).toBeInTheDocument();
-    // У записей нет названия — UI показывает фолбэк «Без названия».
-    const formattedCard = screen.getByText(RAW_FORMATTED).closest("article") as HTMLElement;
-    const unformattedCard = screen.getByText(RAW_UNFORMATTED).closest(
-      "article",
-    ) as HTMLElement;
-    expect(
-      await within(formattedCard).findByRole("heading", {
-        name: "Без названия",
-      }),
-    ).toBeInTheDocument();
-    expect(
-      await within(unformattedCard).findByRole("heading", {
-        name: "Без названия",
-      }),
-    ).toBeInTheDocument();
-
-    // Серверный поиск: в запросе уходит `?q=`, список показывает только
-    // подходящую запись, клиентской фильтрации нет.
-    const search = screen.getByLabelText("Поиск по черновикам");
-    await user.type(search, SEARCH_QUERY);
+    const { client, requests } = createObservedClient(f.server, f.aliceInitData);
+    const view = openTma({
+      fixture: f,
+      client,
+      initialEntries: [`${PATHS.search}?q=${encodeURIComponent(SEARCH_QUERY)}`],
+    });
+    const search = await screen.findByRole("dialog", { name: "Поиск" });
+    expect(within(search).getByRole("searchbox")).toHaveValue(SEARCH_QUERY);
     await waitFor(() => {
       expect(
         requests.some(
           (entry) =>
             entry.method === "GET" &&
             entry.path ===
-              `/api/dictation/texts?q=${encodeURIComponent(SEARCH_QUERY)}` &&
+              `/api/search?q=${encodeURIComponent(SEARCH_QUERY)}` &&
             entry.status === 200,
         ),
       ).toBe(true);
     });
-    await waitFor(() => {
-      expect(screen.queryByText(RAW_UNFORMATTED)).toBeNull();
-    });
-    expect(screen.getByText(RAW_FORMATTED)).toBeInTheDocument();
-
-    // Открывает шторку найденного черновика и переименовывает через PATCH.
-    await user.click(
-      within(screen.getByText(RAW_FORMATTED).closest("article") as HTMLElement).getByRole(
-        "button",
-        { name: "Открыть" },
-      ),
-    );
-    const sheet = await screen.findByRole("dialog", {
-      name: "Просмотр черновика",
-    });
     expect(
-      await within(sheet).findByRole("heading", { name: "Без названия" }),
+      await within(search).findByRole("heading", { name: "Листы" }),
     ).toBeInTheDocument();
-    await user.click(
-      within(sheet).getByRole("button", {
-        name: "Изменить название черновика",
-      }),
+    expect(search.querySelectorAll(".desk-search__card").length).toBeGreaterThan(0);
+
+    // Переходим к ленте «Листы»: три листа, названия по фолбэку.
+    await view.router.navigate(PATHS.drafts);
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    await waitFor(() => {
+      expect(document.querySelectorAll(".desk-sheets__item")).toHaveLength(3);
+    });
+
+    // Переименование листа через шторку действий (PATCH без Idempotency-Key).
+    const firstCard = sheetCardByText(RAW_FORMATTED);
+    fireEvent.contextMenu(
+      firstCard.querySelector<HTMLElement>(".desk-sheets__open")!,
+      { button: 2 },
     );
-    const titleInput = within(sheet).getByLabelText("Название черновика");
+    const actions = await screen.findByRole("dialog", {
+      name: "Название и действия",
+    });
+    const titleInput = within(actions).getByLabelText("Название");
+    expect(titleInput).toHaveValue("");
     await user.type(titleInput, RENAMED_TITLE);
-    await user.click(
-      within(sheet).getByRole("button", { name: "Сохранить название" }),
-    );
+    await user.click(within(actions).getByRole("button", { name: "Сохранить" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Название и действия" })).toBeNull();
+    });
     await waitFor(() => {
       expect(
         requests.some(
           (entry) =>
             entry.method === "PATCH" &&
-            entry.path ===
-              `/api/dictation/texts/${formatted.text.id}` &&
+            entry.path === `/api/dictation/texts/${formatted.text.id}` &&
             entry.status === 200,
         ),
       ).toBe(true);
     });
     expect(
-      await within(sheet).findByRole("heading", { name: RENAMED_TITLE }),
-    ).toBeInTheDocument();
-    expect(
       (await dictationTextDetail(f.aliceClient, formatted.text.id)).text.title,
     ).toBe(RENAMED_TITLE);
 
-    // Переключатель «Исходный»/«Отформатированный» показывает тексты варианта.
+    // Оверлей листа: заголовок из названия, сегмент вариантов и текст.
+    await user.click(
+      await screen.findByRole("button", { name: `Открыть лист «${RENAMED_TITLE}»` }),
+    );
+    const firstSheet = await screen.findByRole("dialog", { name: RENAMED_TITLE });
     expect(
-      await within(sheet).findByText("Готово: выберите вариант"),
+      await within(firstSheet).findByRole("tab", { name: "Отформатировал" }),
     ).toBeInTheDocument();
     await user.click(
-      within(sheet).getByRole("tab", { name: "Отформатированный" }),
+      within(firstSheet).getByRole("tab", { name: "Отформатировал" }),
     );
     await waitFor(() => {
-      expect(
-        document.querySelector(".drafts__full-text")?.textContent,
-      ).toBe(FORMATTED_TEXT);
+      expect(firstSheet.querySelector(".sheet-overlay__text")).toHaveTextContent(
+        FORMATTED_TEXT,
+      );
     });
-    await user.click(within(sheet).getByRole("tab", { name: "Исходный" }));
+    await user.click(
+      within(firstSheet).getByRole("tab", { name: "Как сказал" }),
+    );
     await waitFor(() => {
-      expect(
-        document.querySelector(".drafts__full-text")?.textContent,
-      ).toBe(RAW_FORMATTED);
+      expect(firstSheet.querySelector(".sheet-overlay__text")).toHaveTextContent(
+        RAW_FORMATTED,
+      );
     });
+    await user.click(
+      within(firstSheet).getByRole("tab", { name: "Отформатировал" }),
+    );
 
-    // Выбор другой цели для любого черновика и подтверждение записи.
-    const targetSelect = await within(sheet).findByLabelText("Целевая глава");
-    expect(
-      await within(targetSelect).findByRole("option", {
-        name: OTHER_CHAPTER_TITLE,
+    // Прикрепление отформатированного варианта к главе.
+    await user.click(
+      await within(firstSheet).findByRole("button", {
+        name: "Прикрепить к книге или главе…",
       }),
-    ).toBeInTheDocument();
-    await user.selectOptions(targetSelect, otherChapterId);
-    await user.click(
-      within(sheet).getByRole("tab", { name: "Отформатированный" }),
     );
-    expect(
-      await within(sheet).findByText(FORMATTED_TEXT),
-    ).toBeInTheDocument();
-
-    // Явное подтверждение: запись уходит в выбранную главу, карточка исчезает.
+    const picker = await screen.findByRole("dialog", {
+      name: "Куда прикрепить лист?",
+    });
     await user.click(
-      within(sheet).getByRole("button", { name: "Записать в главу" }),
+      await within(picker).findByRole("button", {
+        name: new RegExp(CHAPTER_TITLE, "u"),
+      }),
     );
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).toBeNull();
-      expect(screen.queryByText(RAW_FORMATTED)).toBeNull();
+    const afterFormatted = `${INITIAL_TEXT}\n\n${FORMATTED_TEXT}`;
+    await waitFor(async () => {
+      expect(
+        (await f.aliceClient.get<{ chapter: { text: string } }>(
+          `/api/chapters/${chapterId}`,
+        )).chapter.text,
+      ).toBe(afterFormatted);
     });
     expect(
       requests.some(
         (entry) =>
           entry.method === "POST" &&
-          entry.path === `/api/dictation/texts/${formatted.text.id}/confirm` &&
+          entry.path === "/api/attachments" &&
           entry.status === 200,
       ),
     ).toBe(true);
-    const targetChapter = await client.get<{
-      chapter: { text: string };
-    }>(`/api/chapters/${otherChapterId}`);
-    expect(targetChapter.chapter.text).toBe(FORMATTED_TEXT);
-
-    // Поиск дал пустой результат; очистка возвращает весь список.
-    expect(
-      await screen.findByText("Ничего не найдено"),
-    ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Очистить поиск" }));
-    expect(await screen.findByText(RAW_UNFORMATTED)).toBeInTheDocument();
-
-    // Удаление с инлайн-подтверждением «Удалить?»/«Да».
-    await user.click(
-      within(screen.getByText(RAW_UNFORMATTED).closest("article") as HTMLElement).getByRole(
-        "button",
-        { name: "Открыть" },
-      ),
-    );
-    const secondSheet = await screen.findByRole("dialog", {
-      name: "Просмотр черновика",
-    });
-    await user.click(within(secondSheet).getByRole("button", { name: "Удалить" }));
-    expect(within(secondSheet).getByText("Удалить?")).toBeInTheDocument();
-    await user.click(within(secondSheet).getByRole("button", { name: "Да" }));
     await waitFor(() => {
-      expect(screen.queryByRole("dialog")).toBeNull();
-      expect(screen.queryByText(RAW_UNFORMATTED)).toBeNull();
+      expect(document.querySelectorAll(".desk-sheets__item")).toHaveLength(2);
+    });
+
+    // Ручная правка второго листа и прикрепление «Как сказал».
+    const secondSheet = await openSheetCard(user, RAW_UNFORMATTED);
+    await waitFor(() => {
+      expect(secondSheet.querySelector(".sheet-overlay__text")).toHaveTextContent(
+        RAW_UNFORMATTED,
+      );
+    });
+    await user.click(
+      await within(secondSheet).findByRole("button", { name: "Править текст" }),
+    );
+    const manual = await screen.findByRole("dialog", { name: "Правка листа" });
+    const manualInput = within(manual).getByLabelText("Текст листа");
+    expect(manualInput).toHaveValue(RAW_UNFORMATTED);
+    await user.clear(manualInput);
+    await user.type(manualInput, EDITED_RAW);
+    await user.click(within(manual).getByRole("button", { name: "Сохранить" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Правка листа" })).toBeNull();
     });
     expect(
-      await screen.findByText("Черновиков пока нет"),
+      await screen.findByText("Сохранено"),
     ).toBeInTheDocument();
     expect(
       requests.some(
         (entry) =>
+          entry.method === "PATCH" &&
+          entry.path === `/api/dictation/texts/${unformatted.text.id}/text` &&
+          entry.status === 200,
+      ),
+    ).toBe(true);
+    const returnedSheet = await screen.findByRole("dialog", { name: "Новая запись" });
+    await waitFor(() => {
+      expect(returnedSheet.querySelector(".sheet-overlay__text")).toHaveTextContent(
+        EDITED_RAW,
+      );
+    });
+    await user.click(
+      await within(returnedSheet).findByRole("button", {
+        name: "Прикрепить к книге или главе…",
+      }),
+    );
+    const secondPicker = await screen.findByRole("dialog", {
+      name: "Куда прикрепить лист?",
+    });
+    await user.click(
+      await within(secondPicker).findByRole("button", {
+        name: new RegExp(CHAPTER_TITLE, "u"),
+      }),
+    );
+    const afterRaw = `${afterFormatted}\n\n${EDITED_RAW}`;
+    await waitFor(async () => {
+      expect(
+        (await f.aliceClient.get<{ chapter: { text: string } }>(
+          `/api/chapters/${chapterId}`,
+        )).chapter.text,
+      ).toBe(afterRaw);
+    });
+    expect(
+      occurrences(
+        (await f.aliceClient.get<{ chapter: { text: string } }>(
+          `/api/chapters/${chapterId}`,
+        )).chapter.text,
+        EDITED_RAW,
+      ),
+    ).toBe(1);
+    expect(
+      occurrences(
+        (await f.aliceClient.get<{ chapter: { text: string } }>(
+          `/api/chapters/${chapterId}`,
+        )).chapter.text,
+        FORMATTED_TEXT,
+      ),
+    ).toBe(1);
+
+    // Удаление третьего листа с подтверждением «Удалить лист «…»?».
+    const thirdSheet = await openSheetCard(user, DELETE_RAW);
+    await waitFor(() => {
+      expect(thirdSheet.querySelector(".sheet-overlay__text")).toHaveTextContent(
+        DELETE_RAW,
+      );
+    });
+    await user.click(
+      await within(thirdSheet).findByRole("button", { name: "Удалить" }),
+    );
+    const confirm = await screen.findByRole("group", {
+      name: "Удалить лист «Новая запись»?",
+    });
+    await user.click(within(confirm).getByRole("button", { name: "Удалить" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(
+      requests.some(
+        (entry) =>
           entry.method === "DELETE" &&
-          entry.path === `/api/dictation/texts/${unformatted.text.id}` &&
+          entry.path === `/api/dictation/texts/${deletable.text.id}` &&
           entry.status === 204,
       ),
     ).toBe(true);
     expect((await listDictationTexts(f.aliceClient)).items).toEqual([]);
+    expect(
+      await screen.findByText("Листов нет — нажмите микрофон."),
+    ).toBeInTheDocument();
 
     expectCleanLogs(
       f,
       [
         BOOK_TITLE,
         CHAPTER_TITLE,
-        OTHER_BOOK_TITLE,
-        OTHER_CHAPTER_TITLE,
+        INITIAL_TEXT,
         RAW_FORMATTED,
         RAW_UNFORMATTED,
+        EDITED_RAW,
+        DELETE_RAW,
         FORMATTED_TEXT,
         RENAMED_TITLE,
         SEARCH_QUERY,

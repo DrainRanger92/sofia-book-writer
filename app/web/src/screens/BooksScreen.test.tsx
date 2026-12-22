@@ -1,15 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { DeskScreen } from "../desk/DeskScreen";
 import { BooksScreen } from "./BooksScreen";
-import { TocScreen } from "./TocScreen";
 
 /**
- * Прежний экран «Книги» заменён единым «Оглавлением»: сценарии списка,
- * создания, переименования, удаления и выбора книги перенесены в
- * `TocScreen.test.tsx` без ослабления. Здесь проверяется только совместимость
- * реэкспорта для ссылок документации.
+ * Совместимость старого имени экрана: после cutover T-033 «Книги» — это
+ * «Стол», файл остаётся тонким реэкспортом без отдельной реализации.
  */
-describe("экран «Книги» заменён единым «Оглавлением»", () => {
-  it("реэкспортирует TocScreen без отдельной реализации", () => {
-    expect(BooksScreen).toBe(TocScreen);
+describe("BooksScreen: реэкспорт «Стола»", () => {
+  it("реэкспортирует DeskScreen без отдельной реализации", () => {
+    expect(BooksScreen).toBe(DeskScreen);
   });
 });

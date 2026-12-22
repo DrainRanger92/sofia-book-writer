@@ -234,13 +234,27 @@ export async function expectApiFailure(
   return apiError;
 }
 
-/** Текст главы на экране «Глава»: блок только для чтения без обрезки. */
-export function chapterTextBlock(): HTMLElement {
-  const block = document.querySelector<HTMLElement>(".chapter-view__text");
-  if (block === null) {
-    throw new Error("e2e: текст главы не отрисован");
+/**
+ * Текст главы на «Столе»: абзацы оверлея главы, склеенные `\n\n`, как их
+ * отдаёт сервер. Возвращает `{ textContent }`, чтобы прежние проверки текста
+ * не зависели от старого DOM `.chapter-view__text`.
+ */
+export function chapterTextBlock(): { readonly textContent: string } {
+  const body = document.querySelector<HTMLElement>(".chapter-overlay__body");
+  if (body === null) {
+    throw new Error("e2e: оверлей главы не отрисован");
   }
-  return block;
+  const paragraphs = Array.from(
+    body.querySelectorAll<HTMLElement>(".chapter-overlay__paragraph"),
+  );
+  if (paragraphs.length > 0) {
+    return {
+      textContent: paragraphs
+        .map((paragraph) => paragraph.textContent ?? "")
+        .join("\n\n"),
+    };
+  }
+  return { textContent: body.textContent ?? "" };
 }
 
 /** Сколько раз подстрока встретилась в тексте: проверка «не задвоилось». */

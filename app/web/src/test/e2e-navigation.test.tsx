@@ -1,6 +1,6 @@
 /**
- * e2e TMA (009/T-017): шапка, меню-переплёт с «корешком», ручная «Лампа»,
- * редиректы старых путей и Telegram BackButton.
+ * e2e TMA (009/T-017, T-033): «Стол», лампа, стек оверлеев/BackButton и
+ * редиректы старых глубоких ссылок.
  *
  * Сценарии идут через настоящий HTTP API на `pg-mem`, боевые маршруты
  * `web/src/routes.tsx` и фейковые внешние порты. Переключение «Лампы»
@@ -31,42 +31,40 @@ import { fakeTelegramWithBack } from "./fakes";
 
 const BOOK_TITLE = "Книга навигации";
 const CHAPTER_TITLE = "Глава навигации";
-const DRAFT_RAW = "Черновик для счётчика меню";
+const DRAFT_RAW = "Черновик для счётчика листов";
 
 const fixture = useTmaFixture();
 
-describe("e2e TMA: шапка, меню и лампа", () => {
-  it("шапка показывает книгу, «Лампа» по умолчанию daylight, evening живёт в сессии и не ходит на сервер", async () => {
+describe("e2e TMA: «Стол», лампа, стек оверлеев и редиректы", () => {
+  it("«Стол» показывает книгу, «Лампу», дневная тема по умолчанию, evening живёт в сессии без запросов", async () => {
     const f = fixture();
-    const { bookId } = await seedBook(f);
-    const CHAPTER_TEXT = "Текст главы навигации.";
-    await dictateTextViaApi(f.aliceClient, CHAPTER_TEXT);
+    const { chapterId } = await seedBook(f);
+    const CHAPTER_TEXT_NAV = "Текст главы навигации.";
+    await dictateTextViaApi(f.aliceClient, CHAPTER_TEXT_NAV);
     f.script.transcripts.push(DRAFT_RAW);
     await uploadAudioViaApi(f.uploader);
 
     // Telegram colorScheme — light, дневная тема «Бумага» — по умолчанию.
-    const { client, requests } = createObservedClient(
-      f.server,
-      f.aliceInitData,
-    );
+    const { client, requests } = createObservedClient(f.server, f.aliceInitData);
     const view = openTma({
       fixture: f,
       client,
-      initialEntries: [PATHS.toc],
+      initialEntries: [PATHS.home],
     });
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Оглавление" }),
+      await screen.findByRole("main", { name: "Стол" }),
     ).toBeInTheDocument();
     await waitFor(() => {
-      expect(document.querySelector(".tma-header__book")?.textContent).toBe(
+      expect(document.querySelector(".desk-cloud__title")?.textContent).toBe(
         BOOK_TITLE,
       );
     });
-    await screen.findByText(/1 глава ·/u);
-    expect(document.querySelector(".app-layout")).toHaveClass(
-      "app-layout",
-      "desk-vignette",
-    );
+    await waitFor(() => {
+      expect(requests.some((entry) => entry.path === "/api/session")).toBe(true);
+      expect(
+        requests.some((entry) => entry.path === "/api/dictation/texts"),
+      ).toBe(true);
+    });
 
     expect(document.documentElement.getAttribute("data-lamp")).toBe("daylight");
     expect(
@@ -76,17 +74,16 @@ describe("e2e TMA: шапка, меню и лампа", () => {
       name: "Переключить свет лампы",
     });
     expect(lamp).toHaveAttribute("aria-pressed", "false");
-    expect(lamp).toHaveTextContent("Лампа");
+    expect(lamp).toHaveClass("desk-tool", "desk-tool--lamp");
 
-    // К моменту переключения все начальные запросы завершены: новых быть не должно.
+    // К моменту переключения начальные запросы завершены: новых быть не должно.
     await waitFor(() => {
-      expect(
-        requests.filter((entry) => entry.path === `/api/books/${bookId}/chapters`)
-          .length,
-      ).toBeGreaterThan(0);
+      expect(document.querySelector(".desk-screen")).toHaveAttribute(
+        "data-desk-state",
+        "ready",
+      );
     });
     const requestsBeforeLamp = requests.length;
-
     await userEvent.setup().click(lamp);
     await waitFor(() => {
       expect(document.documentElement.getAttribute("data-lamp")).toBe(
@@ -98,6 +95,11 @@ describe("e2e TMA: шапка, меню и лампа", () => {
       document.querySelector('meta[name="theme-color"]')?.getAttribute("content"),
     ).toBe("#18130E");
     expect(window.sessionStorage.getItem("sofia.lamp.mode")).toBe("evening");
+    if (requests.length !== requestsBeforeLamp) {
+      throw new Error(
+        `lamp requests: ${JSON.stringify(requests.slice(requestsBeforeLamp).map((entry) => `${entry.method} ${entry.path}`))}`,
+      );
+    }
     expect(requests).toHaveLength(requestsBeforeLamp);
 
     // Повторное открытие TMA в той же сессии сохраняет evening из sessionStorage.
@@ -105,27 +107,24 @@ describe("e2e TMA: шапка, меню и лампа", () => {
     const reopened = openTma({
       fixture: f,
       client,
-      initialEntries: [PATHS.toc],
+      initialEntries: [PATHS.home],
     });
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Оглавление" }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("main", { name: "Стол" })).toBeInTheDocument();
     await waitFor(() => {
-      expect(document.querySelector(".tma-header__book")?.textContent).toBe(
-        BOOK_TITLE,
+      expect(document.querySelector(".desk-screen")).toHaveAttribute(
+        "data-desk-state",
+        "ready",
       );
     });
-    await screen.findByText(/1 глава ·/u);
     expect(document.documentElement.getAttribute("data-lamp")).toBe("evening");
-    expect(
-      screen.getByRole("button", { name: "Переключить свет лампы" }),
-    ).toHaveAttribute("aria-pressed", "true");
+    const reopenedLamp = screen.getByRole("button", {
+      name: "Переключить свет лампы",
+    });
+    expect(reopenedLamp).toHaveAttribute("aria-pressed", "true");
 
     // Обратное переключение возвращает daylight и тоже не делает запросов.
     const requestsBeforeBack = requests.length;
-    await userEvent
-      .setup()
-      .click(screen.getByRole("button", { name: "Переключить свет лампы" }));
+    await userEvent.setup().click(reopenedLamp);
     await waitFor(() => {
       expect(document.documentElement.getAttribute("data-lamp")).toBe(
         "daylight",
@@ -135,26 +134,22 @@ describe("e2e TMA: шапка, меню и лампа", () => {
     expect(requests).toHaveLength(requestsBeforeBack);
     reopened.unmount();
 
-    // Шапка и экран «Глава» доступны по основному маршруту `/`.
-    const home = openTma({ fixture: f, initialEntries: [PATHS.home] });
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Глава" }),
-    ).toBeInTheDocument();
-    expect(
-      await screen.findByRole("heading", { level: 2, name: CHAPTER_TITLE }),
-    ).toBeInTheDocument();
-    expect(chapterTextBlock().textContent).toBe(CHAPTER_TEXT);
-    expect(document.querySelector(".tma-header__book")?.textContent).toBe(
-      BOOK_TITLE,
-    );
-    home.unmount();
+    // Основной экран `/` — «Стол», а глава открывается глубокой ссылкой.
+    const chapter = openTma({
+      fixture: f,
+      initialEntries: [PATHS.chapter(chapterId)],
+    });
+    const dialog = await screen.findByRole("dialog", { name: CHAPTER_TITLE });
+    expect(await within(dialog).findByText(CHAPTER_TEXT_NAV)).toBeInTheDocument();
+    expect(chapterTextBlock().textContent).toBe(CHAPTER_TEXT_NAV);
+    chapter.unmount();
 
     expectCleanLogs(
       f,
       [
         BOOK_TITLE,
         CHAPTER_TITLE,
-        CHAPTER_TEXT,
+        CHAPTER_TEXT_NAV,
         DRAFT_RAW,
         ALICE_FIRST_NAME,
         ALICE_USERNAME,
@@ -164,7 +159,7 @@ describe("e2e TMA: шапка, меню и лампа", () => {
     );
   });
 
-  it("меню-переплёт открывается «корешком» и кнопкой, закрывается BackButton и выбором раздела, счётчик черновиков на месте", async () => {
+  it("«Листы», список книг и оверлеи закрываются BackButton только по верхнему слою", async () => {
     const f = fixture();
     const user = userEvent.setup();
     const { chapterId } = await seedBook(f);
@@ -175,103 +170,88 @@ describe("e2e TMA: шапка, меню и лампа", () => {
     const view = openTma({
       fixture: f,
       telegram,
-      initialEntries: [PATHS.toc],
+      initialEntries: [PATHS.home],
     });
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Оглавление" }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("main", { name: "Стол" })).toBeInTheDocument();
     await waitFor(() => {
-      expect(document.querySelector(".tma-header__book")?.textContent).toBe(
+      expect(document.querySelector(".desk-cloud__title")?.textContent).toBe(
         BOOK_TITLE,
       );
     });
-
-    const menuButton = screen.getByRole("button", {
-      name: "Открыть меню блокнота",
+    await waitFor(() => {
+      expect(document.querySelector(".desk-tray__count")).toHaveTextContent("1");
     });
-    expect(menuButton).toHaveAttribute("aria-expanded", "false");
     expect(telegram.isBackVisible()).toBe(false);
 
-    // «Корешок» слева раскрывает меню; разделы ведут на свои маршруты.
+    // Лента «Листы» раскрывается кнопкой и показывает лист.
     await user.click(
-      await screen.findByRole("button", { name: "Раскрыть переплёт" }),
+      screen.getByRole("button", { name: /Листы/u }),
     );
-    const drawer = await screen.findByRole("dialog", {
-      name: "Навигация по блокноту",
-    });
-    expect(menuButton).toHaveAttribute("aria-expanded", "true");
-    expect(
-      document.querySelector(".app-layout__content"),
-    ).toHaveAttribute("aria-hidden", "true");
-    expect(telegram.isBackVisible()).toBe(true);
-    expect(
-      within(drawer).getByRole("link", { name: CHAPTER_TITLE }),
-    ).toHaveAttribute("href", PATHS.chapter(chapterId));
-    expect(within(drawer).getByText("Лист")).toBeInTheDocument();
-    expect(
-      within(drawer).getByText("Переключайтесь между листами — активный всегда подсвечен лампой."),
-    ).toBeInTheDocument();
-    expect(
-      within(drawer).getByRole("link", { name: "Оглавление" }),
-    ).toHaveAttribute("aria-current", "page");
-    expect(
-      within(drawer).getByRole("link", { name: "Экспорт" }),
-    ).toHaveAttribute("href", PATHS.export);
-    const draftsLink = within(drawer).getByRole("link", { name: "Черновики" });
+    expect(document.getElementById("sheets")).not.toHaveAttribute("hidden");
     await waitFor(() => {
-      expect(within(draftsLink).getByText("1")).toBeInTheDocument();
+      expect(document.querySelector(".desk-sheets__open")).not.toBeNull();
     });
+    await user.click(document.querySelector<HTMLElement>(".desk-sheets__open")!);
+    const sheetDialog = await screen.findByRole("dialog", {
+      name: "Новая запись",
+    });
+    expect(sheetDialog).toHaveAttribute("aria-modal", "true");
+    expect(telegram.isBackVisible()).toBe(true);
 
-    // Telegram BackButton закрывает меню первым и не уводит с экрана.
+    // BackButton закрывает только верхний оверлей листа, лента остаётся.
     telegram.pressBack();
     await waitFor(() => {
-      expect(
-        screen.queryByRole("dialog", { name: "Навигация по блокноту" }),
-      ).toBeNull();
+      expect(screen.queryByRole("dialog")).toBeNull();
     });
-    expect(view.router.state.location.pathname).toBe(PATHS.toc);
-    expect(menuButton).toHaveAttribute("aria-expanded", "false");
-    await waitFor(() => {
-      expect(telegram.isBackVisible()).toBe(false);
-    });
+    expect(document.getElementById("sheets")).not.toHaveAttribute("hidden");
+    expect(view.router.state.location.pathname).toBe(PATHS.home);
 
-    // Кнопка меню шапки открывает переплёт; Escape закрывает его.
-    await user.click(menuButton);
-    await screen.findByRole("dialog", { name: "Навигация по блокноту" });
-    fireEvent.keyDown(document, { key: "Escape" });
+    // Список книг раскрывается облачком; строка главы открывает оверлей главы.
+    await user.click(document.querySelector<HTMLElement>(".desk-cloud")!);
     await waitFor(() => {
-      expect(
-        screen.queryByRole("dialog", { name: "Навигация по блокноту" }),
-      ).toBeNull();
-    });
-
-    // Выбор раздела «Черновики» ведёт на /drafts и закрывает меню.
-    await user.click(menuButton);
-    const openedDrawer = await screen.findByRole("dialog", {
-      name: "Навигация по блокноту",
+      expect(document.getElementById("booklist")).not.toHaveAttribute("hidden");
     });
     await user.click(
-      within(openedDrawer).getByRole("link", { name: "Черновики" }),
+      await screen.findByRole("button", { name: `1. ${CHAPTER_TITLE}` }),
     );
-    await waitFor(() => {
-      expect(view.router.state.location.pathname).toBe(PATHS.drafts);
+    const chapterDialog = await screen.findByRole("dialog", {
+      name: CHAPTER_TITLE,
     });
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Черновики" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("dialog", { name: "Навигация по блокноту" }),
-    ).toBeNull();
+    expect(within(chapterDialog).getByRole("button", { name: "Назад" })).toBeInTheDocument();
+    expect(telegram.isBackVisible()).toBe(true);
 
-    // На экране с возвратом BackButton ведёт в «Оглавление».
+    telegram.pressBack();
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(document.getElementById("booklist")).not.toHaveAttribute("hidden");
+    expect(view.router.state.location.pathname).toBe(PATHS.home);
+
+    // Шторка записи по /dictation закрывается BackButton и возвращает на /.
+    await view.router.navigate(PATHS.dictation);
+    const recordDialog = await screen.findByRole("dialog", {
+      name: "Новая запись",
+    });
+    expect(recordDialog).toBeInTheDocument();
     await waitFor(() => {
       expect(telegram.isBackVisible()).toBe(true);
     });
     telegram.pressBack();
     await waitFor(() => {
-      expect(view.router.state.location.pathname).toBe(PATHS.toc);
+      expect(
+        screen.queryAllByRole("dialog").map(
+          (node) => node.querySelector(".desk-overlay__title")?.textContent,
+        ),
+      ).toEqual([]);
+    });
+    await waitFor(() => {
+      expect(view.router.state.location.pathname).toBe(PATHS.home);
+    });
+    await waitFor(() => {
+      expect(telegram.isBackVisible()).toBe(false);
     });
 
+    expect(chapterId).toBeTruthy();
     expectCleanLogs(
       f,
       [
@@ -286,27 +266,33 @@ describe("e2e TMA: шапка, меню и лампа", () => {
     );
   });
 
-  it("старые пути /books, /books/:id/chapters и /chapters/:id/dictate редиректят на новые экраны", async () => {
+  it("старые пути /books*, /chapters, /edits и /desk редиректят на состояния «Стола»", async () => {
     const f = fixture();
     const { bookId, chapterId } = await seedBook(f);
 
     const view = openTma({ fixture: f, initialEntries: ["/books"] });
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Оглавление" }),
+      await screen.findByRole("main", { name: "Стол" }),
     ).toBeInTheDocument();
     await waitFor(() => {
       expect(view.router.state.location.pathname).toBe(PATHS.toc);
     });
-
-    await view.router.navigate(`/books/${bookId}/chapters`);
     await waitFor(() => {
-      expect(view.router.state.location.pathname).toBe(PATHS.toc);
+      expect(document.getElementById("booklist")).not.toHaveAttribute("hidden");
     });
-    expect(
-      screen.getByRole("heading", { level: 1, name: "Оглавление" }),
-    ).toBeInTheDocument();
 
-    await view.router.navigate(`/books/${bookId}`);
+    for (const path of [
+      `/books/${bookId}/chapters`,
+      `/books/${bookId}`,
+      "/chapters",
+    ]) {
+      await view.router.navigate(path);
+      await waitFor(() => {
+        expect(view.router.state.location.pathname).toBe(PATHS.toc);
+      });
+    }
+
+    await view.router.navigate("/books/not-a-uuid/chapters");
     await waitFor(() => {
       expect(view.router.state.location.pathname).toBe(PATHS.toc);
     });
@@ -316,13 +302,20 @@ describe("e2e TMA: шапка, меню и лампа", () => {
       expect(view.router.state.location.pathname).toBe(PATHS.dictation);
     });
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Диктовка" }),
+      await screen.findByRole("dialog", { name: "Новая запись" }),
     ).toBeInTheDocument();
 
-    // Неизвестный маршрут ведёт в «Оглавление».
-    await view.router.navigate("/unknown/route");
+    for (const path of ["/edits", "/desk", "/unknown/route"]) {
+      await view.router.navigate(path);
+      await waitFor(() => {
+        expect(view.router.state.location.pathname).toBe(PATHS.home);
+      });
+      expect(screen.queryByRole("dialog")).toBeNull();
+    }
+
+    await view.router.navigate("/chapters/not-a-uuid");
     await waitFor(() => {
-      expect(view.router.state.location.pathname).toBe(PATHS.toc);
+      expect(view.router.state.location.pathname).toBe(PATHS.home);
     });
 
     expectCleanLogs(
@@ -336,7 +329,6 @@ describe("e2e TMA: шапка, меню и лампа", () => {
       ],
       [f.aliceInitData],
     );
-    expect(bookId).toBeTruthy();
   });
 });
 

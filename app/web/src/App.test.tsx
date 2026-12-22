@@ -1,12 +1,14 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { ApiClient, ApiError, notifyUnauthorized } from "./api/client";
 import type { TelegramContext } from "./telegram/adapter";
 import { LAMP_STORAGE_KEY } from "./theme/lamp";
 import { TEST_SESSION_CHAPTER_ID, sessionInfoBody } from "./test/session";
+import { apiError, fakeTelegramWithBack, jsonResponse } from "./test/fakes";
 
 const TEST_INIT_DATA = "test-init-data";
+const BOOK_ID = "11111111-1111-4111-8111-111111111111";
 
 const fakeContext = (initData: string): TelegramContext => ({
   initData,
@@ -21,81 +23,128 @@ const fakeContext = (initData: string): TelegramContext => ({
   close: vi.fn(),
 });
 
-const fakeResponse = (body: string, status = 200): Response =>
-  ({
-    ok: status >= 200 && status < 300,
-    status,
-    text: async () => body,
-  }) as Response;
-
 const createClient = (fetchImpl: typeof fetch, initData: string): ApiClient =>
   new ApiClient({ getInitData: () => initData, fetchImpl });
 
 const requestUrl = (call: readonly unknown[] | undefined): string =>
   String(call?.[0] ?? "");
 
-describe("App: корень приложения", () => {
-  it("открывает «Оглавление», запрашивает сессию, показывает шапку и переключает лампу без сети", async () => {
-    window.history.replaceState({}, "", "/toc");
+const BOOK = {
+  id: BOOK_ID,
+  title: "Тихая книга",
+  isActive: true,
+  createdAt: "2026-02-14T10:00:00.000Z",
+};
+
+const booksBody = JSON.stringify({
+  books: [BOOK],
+  activeBookId: BOOK_ID,
+});
+
+const structureBody = JSON.stringify({
+  book: BOOK,
+  activeChapterId: TEST_SESSION_CHAPTER_ID,
+  chapters: [
+    {
+      id: TEST_SESSION_CHAPTER_ID,
+      title: "Первая глава",
+      position: 0,
+      wordCount: 2,
+    },
+  ],
+  totalWords: 2,
+});
+
+const chapterBody = JSON.stringify({
+  book: BOOK,
+  chapter: {
+    id: TEST_SESSION_CHAPTER_ID,
+    title: "Первая глава",
+    position: 0,
+    text: "Текст главы.",
+    wordCount: 2,
+    updatedAt: "2026-02-14T10:00:00.000Z",
+  },
+  activeChapterId: TEST_SESSION_CHAPTER_ID,
+});
+
+function deskFetch(options: { sessionError?: boolean } = {}) {
+  return vi.fn<typeof fetch>(async (input, init) => {
+    const url = String(input);
+    const method = (init?.method ?? "GET").toUpperCase();
+    if (method === "GET" && url === "/api/session") {
+      return options.sessionError === true
+        ? apiError(500, "internal_error", "Сервер временно недоступен.")
+        : jsonResponse(JSON.parse(sessionInfoBody()));
+    }
+    if (method === "GET" && url === "/api/books") {
+      return jsonResponse(JSON.parse(booksBody));
+    }
+    if (method === "GET" && url === `/api/books/${BOOK_ID}/chapters`) {
+      return jsonResponse(JSON.parse(structureBody));
+    }
+    if (method === "GET" && url === `/api/chapters/${TEST_SESSION_CHAPTER_ID}`) {
+      return jsonResponse(JSON.parse(chapterBody));
+    }
+    if (method === "POST" && url === `/api/chapters/${TEST_SESSION_CHAPTER_ID}/activate`) {
+      return jsonResponse({
+        structure: JSON.parse(structureBody),
+        activeChapterId: TEST_SESSION_CHAPTER_ID,
+      });
+    }
+    if (method === "GET" && url === "/api/dictation/texts") {
+      return jsonResponse({ items: [] });
+    }
+    return apiError(404, "not_found", "Не найдено.");
+  });
+}
+
+afterEach(() => {
+  window.sessionStorage.clear();
+  window.history.replaceState({}, "", "/");
+  vi.restoreAllMocks();
+});
+
+describe("App: корень приложения после cutover", () => {
+  it("открывает «Стол» на /, запрашивает сессию и переключает лампу без сети", async () => {
+    window.history.replaceState({}, "", "/");
     const telegram = fakeContext(TEST_INIT_DATA);
-    const fetchMock = vi.fn<typeof fetch>(async (input) => {
-      const url = String(input);
-      if (url === "/api/session") {
-        return fakeResponse(sessionInfoBody());
-      }
-      return fakeResponse('{"books":[],"activeBookId":null}');
-    });
+    const fetchMock = deskFetch();
     render(
       <App telegram={telegram} client={createClient(fetchMock, TEST_INIT_DATA)} />,
     );
 
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Оглавление" }),
+      await screen.findByRole("main", { name: "Стол" }),
     ).toBeInTheDocument();
     expect(telegram.ready).toHaveBeenCalledTimes(1);
     expect(telegram.expand).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    const urls = fetchMock.mock.calls.map(requestUrl).sort();
-    expect(urls).toEqual(["/api/books", "/api/session"]);
-
-    // Шапка берёт название активной книги из ответа сессии.
-    const header = document.querySelector("header");
-    expect(header).toHaveClass("tma-header", "theme-header");
-    expect(await screen.findByText("Тихая книга")).toHaveClass(
-      "tma-header__book",
-      "theme-desk-ink",
+    expect(
+      fetchMock.mock.calls.map(requestUrl),
+    ).toEqual(
+      expect.arrayContaining(["/api/session", "/api/dictation/texts"]),
     );
-    expect(header?.textContent).toBe("Тихая книгаЛампа");
-    const menuButton = screen.getByRole("button", {
-      name: "Открыть меню блокнота",
-    });
-    expect(menuButton).toHaveClass("tma-header__menu", "theme-desk-btn");
-    expect(menuButton).toHaveAttribute("aria-expanded", "false");
-    expect(menuButton).toHaveAttribute("aria-haspopup", "dialog");
-    expect(menuButton).toHaveAttribute("aria-controls", "binding-drawer");
+    // Старой оболочки и меню-переплёта больше нет.
+    expect(document.querySelector(".tma-header")).toBeNull();
+    expect(document.querySelector(".app-layout")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Открыть меню блокнота" }),
+    ).toBeNull();
+
     const lamp = screen.getByRole("button", {
       name: "Переключить свет лампы",
     });
-    expect(lamp).toHaveTextContent("Лампа");
-    // Дневная тема «Бумага» — по умолчанию, вечер включается лампой.
     expect(lamp).toHaveAttribute("aria-pressed", "false");
-    expect(lamp).toHaveClass("theme-desk-btn");
-    expect(lamp).not.toHaveClass("lamp-toggle-on");
-    expect(lamp.querySelector(".lamp-toggle__icon")).toHaveClass(
-      "theme-desk-icon",
-    );
+    expect(lamp).toHaveClass("desk-tool", "desk-tool--lamp");
     expect(document.documentElement).toHaveAttribute("data-lamp", "daylight");
 
-    // Переключение лампы локальное: data-lamp меняется, сеть не вызывается.
+    const callsBeforeLamp = fetchMock.mock.calls.length;
     fireEvent.click(lamp);
     expect(lamp).toHaveAttribute("aria-pressed", "true");
-    expect(lamp).toHaveClass("lamp-toggle-on");
-    expect(lamp).not.toHaveClass("theme-desk-btn");
     expect(document.documentElement).toHaveAttribute("data-lamp", "evening");
-    expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBe("evening");
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(window.sessionStorage.getItem(LAMP_STORAGE_KEY)).toBe("evening");
+    expect(fetchMock.mock.calls).toHaveLength(callsBeforeLamp);
 
-    // initData не попадает в разметку.
     expect(document.documentElement.outerHTML).not.toContain(TEST_INIT_DATA);
 
     act(() => {
@@ -107,119 +156,62 @@ describe("App: корень приложения", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Откройте из бота" }),
     ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Открыть меню блокнота" }),
-    ).toBeNull();
+    expect(screen.queryByRole("main", { name: "Стол" })).toBeNull();
   });
 
-  it("при ошибке сессии показывает фолбэк «София» и не ломает экран", async () => {
-    window.history.replaceState({}, "", "/toc");
+  it("при ошибке сессии показывает состояние ошибки «Стола» с повтором и не ломает экран", async () => {
+    window.history.replaceState({}, "", "/");
     const telegram = fakeContext(TEST_INIT_DATA);
-    const fetchMock = vi.fn<typeof fetch>(async (input) => {
-      const url = String(input);
-      if (url === "/api/session") {
-        return fakeResponse(
-          '{"error":{"code":"internal_error","message":"Сервер временно недоступен."}}',
-          500,
-        );
-      }
-      return fakeResponse('{"books":[],"activeBookId":null}');
-    });
+    const fetchMock = deskFetch({ sessionError: true });
+    render(
+      <App telegram={telegram} client={createClient(fetchMock, TEST_INIT_DATA)} />,
+    );
+
+    expect(await screen.findByRole("main", { name: "Стол" })).toBeInTheDocument();
+    expect(
+      await screen.findByText("Не удалось загрузить стол"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Повторить" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.documentElement.outerHTML).not.toContain(TEST_INIT_DATA);
+  });
+
+  it("открывает оверлей главы глубокой ссылкой, закрывает его BackButton и не раскрывает initData", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      `/chapters/${TEST_SESSION_CHAPTER_ID}`,
+    );
+    const telegram = fakeTelegramWithBack(TEST_INIT_DATA);
+    const fetchMock = deskFetch();
     render(
       <App telegram={telegram} client={createClient(fetchMock, TEST_INIT_DATA)} />,
     );
 
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Оглавление" }),
+      await screen.findByRole("dialog", { name: "Первая глава" }),
     ).toBeInTheDocument();
-    expect(await screen.findByText("София")).toHaveClass("tma-header__book");
-    expect(document.querySelector("header")).toHaveClass(
-      "tma-header",
-      "theme-header",
-    );
-    expect(screen.getByRole("button", { name: "Открыть меню блокнота" })).toHaveClass(
-      "theme-desk-btn",
-    );
-    expect(
-      screen.queryByRole("link", { name: "Книги" }),
-    ).toBeNull();
-  });
-
-  it("открывает меню-переплёт «корешком» и кнопкой, показывает книгу, подпись и не раскрывает initData", async () => {
-    window.history.replaceState({}, "", "/toc");
-    const telegram = fakeContext(TEST_INIT_DATA);
-    const fetchMock = vi.fn<typeof fetch>(async (input) => {
-      const url = String(input);
-      if (url === "/api/session") {
-        return fakeResponse(sessionInfoBody());
-      }
-      if (url === "/api/dictation/texts") {
-        return fakeResponse(JSON.stringify({ items: [] }));
-      }
-      return fakeResponse('{"books":[],"activeBookId":null}');
-    });
-    render(
-      <App telegram={telegram} client={createClient(fetchMock, TEST_INIT_DATA)} />,
-    );
-
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Оглавление" }),
-    ).toBeInTheDocument();
-    const menuButton = await screen.findByRole("button", {
-      name: "Открыть меню блокнота",
-    });
-    const spine = screen.getByRole("button", { name: "Раскрыть переплёт" });
-    expect(spine).toHaveClass("app-layout__spine");
-    expect(spine).toBeEmptyDOMElement();
-
-    fireEvent.click(spine);
-    const dialog = await screen.findByRole("dialog", {
-      name: "Навигация по блокноту",
-    });
-    expect(dialog).toHaveClass(
-      "binding-drawer__panel",
-      "notebook-spine",
-      "theme-menu",
-    );
-    expect(dialog).toHaveAttribute("aria-modal", "true");
-    expect(within(dialog).getByText("Блокнот · Sofia")).toBeInTheDocument();
-    expect(
-      within(dialog).getByText("Тихая книга", {
-        selector: ".binding-drawer__title",
-      }),
-    ).toBeInTheDocument();
-    expect(
-      within(dialog).getByRole("link", { name: "Первая глава" }),
-    ).toHaveAttribute("href", `/chapters/${TEST_SESSION_CHAPTER_ID}`);
-    expect(within(dialog).getByText("Лист")).toBeInTheDocument();
-    expect(
-      within(dialog).getByText(
-        "Переключайтесь между листами — активный всегда подсвечен лампой.",
-      ),
-    ).toBeInTheDocument();
-    expect(
-      await within(dialog).findByText("0"),
-    ).toHaveClass("binding-drawer__count", "theme-active-badge");
+    expect(telegram.isBackVisible()).toBe(true);
     expect(document.documentElement.outerHTML).not.toContain(TEST_INIT_DATA);
 
-    fireEvent.keyDown(document, { key: "Escape" });
+    act(() => {
+      telegram.pressBack();
+    });
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
-    expect(menuButton).toHaveFocus();
-
-    fireEvent.click(menuButton);
-    await screen.findByRole("dialog", { name: "Навигация по блокноту" });
-    fireEvent.click(screen.getByRole("button", { name: "Закрыть меню" }));
+    expect(window.location.pathname).toBe("/");
+    expect(await screen.findByRole("main", { name: "Стол" })).toBeInTheDocument();
     await waitFor(() => {
-      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(telegram.isBackVisible()).toBe(false);
     });
-    expect(menuButton).toHaveFocus();
     expect(document.documentElement.outerHTML).not.toContain(TEST_INIT_DATA);
   });
 
   it("без initData не запрашивает данные и сразу просит открыть из бота", async () => {
-    window.history.replaceState({}, "", "/toc");
+    window.history.replaceState({}, "", "/");
     const telegram = fakeContext("");
     const fetchMock = vi.fn<typeof fetch>();
 

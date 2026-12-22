@@ -12,7 +12,12 @@
  */
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type { AttachSheetResponse, AttachmentTarget } from "@contracts";
+import type {
+  AttachSheetResponse,
+  AttachmentTarget,
+  UndoOperationResponse,
+} from "@contracts";
+import type { AttachmentsApi } from "../api/attachments";
 import { useAttachmentsApi } from "../api/context";
 import {
   TOAST_ACTION_DURATION_MS,
@@ -27,6 +32,11 @@ import {
   attachToastText,
 } from "./AttachPicker";
 import { applyAttachSuccess, applyAttachUndo } from "./attachCache";
+import {
+  DESK_LOCAL_SAVED_TOAST,
+  useDeskOffline,
+  type DeskOffline,
+} from "./offline";
 import type { SheetTextVariant } from "./sheetFormat";
 
 /** Пуш тоста в общий слот «Стола» (id и таймер ведёт `ToastHost`). */
@@ -45,16 +55,65 @@ export interface RunAttachInput {
   readonly idempotencyKey?: string | undefined;
 }
 
+export type AttachRunOutcome =
+  | { readonly status: "done"; readonly response: AttachSheetResponse }
+  | { readonly status: "queued" };
+
 export interface AttachFlow {
   /** Применяет успешное прикрепление и показывает тост с «Отменить». */
   completeAttach(result: AttachSheetResponse, input: AttachCompleteInput): void;
   /** Прямое прикрепление без шторки (drag-зоны): запрос, кэши и тост. */
-  runAttach(input: RunAttachInput): Promise<AttachSheetResponse>;
+  runAttach(input: RunAttachInput): Promise<AttachRunOutcome>;
+}
+
+export type OperationUndoOutcome =
+  | {
+      readonly status: "done";
+      readonly response: UndoOperationResponse;
+    }
+  | {
+      readonly status: "queued";
+      readonly announced?: boolean | undefined;
+    };
+
+/**
+ * Откат операции `POST /api/operations/:operationId/undo` через офлайн-очередь:
+ * при обрыве сети запись `operationUndo` сохраняется в `OutboxStorage` с тем же
+ * `Idempotency-Key` и досылается при возврате сети.
+ */
+export async function runOperationUndo(
+  offline: DeskOffline | null,
+  attachmentsApi: Pick<AttachmentsApi, "undo">,
+  operationId: string,
+  idempotencyKey: string,
+): Promise<OperationUndoOutcome> {
+  if (offline === null) {
+    return {
+      status: "done",
+      response: await attachmentsApi.undo(operationId, idempotencyKey),
+    };
+  }
+  const outcome = await offline.run<UndoOperationResponse>({
+    kind: "operationUndo",
+    payload: { operationId },
+    idempotencyKey,
+    run: () => attachmentsApi.undo(operationId, idempotencyKey),
+  });
+  if (outcome.status === "failed") {
+    throw outcome.error;
+  }
+  if (outcome.status === "queued") {
+    return { status: "queued", announced: outcome.announced };
+  }
+  return { status: "done", response: outcome.value };
 }
 
 export function useAttachFlow(pushToast: PushDeskToast): AttachFlow {
   const attachmentsApi = useAttachmentsApi();
   const queryClient = useQueryClient();
+  const offline = useDeskOffline();
+  const offlineRef = useRef(offline);
+  offlineRef.current = offline;
   const undoingRef = useRef(false);
   const mountedRef = useRef(true);
 
@@ -79,11 +138,19 @@ export function useAttachFlow(pushToast: PushDeskToast): AttachFlow {
             }
             undoingRef.current = true;
             try {
-              const response = await attachmentsApi.undo(
+              const outcome = await runOperationUndo(
+                offlineRef.current,
+                attachmentsApi,
                 result.operationId,
                 newIdempotencyKey(),
               );
-              applyAttachUndo(queryClient, response, {
+              if (outcome.status === "queued") {
+                if (mountedRef.current && outcome.announced !== true) {
+                  pushToast({ text: DESK_LOCAL_SAVED_TOAST });
+                }
+                return;
+              }
+              applyAttachUndo(queryClient, outcome.response, {
                 bookId: result.book?.id ?? null,
                 chapterId: result.chapter.id,
                 createdBook: result.created.book,
@@ -115,15 +182,34 @@ export function useAttachFlow(pushToast: PushDeskToast): AttachFlow {
       variant,
       target,
       idempotencyKey,
-    }: RunAttachInput): Promise<AttachSheetResponse> => {
-      const response = await attachmentsApi.attach(
-        { textId, variant, target },
-        idempotencyKey ?? newIdempotencyKey(),
-      );
-      completeAttach(response, { textId, target });
-      return response;
+    }: RunAttachInput): Promise<AttachRunOutcome> => {
+      const key = idempotencyKey ?? newIdempotencyKey();
+      const input = { textId, variant, target };
+      const controller = offlineRef.current;
+      if (controller === null) {
+        const response = await attachmentsApi.attach(input, key);
+        completeAttach(response, { textId, target });
+        return { status: "done", response };
+      }
+      const outcome = await controller.run<AttachSheetResponse>({
+        kind: "attach",
+        payload: { textId, variant, target },
+        idempotencyKey: key,
+        run: () => attachmentsApi.attach(input, key),
+      });
+      if (outcome.status === "queued") {
+        if (outcome.announced !== true) {
+          pushToast({ text: DESK_LOCAL_SAVED_TOAST });
+        }
+        return { status: "queued" };
+      }
+      if (outcome.status === "failed") {
+        throw outcome.error;
+      }
+      completeAttach(outcome.value, { textId, target });
+      return { status: "done", response: outcome.value };
     },
-    [attachmentsApi, completeAttach],
+    [attachmentsApi, completeAttach, pushToast],
   );
 
   return useMemo(

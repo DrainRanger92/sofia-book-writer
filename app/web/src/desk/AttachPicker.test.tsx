@@ -84,6 +84,7 @@ import {
 } from "./AttachPicker";
 import { useAttachFlow } from "./attachFlow";
 import { DeskOverlayStack, useDeskOverlays } from "./DeskOverlayStack";
+import { DESK_OFFLINE_TOAST, DESK_ONLINE_SENT_TOAST } from "./offline";
 import { DeskScreen } from "./DeskScreen";
 import { DESK_PATH } from "./paths";
 import { SHEET_OVERLAY_RAW, SHEET_OVERLAY_TITLE_ATTACH } from "./SheetOverlay";
@@ -1308,27 +1309,31 @@ describe("AttachPicker: ошибки, повтор без дублей и бло
         name: ATTACH_PICKER_RETRY_LABEL,
       }),
     );
-    expect(
-      await within(picker).findByText(
-        "Нет соединения с сервером. Проверьте сеть.",
-      ),
-    ).toBeInTheDocument();
-    expect(row).toBeInTheDocument();
-
-    fireEvent.click(
-      within(picker).getByRole("button", {
-        name: ATTACH_PICKER_RETRY_LABEL,
-      }),
-    );
-    await screen.findByText(attachAddedToastText("Начало"));
+    // Сетевая ошибка не теряет лист: прикрепление уходит в офлайн-очередь,
+    // шторка закрывается, а при возврате сети запись досылается с тем же ключом.
+    expect(await screen.findByText(DESK_OFFLINE_TOAST)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: ATTACH_PICKER_TITLE }),
+      ).toBeNull();
+    });
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+    expect(await screen.findByText(DESK_ONLINE_SENT_TOAST)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(server.attachCalls()).toHaveLength(3);
+    });
     const calls = server.attachCalls();
-    expect(calls).toHaveLength(3);
     for (const call of calls) {
       expect(call.headers.get("Idempotency-Key")).toBe(firstKey);
     }
-    const chapterText =
-      server.chapterById(DRAFT_CHAPTER_ID_1)?.chapter.text ?? "";
-    expect(chapterText.split("Готовый текст поезда.").length - 1).toBe(1);
+    await waitFor(() => {
+      const chapterText =
+        server.chapterById(DRAFT_CHAPTER_ID_1)?.chapter.text ?? "";
+      expect(chapterText.split("Готовый текст поезда.").length - 1).toBe(1);
+      expect(chapterText).toContain("Готовый текст поезда.");
+    });
     expect(ATTACH_PICKER_ATTACH_FAILED_MESSAGE).toBe(
       "Не удалось прикрепить лист. Попробуйте ещё раз.",
     );
@@ -1374,7 +1379,7 @@ describe("AttachPicker: ошибки, повтор без дублей и бло
 
 describe("AttachPicker: отказ отмены через тост", () => {
   const cases: ReadonlyArray<{
-    readonly mode: "conflict" | "expired" | "network";
+    readonly mode: "conflict" | "expired";
     readonly expected: string;
   }> = [
     {
@@ -1382,10 +1387,6 @@ describe("AttachPicker: отказ отмены через тост", () => {
       expected: "После операции были изменения. Отмена невозможна.",
     },
     { mode: "expired", expected: "Срок отмены операции истёк (24 часа)." },
-    {
-      mode: "network",
-      expected: "Нет соединения с сервером. Проверьте сеть.",
-    },
   ];
 
   for (const scenario of cases) {
@@ -1412,6 +1413,51 @@ describe("AttachPicker: отказ отмены через тост", () => {
       server.undoMode = null;
     });
   }
+});
+
+describe("AttachPicker: сетевая ошибка отмены через офлайн-очередь", () => {
+  it("сохраняет operationUndo в очередь и досылает с тем же ключом при возврате сети", async () => {
+    const server = makeServer();
+    const { operationId } = await attachToExistingChapter(server);
+    server.undoMode = "network";
+    fireEvent.click(
+      screen.getByRole("button", { name: ATTACH_TOAST_UNDO_LABEL }),
+    );
+    expect(await screen.findByText(DESK_OFFLINE_TOAST)).toBeInTheDocument();
+    const undoPath = `/api/operations/${operationId}/undo`;
+    const undoAttempts = () =>
+      server.calls.filter(
+        (call) => call.path === undoPath && call.method === "POST",
+      );
+    expect(undoAttempts()).toHaveLength(1);
+    const firstKey = undoAttempts()[0]?.headers.get("Idempotency-Key");
+    expect(firstKey).toMatch(UUID_PATTERN);
+    // Операция ещё не отменена: глава с дописанным текстом, лист не вернулся.
+    expect(server.chapterById(DRAFT_CHAPTER_ID_1)?.chapter.text).toBe(
+      "Первая строка.\n\nГотовый текст поезда.\n\nВторой абзац.",
+    );
+    expect(
+      server.base.items.some((item) => item.id === DRAFT_TEXT_ID_1),
+    ).toBe(false);
+
+    server.undoMode = null;
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+    expect(await screen.findByText(DESK_ONLINE_SENT_TOAST)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(undoAttempts()).toHaveLength(2);
+    });
+    expect(undoAttempts()[1]?.headers.get("Idempotency-Key")).toBe(firstKey);
+    await waitFor(() => {
+      expect(server.chapterById(DRAFT_CHAPTER_ID_1)?.chapter.text).toBe(
+        "Первая строка.",
+      );
+    });
+    expect(
+      server.base.items.some((item) => item.id === DRAFT_TEXT_ID_1),
+    ).toBe(true);
+  });
 });
 
 describe("AttachPicker: фокус, Escape, фон и возврат фокуса", () => {

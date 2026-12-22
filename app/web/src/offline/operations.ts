@@ -86,6 +86,10 @@ export interface AudioChunkPayload {
   contentType?: string | undefined;
 }
 
+export interface OperationUndoPayload {
+  operationId: string;
+}
+
 /** Контекст отправки: сигнал отмены при смене владельца/остановке движка. */
 export interface OutboxSendContext {
   signal?: AbortSignal | undefined;
@@ -389,6 +393,19 @@ export function parseMoveChapterPayload(
   invalid("Укажите целевую книгу или направление переноса главы.");
 }
 
+export function parseOperationUndoPayload(
+  payload: OutboxPayload,
+): OperationUndoPayload {
+  const source = asPayload(payload);
+  return {
+    operationId: requireNonEmptyString(
+      source,
+      "operationId",
+      "У отмены операции нет идентификатора операции.",
+    ),
+  };
+}
+
 export function parseAudioChunkPayload(
   payload: OutboxPayload,
 ): AudioChunkPayload {
@@ -593,6 +610,10 @@ export function createOfflineOutboxSender(api: OfflineApi): OutboxSender {
             options,
           );
         }
+        case "operationUndo": {
+          const payload = parseOperationUndoPayload(record.payload);
+          return api.undoOperation(payload.operationId, key, options);
+        }
         case "audioChunk": {
           const payload = parseAudioChunkPayload(record.payload);
           if (record.blob === undefined) {
@@ -654,4 +675,5 @@ export const OFFLINE_SENDER_KINDS: readonly OutboxKind[] = [
   "attach",
   "chapterToSheet",
   "moveChapter",
+  "operationUndo",
 ];

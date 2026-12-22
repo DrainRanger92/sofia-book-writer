@@ -38,6 +38,10 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  ChapterStructureResponse,
+  ChapterToSheetResponse,
+} from "@contracts";
 import {
   useAttachmentsApi,
   useBooksApi,
@@ -68,6 +72,8 @@ import {
   exportChapterOverlayId,
 } from "./ChapterOverlay";
 import { useDeskOverlays } from "./DeskOverlayStack";
+import { runOperationUndo } from "./attachFlow";
+import { DESK_LOCAL_SAVED_TOAST, useDeskOffline } from "./offline";
 import {
   exportBookOverlayId,
   exportSheetOverlayId,
@@ -222,6 +228,9 @@ export function ActionSheet({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [moving, setMoving] = useState<"up" | "down" | null>(null);
+  const offline = useDeskOffline();
+  const offlineRef = useRef(offline);
+  offlineRef.current = offline;
   const [toSheetPending, setToSheetPending] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -387,7 +396,29 @@ export function ActionSheet({
     setError(null);
     void (async () => {
       try {
-        const response = await chaptersApi.move(chapterId, direction);
+        let response: ChapterStructureResponse;
+        const controller = offlineRef.current;
+        if (controller === null) {
+          response = await chaptersApi.move(chapterId, direction);
+        } else {
+          const outcome = await controller.run<ChapterStructureResponse>({
+            kind: "moveChapter",
+            payload: { chapterId, direction },
+            idempotencyKey: newIdempotencyKey(),
+            run: () => chaptersApi.move(chapterId, direction),
+          });
+          if (outcome.status === "queued") {
+            if (outcome.announced !== true) {
+              pushToastRef.current({ text: DESK_LOCAL_SAVED_TOAST });
+            }
+            onCloseRef.current();
+            return;
+          }
+          if (outcome.status === "failed") {
+            throw outcome.error;
+          }
+          response = outcome.value;
+        }
         applyStructure(queryClient, bookId, response.structure);
         pushToastRef.current({
           text:
@@ -553,7 +584,30 @@ export function ActionSheet({
     const chapterId = current.chapterId;
     void (async () => {
       try {
-        const response = await chaptersApi.toSheet(chapterId, true, requestKey);
+        let response: ChapterToSheetResponse;
+        const controller = offlineRef.current;
+        if (controller === null) {
+          response = await chaptersApi.toSheet(chapterId, true, requestKey);
+        } else {
+          const outcome = await controller.run<ChapterToSheetResponse>({
+            kind: "chapterToSheet",
+            payload: { chapterId, removeChapter: true },
+            idempotencyKey: requestKey,
+            run: () => chaptersApi.toSheet(chapterId, true, requestKey),
+          });
+          if (outcome.status === "queued") {
+            toSheetKeyRef.current = null;
+            if (outcome.announced !== true) {
+              pushToastRef.current({ text: DESK_LOCAL_SAVED_TOAST });
+            }
+            onCloseRef.current();
+            return;
+          }
+          if (outcome.status === "failed") {
+            throw outcome.error;
+          }
+          response = outcome.value;
+        }
         toSheetKeyRef.current = null;
         applyChapterToSheetSuccess(queryClient, response, chapterId);
         const toast = pushToastRef.current;
@@ -568,13 +622,21 @@ export function ActionSheet({
             undoingRef.current = true;
             void (async () => {
               try {
-                const undoResponse = await attachmentsApi.undo(
+                const outcome = await runOperationUndo(
+                  offlineRef.current,
+                  attachmentsApi,
                   response.operationId,
                   newIdempotencyKey(),
                 );
+                if (outcome.status === "queued") {
+                  if (outcome.announced !== true) {
+                    toast({ text: DESK_LOCAL_SAVED_TOAST });
+                  }
+                  return;
+                }
                 applyChapterToSheetUndo(
                   queryClient,
-                  undoResponse,
+                  outcome.response,
                   response.text.id,
                 );
                 toast({ text: ACTION_SHEET_TO_SHEET_UNDO_DONE_TOAST });

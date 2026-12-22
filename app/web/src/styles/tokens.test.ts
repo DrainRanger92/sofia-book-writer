@@ -3315,6 +3315,80 @@ describe("слой темы «Рукопись»", () => {
     expect(reduced).toMatch(/\.desk-wave__bar\s*\{[^}]*opacity:\s*0\.85/su);
   });
 
+  it("оформляет зоны и оверлеи «Стола» на токенах §3–§5", () => {
+    const title = ruleBody(COMPONENTS, ".desk-overlay__title");
+    expect(title).toMatch(/font-family:\s*var\(--font-display\)/u);
+    expect(title).toMatch(/font-size:\s*var\(--font-size-sheet-title\)/u);
+    expect(title).toMatch(/text-wrap:\s*balance/u);
+
+    const bookTitle = ruleBody(COMPONENTS, ".desk-book__title");
+    expect(bookTitle).toMatch(/font-family:\s*var\(--font-display\)/u);
+    expect(bookTitle).toMatch(/font-size:\s*var\(--font-size-book-title\)/u);
+    expect(ruleBody(COMPONENTS, ".desk-book__meta")).toMatch(
+      /color:\s*var\(--muted\)/u,
+    );
+    expect(ruleBody(COMPONENTS, ".desk-book__chapter")).toMatch(
+      /min-height:\s*var\(--tap-row\)/u,
+    );
+    expect(ruleBody(COMPONENTS, ".desk-cloud")).toMatch(
+      /min-height:\s*var\(--tap-min\)/u,
+    );
+
+    const trayPanel = ruleBody(COMPONENTS, ".desk-tray__panel");
+    expect(trayPanel).toMatch(/width:\s*268px/u);
+    expect(trayPanel).toMatch(/max-height:\s*372px/u);
+    expect(ruleBody(COMPONENTS, ".desk-tray__button")).toMatch(
+      /min-height:\s*var\(--tap-min\)/u,
+    );
+
+    const mic = ruleBody(COMPONENTS, ".desk-mic");
+    expect(mic).toMatch(/width:\s*86px/u);
+    expect(mic).toMatch(/height:\s*86px/u);
+    expect(mic).toMatch(/background-color:\s*var\(--accent\)/u);
+    const tool = ruleBody(COMPONENTS, ".desk-tool");
+    expect(tool).toMatch(/width:\s*var\(--tap-round\)/u);
+    expect(tool).toMatch(/height:\s*var\(--tap-round\)/u);
+    expect(
+      ruleBody(COMPONENTS, '.desk-tool--lamp[aria-pressed="true"]'),
+    ).toMatch(/color:\s*var\(--accent\)/u);
+
+    expect(ruleBody(COMPONENTS, ".sheet-overlay__text")).toMatch(
+      /font-family:\s*var\(--font-prose\)/u,
+    );
+    expect(ruleBody(COMPONENTS, ".sheet-overlay__text")).toMatch(
+      /white-space:\s*pre-wrap/u,
+    );
+    expect(ruleBody(COMPONENTS, ".chapter-overlay__paragraph")).toMatch(
+      /font-family:\s*var\(--font-prose\)/u,
+    );
+    expect(ruleBody(COMPONENTS, ".chapter-overlay__paragraph")).toMatch(
+      /white-space:\s*pre-wrap/u,
+    );
+    expect(ruleBody(COMPONENTS, ".desk-search__card")).toMatch(
+      /min-height:\s*var\(--tap-min\)/u,
+    );
+    expect(ruleBody(COMPONENTS, ".attach-picker__row")).toMatch(
+      /min-height:\s*var\(--tap-row\)/u,
+    );
+    expect(ruleBody(COMPONENTS, ".desk-record .rec-live")).toMatch(
+      /overflow-y:\s*auto/u,
+    );
+    expect(ruleBody(COMPONENTS, ".desk-record .rec-live-text")).toMatch(
+      /font-family:\s*var\(--font-prose\)/u,
+    );
+    expect(ruleBody(COMPONENTS, ".desk-overlay")).toMatch(
+      /z-index:\s*var\(--z-sheet\)/u,
+    );
+    expect(COMPONENTS).toContain(".desk-overlay__backdrop");
+    expect(COMPONENTS).toContain(".desk-overlay__panel");
+    expect(ruleBody(COMPONENTS, ".desk-sheets__card")).toMatch(
+      /background-color:\s*var\(--surface-2\)/u,
+    );
+    expect(ruleBody(COMPONENTS, ".desk-sheets__card")).toMatch(
+      /border:\s*1px solid var\(--line\)/u,
+    );
+  });
+
   it("не содержит цветного glow в тенях и старых классах", () => {
     const css = stripComments(COMPONENTS);
     expect(css).not.toMatch(/box-shadow:[^;]*(?:rgba?\(|#)/iu);

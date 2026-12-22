@@ -4511,6 +4511,41 @@ input[type="search"].lamp-shadow-card::placeholder {
   animation: enter-up var(--transition-base) var(--ease-standard) both;
 }
 
+/* Конфликт офлайн-очереди «Стола» (T-032): поверх шторок, с действиями
+   «Повторить»/«Скопировать текст»/«Убрать из очереди» на токенах «Рукописи». */
+.desk-outbox-conflict {
+  bottom: calc(
+    var(--tap-round) * 2 + var(--space-5) + var(--safe-bottom)
+  );
+  z-index: calc(var(--z-sheet) + 2);
+  gap: var(--space-2);
+}
+
+.desk-outbox-conflict__hint {
+  margin: 0;
+  min-width: 0;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: var(--font-size-min);
+  line-height: var(--line-height-meta-sm);
+  overflow-wrap: anywhere;
+}
+
+.desk-outbox-conflict__error {
+  margin: 0;
+  min-width: 0;
+  color: var(--danger);
+  font-family: var(--font-body);
+  font-size: var(--font-size-min);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-meta-sm);
+  overflow-wrap: anywhere;
+}
+
+.desk-outbox-conflict__actions {
+  justify-content: flex-end;
+}
+
 /* Слот тостов «Стола» (§6.12): тёмная пилюля над нижними кнопками с
    действием «Отменить», safe-area снизу и переносом длинного текста. */
 .toast-host {
@@ -4562,7 +4597,11 @@ input[type="search"].lamp-shadow-card::placeholder {
 }
 
 .desk-screen--offline {
-  padding-top: calc(var(--space-3) + var(--safe-top) + var(--space-6));
+  /* Плашка фиксирована под safe-area: стол сдвигается на её высоту с запасом,
+     чтобы контент и кнопки не перекрывались. */
+  padding-top: calc(
+    var(--space-3) + var(--safe-top) + var(--space-6) + var(--space-2)
+  );
 }
 
 .desk-screen__top {

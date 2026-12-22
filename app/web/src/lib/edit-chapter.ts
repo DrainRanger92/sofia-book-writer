@@ -24,17 +24,6 @@ const KEY_PREFIX = "sofia.edit.chapter.";
  */
 const MAX_HINTS = 20;
 
-/**
- * Метка «в главе применена правка, доступна отмена» (T-015, 010/T-005).
- * Живёт в `sessionStorage` по `chapterId`: отмена на сервере работает с
- * активной главой, но пункт «Отменить последнюю правку» в шторке действий
- * показывается только когда в этой вкладке правку действительно применили.
- * Если хранилище недоступно, экран получает тот же признак из состояния
- * перехода (`editApplied`) и не теряет отмену до ухода с экрана.
- */
-const APPLIED_KEY_PREFIX = "sofia.edit.applied.";
-const MAX_APPLIED = 20;
-
 function storage(): Storage | null {
   try {
     // В jsdom и обычном WebView `sessionStorage` есть; в среде без него —
@@ -116,45 +105,86 @@ export function forgetEditChapter(editId: string): void {
   }
 }
 
-/** Правка применена к главе: отмена последней правки теперь доступна. */
-export function rememberAppliedEdit(chapterId: string): void {
-  if (!isUuid(chapterId)) {
+/**
+ * Область правки рядом с `editId` в пределах вкладки (T-015, T-033):
+ * после перезагрузки `/edits/:editId` отказ/повтор возвращают к шагу
+ * инструкции с тем же `?paragraph=N`. Это только подсказка навигации: область
+ * проверяет сервер (`paragraphIndex`/`X-Edit-Paragraph-Index`).
+ */
+const SCOPE_KEY_PREFIX = "sofia.edit.scope.";
+
+export interface StoredEditScope {
+  readonly paragraphIndex: number | null;
+}
+
+function scopeStorage(): Storage | null {
+  try {
+    return globalThis.sessionStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Запоминает область правки (абзац или вся глава — `null`). */
+export function rememberEditScope(
+  editId: string,
+  paragraphIndex: number | undefined,
+): void {
+  if (!isUuid(editId)) {
     return;
   }
-  const key = `${APPLIED_KEY_PREFIX}${chapterId}`;
+  const scope: StoredEditScope = {
+    paragraphIndex: paragraphIndex === undefined ? null : paragraphIndex,
+  };
   try {
-    const store = storage();
-    if (!store) {
-      return;
+    scopeStorage()?.setItem(
+      `${SCOPE_KEY_PREFIX}${editId}`,
+      JSON.stringify(scope),
+    );
+  } catch {
+    // Хранилище недоступно — навигация просто вернёт к главе целиком.
+  }
+}
+
+/** Читает сохранённую область правки; испорченное значение — `null`. */
+export function readEditScope(editId: string): StoredEditScope | null {
+  if (!isUuid(editId)) {
+    return null;
+  }
+  try {
+    const raw = scopeStorage()?.getItem(`${SCOPE_KEY_PREFIX}${editId}`);
+    if (!raw) {
+      return null;
     }
-    store.removeItem(key);
-    prunePrefix(store, APPLIED_KEY_PREFIX, key, MAX_APPLIED);
-    store.setItem(key, "1");
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      typeof parsed !== "object" ||
+      parsed === null ||
+      !("paragraphIndex" in parsed)
+    ) {
+      return null;
+    }
+    const value = (parsed as { paragraphIndex?: unknown }).paragraphIndex;
+    if (value === null) {
+      return { paragraphIndex: null };
+    }
+    if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) {
+      return { paragraphIndex: value };
+    }
+    return null;
   } catch {
-    // Хранилище может быть запрещено: экран возьмёт признак из перехода.
+    return null;
   }
 }
 
-/** В этой вкладке к главе применяли правку и отмена ещё не снята. */
-export function readAppliedEdit(chapterId: string): boolean {
-  if (!isUuid(chapterId)) {
-    return false;
-  }
-  try {
-    return storage()?.getItem(`${APPLIED_KEY_PREFIX}${chapterId}`) === "1";
-  } catch {
-    return false;
-  }
-}
-
-/** Отмена выполнена или стала невозможна: метка больше не нужна. */
-export function forgetAppliedEdit(chapterId: string): void {
-  if (!isUuid(chapterId)) {
+/** Решение принято/правка исчезла: область больше не нужна. */
+export function forgetEditScope(editId: string): void {
+  if (!isUuid(editId)) {
     return;
   }
   try {
-    storage()?.removeItem(`${APPLIED_KEY_PREFIX}${chapterId}`);
+    scopeStorage()?.removeItem(`${SCOPE_KEY_PREFIX}${editId}`);
   } catch {
-    // Удаление метки не влияет на текст главы и кэши.
+    // Удаление подсказки не влияет на результат правки.
   }
 }

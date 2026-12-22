@@ -7,10 +7,11 @@
  * `Idempotency-Key`, тостом «Глава перенесена в «<книга>»», повтором с тем же
  * ключом при `409`/сети и обновлением книг/структур/сессии.
  */
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChapterStructure, ChapterTextResponse } from "@contracts";
 import { queryKeys } from "../api/query";
+import { InMemoryOutboxStorage } from "../offline/outbox";
 import { apiError } from "../test/fakes";
 import {
   ACTION_BOOK_A,
@@ -22,7 +23,6 @@ import {
 import {
   ACTION_CHAPTER_A3,
   CONFLICT_MESSAGE,
-  NETWORK_MESSAGE,
   UNAVAILABLE,
   UUID_PATTERN,
   bookHead,
@@ -35,13 +35,16 @@ import {
   renderDesk,
   seedChapterCache,
   serverChapters,
+  TEST_OWNER_SCOPE,
 } from "../test/chapter-drop-helpers";
 import {
   ACTION_SHEET_MOVE_DOWN_TOAST,
+  ACTION_SHEET_MOVE_FAILED_MESSAGE,
   ACTION_SHEET_MOVE_UP_TOAST,
 } from "./ActionSheet";
 import { CHAPTER_DROP_RETRY_LABEL } from "./chapterDropActions";
 import { moveBookToastText } from "./MoveBookSheet";
+import { DESK_OFFLINE_TOAST, DESK_ONLINE_SENT_TOAST } from "./offline";
 import { DESK_PATH } from "./paths";
 
 beforeEach(() => {
@@ -278,9 +281,105 @@ describe("Drop главы: перестановка внутри книги", ()
     ).toBe(true);
   });
 
-  it("сетевая ошибка move показывает прежнюю русскую ошибку и не меняет сервер и кэши", async () => {
+  it("сетевая ошибка move сохраняет перестановку в очереди и досылает её при возврате сети", async () => {
     const server = makeServer();
-    const { queryClient } = renderDesk(server);
+    const storage = new InMemoryOutboxStorage();
+    const { queryClient } = renderDesk(server, {
+      storage,
+      isOnline: () => true,
+      eventTarget: window,
+    });
+    await openBooks();
+    const beforeStructure = JSON.stringify(
+      queryClient.getQueryData(queryKeys.structure(ACTION_BOOK_A)),
+    );
+    let failing = true;
+    server.override = (call) => {
+      if (
+        failing &&
+        call.method === "POST" &&
+        call.path === `/api/chapters/${ACTION_CHAPTER_A3}/move`
+      ) {
+        throw new TypeError("Failed to fetch");
+      }
+      return undefined;
+    };
+    const first = chapterButton(1, "Первая глава");
+    const third = chapterButton(3, "Третья глава");
+
+    // Обрыв без события `offline`: перестановка не падает ошибкой, а встаёт в
+    // очередь двумя шагами с ключами идемпотентности.
+    dropChapterOnChapter(third, first, "before", {
+      left: 0,
+      top: 200,
+      width: 300,
+      height: 44,
+    });
+
+    expect(await screen.findByText(DESK_OFFLINE_TOAST)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      serverChapters(server, ACTION_BOOK_A).map((chapter) => chapter.id),
+    ).toEqual([ACTION_CHAPTER_A1, ACTION_CHAPTER_A2, ACTION_CHAPTER_A3]);
+    expect(
+      JSON.stringify(queryClient.getQueryData(queryKeys.structure(ACTION_BOOK_A))),
+    ).toBe(beforeStructure);
+
+    const queued = await waitFor(async () => {
+      const records = await storage.list(TEST_OWNER_SCOPE);
+      expect(records).toHaveLength(2);
+      return records;
+    });
+    expect(queued.map((record) => record.kind)).toEqual([
+      "moveChapter",
+      "moveChapter",
+    ]);
+    expect(queued.map((record) => record.payload)).toEqual([
+      { chapterId: ACTION_CHAPTER_A3, direction: "up" },
+      { chapterId: ACTION_CHAPTER_A3, direction: "up" },
+    ]);
+    expect(queued.map((record) => record.status)).toEqual([
+      "pending",
+      "pending",
+    ]);
+    expect(queued[0]?.idempotencyKey).toMatch(UUID_PATTERN);
+    expect(queued[1]?.idempotencyKey).toMatch(UUID_PATTERN);
+    expect(queued[0]?.idempotencyKey).not.toBe(queued[1]?.idempotencyKey);
+
+    failing = false;
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+    expect(await screen.findByText(DESK_ONLINE_SENT_TOAST)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        serverChapters(server, ACTION_BOOK_A).map((chapter) => chapter.id),
+      ).toEqual([ACTION_CHAPTER_A3, ACTION_CHAPTER_A1, ACTION_CHAPTER_A2]);
+    });
+    expect(await storage.list(TEST_OWNER_SCOPE)).toHaveLength(0);
+    const moves = server.moveMethodCalls(ACTION_CHAPTER_A3);
+    expect(moves.map((call) => JSON.parse(call.body ?? "{}"))).toEqual([
+      { direction: "up" },
+      { direction: "up" },
+      { direction: "up" },
+    ]);
+    expect(queued[0]?.idempotencyKey).toBe(
+      moves[1]?.headers.get("Idempotency-Key"),
+    );
+    expect(queued[1]?.idempotencyKey).toBe(
+      moves[2]?.headers.get("Idempotency-Key"),
+    );
+  });
+
+  it("переполнение очереди на втором шаге убирает поставленный шаг и не откатывает его встречным move", async () => {
+    const server = makeServer();
+    const storage = new InMemoryOutboxStorage({ limits: { maxRecords: 1 } });
+    const { queryClient } = renderDesk(server, {
+      storage,
+      isOnline: () => true,
+      eventTarget: window,
+      limits: { maxRecords: 1 },
+    });
     await openBooks();
     const beforeStructure = JSON.stringify(
       queryClient.getQueryData(queryKeys.structure(ACTION_BOOK_A)),
@@ -305,7 +404,13 @@ describe("Drop главы: перестановка внутри книги", ()
     });
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(NETWORK_MESSAGE);
+    expect(alert).toHaveTextContent(ACTION_SHEET_MOVE_FAILED_MESSAGE);
+    // Сервер не применил ни одного шага, поэтому встречного отката нет:
+    // единственный POST — неудачная сетевая попытка первого шага.
+    const moves = server.moveMethodCalls(ACTION_CHAPTER_A3);
+    expect(moves).toHaveLength(1);
+    expect(JSON.parse(moves[0]?.body ?? "{}")).toEqual({ direction: "up" });
+    expect(await storage.list(TEST_OWNER_SCOPE)).toHaveLength(0);
     expect(
       serverChapters(server, ACTION_BOOK_A).map((chapter) => chapter.id),
     ).toEqual([ACTION_CHAPTER_A1, ACTION_CHAPTER_A2, ACTION_CHAPTER_A3]);
@@ -450,7 +555,7 @@ describe("Drop главы: перенос в другую книгу", () => {
     ).toEqual([ACTION_CHAPTER_B1, ACTION_CHAPTER_A1]);
   });
 
-  it("сетевая ошибка переноса оставляет главу и показывает русскую ошибку с повтором", async () => {
+  it("сетевая ошибка переноса сохраняет операцию в очереди и досылает при возврате сети", async () => {
     const server = makeServer();
     renderDesk(server);
     await openBooks();
@@ -476,14 +581,34 @@ describe("Drop главы: перенос в другую книгу", () => {
       height: 52,
     });
 
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(NETWORK_MESSAGE);
-    expect(
-      screen.getByRole("button", { name: CHAPTER_DROP_RETRY_LABEL }),
-    ).toBeInTheDocument();
+    // Сеть недоступна: глава не пропадает молча, показывается офлайн-тост,
+    // данные на сервере пока прежние.
+    expect(await screen.findByText(DESK_OFFLINE_TOAST)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(
       serverChapters(server, ACTION_BOOK_A).map((chapter) => chapter.id),
     ).toEqual([ACTION_CHAPTER_A1, ACTION_CHAPTER_A2, ACTION_CHAPTER_A3]);
+
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+    expect(await screen.findByText(DESK_ONLINE_SENT_TOAST)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        serverChapters(server, ACTION_BOOK_B).map((chapter) => chapter.id),
+      ).toEqual([ACTION_CHAPTER_B1, ACTION_CHAPTER_A1]);
+    });
+    const calls = server.callsToPath(
+      `/api/chapters/${ACTION_CHAPTER_A1}/move-to-book`,
+      "POST",
+    );
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.headers.get("Idempotency-Key")).toBe(
+      calls[1]?.headers.get("Idempotency-Key"),
+    );
+    expect(JSON.parse(calls[1]?.body ?? "{}")).toEqual({
+      targetBookId: ACTION_BOOK_B,
+    });
   });
 
   it("drop на строку главы другой книги переносит главу в конец этой книги", async () => {

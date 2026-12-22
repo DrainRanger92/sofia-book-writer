@@ -52,9 +52,18 @@ import { SegmentedTabs, TabsPanel } from "../components/Tabs";
 import { TOAST_ACTION_DURATION_MS, type ToastMessage } from "../components/ToastHost";
 import { Waveform } from "../components/Waveform";
 import { putActivatedBook } from "../lib/books-cache";
+import {
+  forgetEditChapter,
+  forgetEditScope,
+  readEditChapter,
+  readEditScope,
+  rememberEditChapter,
+  rememberEditScope,
+} from "../lib/edit-chapter";
 import { describeError, isNotFound } from "../lib/errors";
+import { PATHS } from "../paths";
 import { splitParagraphs } from "../lib/paragraphs";
-import { newIdempotencyKey } from "../lib/uuid";
+import { isUuid, newIdempotencyKey } from "../lib/uuid";
 import {
   EDIT_INSTRUCTION_MAX_LENGTH,
   validateEditInstruction,
@@ -62,9 +71,7 @@ import {
 import {
   createVoiceRecorder,
   formatRecordingTime,
-  MAX_RECORDING_SEC,
   RecordingError,
-  WARNING_RECORDING_SEC,
   type RecordedClip,
   type VoiceRecorder,
 } from "../media/recorder";
@@ -96,6 +103,11 @@ export const AI_EDIT_LOAD_ERROR =
 export const AI_EDIT_NOT_FOUND = "Не найдено.";
 export const AI_EDIT_NOT_FOUND_MESSAGE =
   "Глава не найдена среди ваших глав.";
+export const AI_EDIT_PREVIEW_LOADING = "Загружаю предпросмотр…";
+export const AI_EDIT_PREVIEW_LOAD_ERROR =
+  "Не удалось загрузить предпросмотр. Попробуйте ещё раз.";
+export const AI_EDIT_PREVIEW_NOT_FOUND_MESSAGE =
+  "Правка не найдена среди ваших правок.";
 export const AI_EDIT_ACTIVATE_FAILED =
   "Не удалось выбрать главу. Попробуйте ещё раз.";
 export const AI_EDIT_VOICE_FAILED =
@@ -114,9 +126,11 @@ export const AI_EDIT_DECISION_TITLE = "Не удалось завершить п
 export const AI_EDIT_BUSY_MESSAGE = "Дождитесь окончания обработки.";
 export const AI_EDIT_UNAVAILABLE =
   "Запись голоса недоступна. Опишите правку текстом — так тоже работает.";
-export const AI_EDIT_WARNING = "До лимита 10 минут осталось 30 секунд.";
-export const AI_EDIT_LIMIT =
-  "Достигнут лимит записи — 10 минут. Запись остановлена.";
+/**
+ * Потолок длительности голосовой инструкции — серверный лимит 3600 с
+ * (`MAX_VOICE_DURATION_SEC`); жёсткого лимита 10 минут и предупреждений нет.
+ */
+export const AI_EDIT_MAX_DURATION_SEC = 60 * 60;
 export const AI_EDIT_RECORDING_CANCELLED = "Запись отменена.";
 export const AI_EDIT_STALE_MESSAGE =
   "Глава изменилась после предпросмотра. Постройте правку заново.";
@@ -127,6 +141,21 @@ export const AI_EDIT_NOTHING_TO_UNDO_MESSAGE = "Нечего отменять.";
 export const AI_EDIT_NO_ACTIVE_CHAPTER_MESSAGE = "Сначала выберите главу.";
 export const AI_EDIT_NOT_ACTIVE_CHAPTER_MESSAGE =
   "Правка относится к другой главе. Выберите её и повторите.";
+
+/** id оверлея возобновлённой ИИ-правки по `editId` (T-033). */
+export const AI_EDIT_PREVIEW_OVERLAY_PREFIX = "ai-edit-preview:" as const;
+
+export function aiEditPreviewOverlayId(editId: string): string {
+  return `${AI_EDIT_PREVIEW_OVERLAY_PREFIX}${editId}`;
+}
+
+export function parseAiEditPreviewOverlayId(overlayId: string): string | null {
+  if (!overlayId.startsWith(AI_EDIT_PREVIEW_OVERLAY_PREFIX)) {
+    return null;
+  }
+  const editId = overlayId.slice(AI_EDIT_PREVIEW_OVERLAY_PREFIX.length);
+  return isUuid(editId) ? editId : null;
+}
 
 /** Пуш тоста в общий слот «Стола» (id и таймер ведёт `ToastHost`). */
 export type PushAiEditToast = (toast: Omit<ToastMessage, "id">) => void;
@@ -145,7 +174,13 @@ interface ActionFailure {
 }
 
 export interface AiEditOverlayProps {
-  readonly chapterId: string;
+  /** Глава правки; при возобновлении по `editId` подсказка из сессии. */
+  readonly chapterId?: string | undefined;
+  /**
+   * Возобновление сохранённой правки (`/edits/:editId`): оверлей читает
+   * `GET /api/edits/:editId` и показывает предпросмотр «До»/«После».
+   */
+  readonly editId?: string | undefined;
   /** id слоя в `DeskOverlayStack` (проверка закрытия при предпросмотре). */
   readonly overlayId: string;
   /** 0-основанный номер абзаца; без него правится глава целиком. */
@@ -156,6 +191,8 @@ export interface AiEditOverlayProps {
   readonly uploader?: AudioUploader | undefined;
   /** Общий слот тостов «Стола»: «Глава поправлена» + «Отменить» (6,5 с). */
   readonly pushToast?: PushAiEditToast | undefined;
+  /** Переход по маршруту (отказ/повтор из `/edits/:editId`); вне Router — нет. */
+  readonly onNavigate?: ((path: string) => void) | undefined;
 }
 
 function isAborted(error: unknown): boolean {
@@ -214,14 +251,29 @@ function describeUndoError(error: unknown): string {
   return describeError(error, AI_EDIT_UNDO_FAILED);
 }
 
-export function AiEditOverlay({
+export function AiEditOverlay(props: AiEditOverlayProps): ReactNode {
+  if (props.editId !== undefined) {
+    return <AiEditPreviewOverlay {...props} editId={props.editId} />;
+  }
+  if (props.chapterId === undefined) {
+    return (
+      <ErrorState
+        title={AI_EDIT_NOT_FOUND}
+        message={AI_EDIT_NOT_FOUND_MESSAGE}
+      />
+    );
+  }
+  return <AiEditOverlayEditor {...props} chapterId={props.chapterId} />;
+}
+
+function AiEditOverlayEditor({
   chapterId,
   overlayId,
   paragraphIndex,
   recorder: recorderProp,
   uploader: uploaderProp,
   pushToast,
-}: AiEditOverlayProps): ReactNode {
+}: AiEditOverlayProps & { readonly chapterId: string }): ReactNode {
   const booksApi = useBooksApi();
   const chaptersApi = useChaptersApi();
   const editsApi = useEditsApi();
@@ -245,7 +297,6 @@ export function AiEditOverlay({
   const [textServerError, setTextServerError] = useState<string | null>(null);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [limitReached, setLimitReached] = useState(false);
   const [unavailable, setUnavailable] = useState<string | null>(() =>
     recorder.supported ? null : AI_EDIT_UNAVAILABLE,
   );
@@ -463,6 +514,8 @@ export function AiEditOverlay({
           audioKeyRef.current = null;
           setVoiceError(null);
           setActionFailure(null);
+          rememberEditChapter(response.editId, chapterId);
+          rememberEditScope(response.editId, paragraphIndexRef.current);
           previewRef.current = response;
           setPreview(response);
         },
@@ -478,7 +531,7 @@ export function AiEditOverlay({
         },
       );
     },
-    [failRequest, uploader],
+    [chapterId, failRequest, uploader],
   );
 
   const stopRecording = useCallback(async (): Promise<void> => {
@@ -487,7 +540,10 @@ export function AiEditOverlay({
     }
     stoppingRef.current = true;
     const measured = Math.floor((Date.now() - startedAtRef.current) / 1000);
-    const durationSec = Math.min(MAX_RECORDING_SEC, Math.max(1, measured));
+    const durationSec = Math.min(
+      AI_EDIT_MAX_DURATION_SEC,
+      Math.max(1, measured),
+    );
     setIsRecording(false);
     setElapsedSec(0);
 
@@ -526,7 +582,6 @@ export function AiEditOverlay({
     stoppingRef.current = false;
     setVoiceError(null);
     setNotice(null);
-    setLimitReached(false);
     clearPreview();
     clipRef.current = null;
     audioKeyRef.current = null;
@@ -562,16 +617,6 @@ export function AiEditOverlay({
     setElapsedSec(0);
     setIsRecording(true);
   }, [clearPreview, recorder]);
-
-  useEffect(() => {
-    if (!isRecording) {
-      return;
-    }
-    if (elapsedSec >= MAX_RECORDING_SEC) {
-      setLimitReached(true);
-      void stopRecording();
-    }
-  }, [isRecording, elapsedSec, stopRecording]);
 
   const cancelRecording = useCallback((): void => {
     recorder.cancel();
@@ -622,6 +667,8 @@ export function AiEditOverlay({
       if (mountedRef.current) {
         setVoiceError(null);
         setActionFailure(null);
+        rememberEditChapter(response.editId, chapterId);
+        rememberEditScope(response.editId, paragraphIndexRef.current);
         previewRef.current = response;
         setPreview(response);
       }
@@ -639,7 +686,7 @@ export function AiEditOverlay({
         setSending(null);
       }
     }
-  }, [editsApi, failRequest, text]);
+  }, [chapterId, editsApi, failRequest, text]);
 
   const retryVoice = useCallback((): void => {
     const pending = clipRef.current;
@@ -697,6 +744,8 @@ export function AiEditOverlay({
     try {
       const response = await editsApi.apply(current.editId);
       applyAiEditedChapter(queryClient, response.chapter);
+      forgetEditChapter(current.editId);
+      forgetEditScope(current.editId);
       queryClient.removeQueries({ queryKey: queryKeys.edit(current.editId) });
       allowCloseRef.current = true;
       if (mountedRef.current) {
@@ -737,6 +786,9 @@ export function AiEditOverlay({
     setActionFailure(null);
     try {
       await editsApi.reject(current.editId);
+      forgetEditChapter(current.editId);
+      forgetEditScope(current.editId);
+      queryClient.removeQueries({ queryKey: queryKeys.edit(current.editId) });
       allowCloseRef.current = true;
       if (mountedRef.current) {
         previewRef.current = null;
@@ -978,16 +1030,6 @@ export function AiEditOverlay({
               {AI_EDIT_RECORD_START}
             </button>
           )}
-          {isRecording && elapsedSec >= WARNING_RECORDING_SEC ? (
-            <p className="ai-edit__hint" role="status">
-              {AI_EDIT_WARNING}
-            </p>
-          ) : null}
-          {limitReached ? (
-            <p className="ai-edit__hint" role="status">
-              {AI_EDIT_LIMIT}
-            </p>
-          ) : null}
           {notice !== null ? (
             <p className="ai-edit__hint" role="status">
               {notice}
@@ -1100,6 +1142,292 @@ export function AiEditOverlay({
           disabled={primaryDisabled}
           aria-busy={applying ? "true" : undefined}
           onClick={handlePrimary}
+        >
+          {AI_EDIT_APPLY_LABEL}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+
+/**
+ * Возобновление сохранённой ИИ-правки по `/edits/:editId` (T-033): читает
+ * `GET /api/edits/:editId`, показывает «До»/«После» и даёт применить или
+ * отклонить. Подсказки главы/области из этой вкладки возвращают после отказа к
+ * шагу инструкции с тем же `?paragraph=N`; без подсказки — на «Стол».
+ */
+function AiEditPreviewOverlay({
+  editId,
+  overlayId,
+  pushToast,
+  onNavigate,
+}: AiEditOverlayProps & { readonly editId: string }): ReactNode {
+  const editsApi = useEditsApi();
+  const queryClient = useQueryClient();
+  const overlays = useDeskOverlays();
+  const [chapterHint] = useState<string | null>(() => readEditChapter(editId));
+  const [scope] = useState(() => readEditScope(editId));
+  const [actionFailure, setActionFailure] = useState<ActionFailure | null>(null);
+  const [applying, setApplying] = useState(false);
+  const [rejecting, setRejecting] = useState(false);
+  const applyingRef = useRef(false);
+  const rejectingRef = useRef(false);
+  const undoingRef = useRef(false);
+  const allowCloseRef = useRef(false);
+  const mountedRef = useRef(true);
+  const pushToastRef = useRef(pushToast);
+  useEffect(() => {
+    pushToastRef.current = pushToast;
+  }, [pushToast]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const previewQuery = useQuery({
+    queryKey: queryKeys.edit(editId),
+    queryFn: ({ signal }) => editsApi.preview(editId, { signal }),
+    staleTime: 0,
+  });
+  const preview = previewQuery.data ?? null;
+  const previewRef = useRef<EditPreviewResponse | null>(preview);
+  previewRef.current = preview;
+
+  useEffect(() => {
+    if (previewQuery.isError && isNotFound(previewQuery.error)) {
+      forgetEditChapter(editId);
+      forgetEditScope(editId);
+    }
+  }, [editId, previewQuery.isError, previewQuery.error]);
+
+  const runUndo = useCallback(async (): Promise<void> => {
+    if (undoingRef.current) {
+      return;
+    }
+    undoingRef.current = true;
+    try {
+      const response = await editsApi.undo();
+      applyAiEditedChapter(queryClient, response.chapter);
+      pushToastRef.current?.({ text: AI_EDIT_UNDO_DONE_TOAST });
+    } catch (failure) {
+      pushToastRef.current?.({
+        tone: "error",
+        text: describeUndoError(failure),
+      });
+    } finally {
+      undoingRef.current = false;
+    }
+  }, [editsApi, queryClient]);
+
+  const rebuildPath = useCallback((): string => {
+    if (chapterHint === null) {
+      return PATHS.home;
+    }
+    const paragraphIndex = scope?.paragraphIndex ?? null;
+    return paragraphIndex !== null
+      ? PATHS.editParagraph(chapterHint, paragraphIndex)
+      : PATHS.edit(chapterHint);
+  }, [chapterHint, scope]);
+
+  const runApply = useCallback(async (): Promise<void> => {
+    if (previewRef.current === null || applyingRef.current || rejectingRef.current) {
+      return;
+    }
+    applyingRef.current = true;
+    setApplying(true);
+    setActionFailure(null);
+    try {
+      const response = await editsApi.apply(editId);
+      applyAiEditedChapter(queryClient, response.chapter);
+      forgetEditChapter(editId);
+      forgetEditScope(editId);
+      queryClient.removeQueries({ queryKey: queryKeys.edit(editId) });
+      allowCloseRef.current = true;
+      pushToastRef.current?.({
+        text: AI_EDIT_APPLIED_TOAST,
+        actionLabel: AI_EDIT_UNDO_LABEL,
+        durationMs: TOAST_ACTION_DURATION_MS,
+        onAction: () => {
+          void runUndo();
+        },
+      });
+      overlays.closeTop();
+    } catch (failure) {
+      if (mountedRef.current) {
+        setActionFailure({
+          action: "apply",
+          message: describeDecisionError(failure, AI_EDIT_APPLY_FAILED),
+        });
+      }
+    } finally {
+      applyingRef.current = false;
+      if (mountedRef.current) {
+        setApplying(false);
+      }
+    }
+  }, [editId, editsApi, overlays, queryClient, runUndo]);
+
+  const runReject = useCallback(async (): Promise<void> => {
+    if (
+      previewRef.current === null ||
+      applyingRef.current ||
+      rejectingRef.current
+    ) {
+      return;
+    }
+    rejectingRef.current = true;
+    setRejecting(true);
+    setActionFailure(null);
+    try {
+      await editsApi.reject(editId);
+      forgetEditChapter(editId);
+      forgetEditScope(editId);
+      queryClient.removeQueries({ queryKey: queryKeys.edit(editId) });
+      allowCloseRef.current = true;
+      if (onNavigate !== undefined) {
+        onNavigate(rebuildPath());
+      } else {
+        overlays.closeTop();
+      }
+    } catch (failure) {
+      if (mountedRef.current) {
+        setActionFailure({
+          action: "reject",
+          message: describeDecisionError(failure, AI_EDIT_REJECT_FAILED),
+        });
+      }
+    } finally {
+      rejectingRef.current = false;
+      if (mountedRef.current) {
+        setRejecting(false);
+      }
+    }
+  }, [editId, editsApi, onNavigate, overlays, queryClient, rebuildPath]);
+
+  useEffect(() => {
+    overlays.setBeforeClose(overlayId, () => {
+      if (allowCloseRef.current) {
+        return true;
+      }
+      if (applyingRef.current || rejectingRef.current) {
+        return false;
+      }
+      if (previewRef.current !== null) {
+        void runReject();
+        return false;
+      }
+      return true;
+    });
+    return () => {
+      overlays.setBeforeClose(overlayId, null);
+    };
+  }, [overlays, overlayId, runReject]);
+
+  const busy = applying || rejecting;
+  const requestCancel = (): void => {
+    if (busy) {
+      return;
+    }
+    if (previewRef.current !== null) {
+      void runReject();
+    } else {
+      overlays.closeTop();
+    }
+  };
+  const retryAction = (): void => {
+    if (actionFailure?.action === "reject") {
+      void runReject();
+    } else {
+      void runApply();
+    }
+  };
+  const rebuild = (): void => {
+    if (busy) {
+      return;
+    }
+    if (onNavigate !== undefined) {
+      onNavigate(rebuildPath());
+    } else {
+      overlays.closeTop();
+    }
+  };
+
+  if (previewQuery.isError && preview === null) {
+    if (isNotFound(previewQuery.error)) {
+      return (
+        <ErrorState
+          title={AI_EDIT_NOT_FOUND}
+          message={AI_EDIT_PREVIEW_NOT_FOUND_MESSAGE}
+        />
+      );
+    }
+    return (
+      <ErrorState
+        message={describeError(previewQuery.error, AI_EDIT_PREVIEW_LOAD_ERROR)}
+        onRetry={() => {
+          void previewQuery.refetch();
+        }}
+      />
+    );
+  }
+
+  if (preview === null) {
+    return <Loading label={AI_EDIT_PREVIEW_LOADING} />;
+  }
+
+  return (
+    <div className="ai-edit" data-stage="preview">
+      <div className="ai-edit__card">
+        <div className="ai-edit__part ai-edit__part--before">
+          <span className="ai-edit__card-label">{AI_EDIT_BEFORE_LABEL}</span>
+          <p className="ai-edit__card-text">{preview.fragment.before}</p>
+        </div>
+        <div className="ai-edit__part ai-edit__part--after">
+          <span className="ai-edit__card-label">{AI_EDIT_AFTER_LABEL}</span>
+          <p className="ai-edit__card-text">{preview.fragment.after}</p>
+        </div>
+      </div>
+
+      {actionFailure !== null ? (
+        <div className="ai-edit__decision-error">
+          <ErrorState
+            title={AI_EDIT_DECISION_TITLE}
+            message={actionFailure.message}
+            onRetry={retryAction}
+            retryLabel={AI_EDIT_RETRY_LABEL}
+          />
+          <button
+            type="button"
+            className="desk-button desk-button--ghost ai-edit__rebuild"
+            disabled={busy}
+            onClick={rebuild}
+          >
+            {AI_EDIT_REBUILD_LABEL}
+          </button>
+        </div>
+      ) : null}
+
+      <div className="ai-edit__actions">
+        <button
+          type="button"
+          className="desk-button desk-button--ghost ai-edit__cancel"
+          disabled={busy}
+          onClick={requestCancel}
+        >
+          {AI_EDIT_CANCEL_LABEL}
+        </button>
+        <button
+          type="button"
+          className="desk-button desk-button--sheet ai-edit__apply"
+          disabled={busy}
+          aria-busy={applying ? "true" : undefined}
+          onClick={() => {
+            void runApply();
+          }}
         >
           {AI_EDIT_APPLY_LABEL}
         </button>

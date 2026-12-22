@@ -7,8 +7,6 @@ import {
   MICROPHONE_UNAVAILABLE_MESSAGE,
   RECORDER_UNSUPPORTED_MESSAGE,
   RecordingError,
-  WARNING_RECORDING_SEC,
-  MAX_RECORDING_SEC,
   createVoiceRecorder,
   formatRecordingTime,
   pickAudioMimeType,
@@ -39,13 +37,12 @@ describe("MIME и время записи", () => {
     expect(pickAudioMimeType(() => false)).toBeNull();
   });
 
-  it("форматирует таймер как мм:сс и знает лимиты", () => {
+  it("форматирует таймер как мм:сс до потолка части 60:00", () => {
     expect(formatRecordingTime(0)).toBe("00:00");
     expect(formatRecordingTime(5)).toBe("00:05");
     expect(formatRecordingTime(59)).toBe("00:59");
     expect(formatRecordingTime(570)).toBe("09:30");
-    expect(formatRecordingTime(WARNING_RECORDING_SEC)).toBe("09:30");
-    expect(formatRecordingTime(MAX_RECORDING_SEC)).toBe("10:00");
+    expect(formatRecordingTime(3600)).toBe("60:00");
     expect(formatRecordingTime(-3)).toBe("00:00");
   });
 });

@@ -39,6 +39,7 @@ import { ErrorState, Loading } from "../components/States";
 import { describeError, isNotFound } from "../lib/errors";
 import { newIdempotencyKey } from "../lib/uuid";
 import { useDeskOverlays } from "./DeskOverlayStack";
+import { DESK_LOCAL_SAVED_TOAST, useDeskOffline } from "./offline";
 import { applySheetUpdate, invalidateSheetQueries } from "./sheetCache";
 import {
   manualSheetSubtitle,
@@ -142,6 +143,7 @@ export function ManualSheetEdit({
   const api = useDictationTextsApi();
   const queryClient = useQueryClient();
   const overlays = useDeskOverlays();
+  const offline = useDeskOffline();
   const fieldId = useId();
   const errorId = `${fieldId}-error`;
   const mountedRef = useRef(true);
@@ -313,16 +315,44 @@ export function ManualSheetEdit({
         attemptRef.current = { signature, key: newIdempotencyKey() };
       }
       const key = attemptRef.current.key;
-      const response = await api.editText(
-        textId,
-        {
-          variant: resolvedVariant,
-          text,
-          expectedText: expected.text,
-          expectedUpdatedAt: expected.updatedAt,
-        },
-        key,
-      );
+      const request = {
+        variant: resolvedVariant,
+        text,
+        expectedText: expected.text,
+        expectedUpdatedAt: expected.updatedAt,
+      };
+      let response: { readonly text: DictationTextDetail };
+      if (offline !== null) {
+        const outcome = await offline.run<{ readonly text: DictationTextDetail }>({
+          kind: "sheetTextEdit",
+          payload: {
+            textId,
+            variant: resolvedVariant,
+            text,
+            expectedText: expected.text,
+            expectedUpdatedAt: expected.updatedAt,
+          },
+          idempotencyKey: key,
+          run: () => api.editText(textId, request, key),
+        });
+        if (outcome.status === "queued") {
+          attemptRef.current = null;
+          allowCloseRef.current = true;
+          if (mountedRef.current) {
+            if (outcome.announced !== true) {
+              onToast?.(DESK_LOCAL_SAVED_TOAST);
+            }
+            overlays.closeTop();
+          }
+          return;
+        }
+        if (outcome.status === "failed") {
+          throw outcome.error;
+        }
+        response = outcome.value;
+      } else {
+        response = await api.editText(textId, request, key);
+      }
       attemptRef.current = null;
       applySheetUpdate(queryClient, response.text);
       invalidateSheetQueries(queryClient);

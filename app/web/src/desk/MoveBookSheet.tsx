@@ -35,6 +35,7 @@ import { newIdempotencyKey } from "../lib/uuid";
 import type { PushDeskToast } from "./attachFlow";
 import { applyChapterMovedToBook } from "./actionCache";
 import { deskBookMetaLabel } from "./BookList";
+import { DESK_LOCAL_SAVED_TOAST, useDeskOffline } from "./offline";
 import { useDeskToast } from "./useDeskToast";
 import { useReturnFocus } from "./useReturnFocus";
 
@@ -77,6 +78,9 @@ export function MoveBookSheet({
   const booksApi = useBooksApi();
   const chaptersApi = useChaptersApi();
   const queryClient = useQueryClient();
+  const offline = useDeskOffline();
+  const offlineRef = useRef(offline);
+  offlineRef.current = offline;
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inflightRef = useRef(false);
@@ -163,11 +167,39 @@ export function MoveBookSheet({
       }
       void (async () => {
         try {
-          const response = await chaptersApi.moveToBook(
-            chapterId,
-            targetBookId,
-            key,
-          );
+          let response: MoveChapterToBookResponse;
+          const controller = offlineRef.current;
+          if (controller === null) {
+            response = await chaptersApi.moveToBook(
+              chapterId,
+              targetBookId,
+              key,
+            );
+          } else {
+            const outcome = await controller.run<MoveChapterToBookResponse>({
+              kind: "moveChapter",
+              payload: { chapterId, targetBookId },
+              idempotencyKey: key,
+              run: () =>
+                chaptersApi.moveToBook(chapterId, targetBookId, key),
+            });
+            if (outcome.status === "queued") {
+              keysRef.current.delete(targetBookId);
+              retryTargetRef.current = null;
+              if (
+                mountedRef.current &&
+                outcome.announced !== true
+              ) {
+                pushToast({ text: DESK_LOCAL_SAVED_TOAST });
+              }
+              onCloseRef.current();
+              return;
+            }
+            if (outcome.status === "failed") {
+              throw outcome.error;
+            }
+            response = outcome.value;
+          }
           keysRef.current.delete(targetBookId);
           retryTargetRef.current = null;
           applyChapterMovedToBook(queryClient, response);

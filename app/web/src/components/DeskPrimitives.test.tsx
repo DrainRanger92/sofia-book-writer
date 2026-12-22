@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { useState, type ReactNode } from "react";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -9,8 +8,6 @@ import {
   Icon,
   OfflineBanner,
   OFFLINE_BANNER_TEXT,
-  Overlay,
-  Sheet,
   ToastHost,
   TOAST_ACTION_DURATION_MS,
   TOAST_DURATION_MS,
@@ -45,92 +42,7 @@ const REDUCED_MOTION = COMPONENTS_CSS.slice(
   COMPONENTS_CSS.indexOf("@media (prefers-reduced-motion: reduce)"),
 );
 
-function SheetHarness(): ReactNode {
-  const [open, setOpen] = useState(false);
-  return (
-    <div>
-      <button type="button" onClick={() => setOpen(true)}>
-        Открыть лист
-      </button>
-      <Sheet
-        open={open}
-        title="Новая запись"
-        onClose={() => setOpen(false)}
-      >
-        <p>Текст шторки</p>
-        <button type="button">Действие в шторке</button>
-      </Sheet>
-    </div>
-  );
-}
-
-describe("Sheet и Overlay «Стола»", () => {
-  it("открывается диалогом с aria, блокирует прокрутку, закрывается кнопкой/Escape/фоном и возвращает фокус", async () => {
-    render(<SheetHarness />);
-    expect(screen.queryByRole("dialog")).toBeNull();
-    const trigger = screen.getByRole("button", { name: "Открыть лист" });
-    trigger.focus();
-    await userEvent.click(trigger);
-
-    const dialog = screen.getByRole("dialog", { name: "Новая запись" });
-    expect(dialog).toHaveClass("sheet__panel", "theme-menu");
-    expect(dialog).toHaveAttribute("aria-modal", "true");
-    const labelledBy = dialog.getAttribute("aria-labelledby");
-    expect(labelledBy).toBeTruthy();
-    expect(document.getElementById(labelledBy ?? "")).toHaveTextContent(
-      "Новая запись",
-    );
-    expect(document.body.style.overflow).toBe("hidden");
-    const close = within(dialog).getByRole("button", { name: "Закрыть" });
-    expect(dialog.contains(document.activeElement)).toBe(true);
-    expect(close).toHaveFocus();
-
-    const action = within(dialog).getByRole("button", {
-      name: "Действие в шторке",
-    });
-    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
-    expect(action).toHaveFocus();
-    fireEvent.keyDown(document, { key: "Tab" });
-    expect(close).toHaveFocus();
-
-    await userEvent.click(close);
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(document.body.style.overflow).toBe("");
-    expect(trigger).toHaveFocus();
-
-    await userEvent.click(trigger);
-    expect(screen.getByRole("dialog", { name: "Новая запись" })).toBeInTheDocument();
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(document.body.style.overflow).toBe("");
-    expect(trigger).toHaveFocus();
-
-    await userEvent.click(trigger);
-    expect(screen.getByRole("dialog", { name: "Новая запись" })).toBeInTheDocument();
-    const backdrop = document.querySelector(".sheet__backdrop");
-    expect(backdrop).not.toBeNull();
-    fireEvent.click(backdrop as Element);
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(document.body.style.overflow).toBe("");
-    expect(trigger).toHaveFocus();
-  });
-
-  it("Overlay использует тот же контракт BottomSheet и закрывает кнопкой", async () => {
-    const onClose = vi.fn();
-    render(
-      <Overlay open title="Поиск" onClose={onClose}>
-        <p>Поле поиска</p>
-      </Overlay>,
-    );
-    const dialog = screen.getByRole("dialog", { name: "Поиск" });
-    expect(dialog).toHaveAttribute("aria-modal", "true");
-    expect(dialog).toHaveAttribute("aria-labelledby");
-    const close = screen.getByRole("button", { name: "Закрыть" });
-    expect(close).toBeInTheDocument();
-    await userEvent.click(close);
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
+describe("Токены шторки и оверлея «Стола»", () => {
   it("держит радиус 24 px, зону закрытия ≥44×44, safe-area и токены движения", () => {
     expect(TOKENS_CSS).toMatch(/--radius-xl:\s*24px/u);
     expect(TOKENS_CSS).toMatch(/--radius-sheet:\s*24px/u);
@@ -681,7 +593,6 @@ describe("границы и общие токены примитивов «Ст�
   it("компоненты презентационные: без API, innerHTML, внешних ресурсов и шрифтов", () => {
     const dir = import.meta.dirname;
     for (const name of [
-      "Sheet.tsx",
       "ConfirmBar.tsx",
       "ToastHost.tsx",
       "OfflineBanner.tsx",

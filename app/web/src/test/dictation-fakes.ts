@@ -33,6 +33,10 @@ import type {
   UploadRequestOptions,
 } from "../api/upload";
 import {
+  createSegmentRecorder,
+  type SegmentRecorder,
+} from "../media/segments";
+import {
   createVoiceRecorder,
   type MediaRecorderConstructorLike,
   type MediaRecorderEventLike,
@@ -699,6 +703,8 @@ export class FakeMediaRecorder implements MediaRecorderLike {
 
 export interface RecorderHarness {
   recorder: VoiceRecorder;
+  /** Сегментная запись «Стола» на тех же фейковых `MediaRecorder`/микрофоне. */
+  segmentRecorder: SegmentRecorder;
   /** Запросы `getUserMedia`: проверяются моно и число вызовов. */
   constraints: Array<{ audio: { channelCount: number } }>;
   streams: FakeStream[];
@@ -744,6 +750,11 @@ export function createRecorderHarness(
 
   return {
     recorder: createVoiceRecorder({
+      mediaDevices,
+      recorderCtor: recorderCtor as MediaRecorderConstructorLike | undefined,
+      isTypeSupported: FakeMediaRecorder.isTypeSupported,
+    }),
+    segmentRecorder: createSegmentRecorder({
       mediaDevices,
       recorderCtor: recorderCtor as MediaRecorderConstructorLike | undefined,
       isTypeSupported: FakeMediaRecorder.isTypeSupported,

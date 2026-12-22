@@ -44,6 +44,7 @@ import { describeError } from "../lib/errors";
 import { newIdempotencyKey } from "../lib/uuid";
 import { wordsLabel } from "../lib/words";
 import { useDeskOverlays } from "./DeskOverlayStack";
+import { useDeskOffline } from "./offline";
 import type { SheetTextVariant } from "./sheetFormat";
 
 export const ATTACH_PICKER_TITLE = "Куда прикрепить лист?";
@@ -111,6 +112,8 @@ export interface AttachPickerProps {
   readonly onAttached?:
     | ((result: AttachSheetResponse, target: AttachmentTarget) => void)
     | undefined;
+  /** Прикрепление отложено офлайн-очередью: локальное сохранение. */
+  readonly onQueued?: ((target: AttachmentTarget) => void) | undefined;
 }
 
 interface AttachErrorState {
@@ -127,11 +130,13 @@ export function AttachPicker({
   onlyFirstBook = false,
   overlayId,
   onAttached,
+  onQueued,
 }: AttachPickerProps): ReactNode {
   const attachmentsApi = useAttachmentsApi();
   const booksApi = useBooksApi();
   const chaptersApi = useChaptersApi();
   const overlays = useDeskOverlays();
+  const offline = useDeskOffline();
   const { closeAll, setBeforeClose } = overlays;
 
   const [submitting, setSubmitting] = useState(false);
@@ -140,10 +145,20 @@ export function AttachPicker({
   const keysRef = useRef(new Map<string, string>());
   const mountedRef = useRef(true);
   const onAttachedRef = useRef(onAttached);
+  const onQueuedRef = useRef(onQueued);
+  const offlineRef = useRef(offline);
 
   useEffect(() => {
     onAttachedRef.current = onAttached;
   }, [onAttached]);
+
+  useEffect(() => {
+    onQueuedRef.current = onQueued;
+  }, [onQueued]);
+
+  useEffect(() => {
+    offlineRef.current = offline;
+  }, [offline]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -221,19 +236,55 @@ export function AttachPicker({
       }
       void (async () => {
         try {
-          const response = await attachmentsApi.attach(
-            { textId, variant, target },
-            key,
-          );
-          keysRef.current.delete(keyFor);
-          const attached = onAttachedRef.current;
-          if (mountedRef.current) {
-            setSubmitting(false);
-            attached?.(response, target);
-            closeAll();
-          } else {
-            attached?.(response, target);
+          const controller = offlineRef.current;
+          if (controller === null) {
+            const response = await attachmentsApi.attach(
+              { textId, variant, target },
+              key,
+            );
+            keysRef.current.delete(keyFor);
+            const attached = onAttachedRef.current;
+            if (mountedRef.current) {
+              setSubmitting(false);
+              attached?.(response, target);
+              closeAll();
+            } else {
+              attached?.(response, target);
+            }
+            return;
           }
+          const outcome = await controller.run<AttachSheetResponse>({
+            kind: "attach",
+            payload: { textId, variant, target },
+            idempotencyKey: key,
+            run: () => attachmentsApi.attach({ textId, variant, target }, key),
+          });
+          if (outcome.status === "done") {
+            keysRef.current.delete(keyFor);
+            const attached = onAttachedRef.current;
+            if (mountedRef.current) {
+              setSubmitting(false);
+              attached?.(outcome.value, target);
+              closeAll();
+            } else {
+              attached?.(outcome.value, target);
+            }
+            return;
+          }
+          if (outcome.status === "queued") {
+            keysRef.current.delete(keyFor);
+            if (mountedRef.current) {
+              setSubmitting(false);
+              if (outcome.announced !== true) {
+                onQueuedRef.current?.(target);
+              }
+              closeAll();
+            } else if (outcome.announced !== true) {
+              onQueuedRef.current?.(target);
+            }
+            return;
+          }
+          throw outcome.error;
         } catch (failure) {
           if (mountedRef.current) {
             setSubmitting(false);

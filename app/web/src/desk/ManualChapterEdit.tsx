@@ -47,6 +47,7 @@ import { newIdempotencyKey } from "../lib/uuid";
 import { wordsLabel } from "../lib/words";
 import { applyChapterEditSuccess } from "./chapterCache";
 import { useDeskOverlays } from "./DeskOverlayStack";
+import { DESK_LOCAL_SAVED_TOAST, useDeskOffline } from "./offline";
 
 export const MANUAL_CHAPTER_TITLE = "Правка текста";
 export const MANUAL_CHAPTER_PARAGRAPH_TITLE = "Правка абзаца";
@@ -207,6 +208,7 @@ export function ManualChapterEdit({
   const api = useChaptersApi();
   const queryClient = useQueryClient();
   const overlays = useDeskOverlays();
+  const offline = useDeskOffline();
   const fieldId = useId();
   const errorId = `${fieldId}-error`;
   const mountedRef = useRef(true);
@@ -397,7 +399,49 @@ export function ManualChapterEdit({
         attemptRef.current = { signature, key: newIdempotencyKey() };
       }
       const key = attemptRef.current.key;
-      const response = await api.editText(chapterId, input, key);
+      let response: ChapterTextEditResponse;
+      if (offline !== null) {
+        const payload =
+          input.scope === "chapter"
+            ? {
+                chapterId,
+                scope: "chapter" as const,
+                text: input.text,
+                expectedText: input.expectedText,
+                expectedUpdatedAt: input.expectedUpdatedAt,
+              }
+            : {
+                chapterId,
+                scope: "paragraph" as const,
+                paragraphIndex: input.paragraphIndex,
+                paragraphText: input.paragraphText,
+                expectedText: input.expectedText,
+                expectedUpdatedAt: input.expectedUpdatedAt,
+              };
+        const outcome = await offline.run<ChapterTextEditResponse>({
+          kind: "chapterTextEdit",
+          payload,
+          idempotencyKey: key,
+          run: () => api.editText(chapterId, input, key),
+        });
+        if (outcome.status === "queued") {
+          attemptRef.current = null;
+          allowCloseRef.current = true;
+          if (mountedRef.current) {
+            if (outcome.announced !== true) {
+              onToast?.(DESK_LOCAL_SAVED_TOAST);
+            }
+            overlays.closeTop();
+          }
+          return;
+        }
+        if (outcome.status === "failed") {
+          throw outcome.error;
+        }
+        response = outcome.value;
+      } else {
+        response = await api.editText(chapterId, input, key);
+      }
       attemptRef.current = null;
       applyChapterEditSuccess(queryClient, response);
       allowCloseRef.current = true;

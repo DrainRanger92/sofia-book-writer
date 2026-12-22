@@ -1,15 +1,11 @@
 /**
- * e2e TMA (010/T-012): «Глава» — абзацы и шторка действий главы.
+ * e2e TMA (010/T-012, T-033): оверлей главы и шторка действий на «Столе».
  *
- * Проверяется основной экран «Глава» на настоящем HTTP API: в покое видны
- * только элементы макета, скрытые действия открываются контекстным меню на
- * заголовке, переименование идёт `PATCH /api/chapters/:id`, перемещение —
- * `POST /api/chapters/:id/move`, удаление — `DELETE /api/chapters/:id` с
- * инлайн-подтверждением и возвратом в «Оглавление». Отмена последней правки
- * из той же шторки покрыта в `e2e-edits.test.tsx`.
- *
- * Внешние порты, сеть и токены не используются: сервер на `pg-mem`, ASR/LLM и
- * Telegram фейковые, логи проверяются на отсутствие рукописи и данных автора.
+ * Проверяется настоящий HTTP API: оверлей главы показывает абзацы, а скрытые
+ * действия строки главы открываются контекстным меню, переименовывают главу
+ * (`PATCH /api/chapters/:id`), перемещают (`POST .../move`) и удаляют
+ * (`DELETE /api/chapters/:id`) с подтверждением. Сеть, токены и внешние
+ * сервисы не используются; логи не содержат рукопись и данные автора.
  */
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -41,7 +37,7 @@ const SECOND_TEXT = "Текст второй главы.";
 
 const fixture = useTmaFixture();
 
-describe("e2e TMA: «Глава» и шторка действий главы", () => {
+describe("e2e TMA: оверлей главы и шторка действий", () => {
   it("показывает абзацы, переименовывает, перемещает и удаляет главу через шторку действий", async () => {
     const f = fixture();
     const user = userEvent.setup();
@@ -67,21 +63,24 @@ describe("e2e TMA: «Глава» и шторка действий главы", 
     }
     await dictateTextViaApi(f.aliceClient, SECOND_TEXT);
 
-    openTma({
+    const view = openTma({
       fixture: f,
-      initialEntries: [PATHS.chapter(chapterId)],
+      initialEntries: [PATHS.toc],
     });
+    const firstRow = await screen.findByRole("button", {
+      name: `1. ${FIRST_TITLE}`,
+    });
+    await user.click(firstRow);
 
+    const chapterDialog = await screen.findByRole("dialog", {
+      name: FIRST_TITLE,
+    });
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Глава" }),
+      await within(chapterDialog).findByText("4 слова · Книга действий"),
     ).toBeInTheDocument();
     expect(
-      await screen.findByRole("heading", { level: 2, name: FIRST_TITLE }),
-    ).toBeInTheDocument();
-    expect(document.querySelectorAll(".chapter-view__paragraph")).toHaveLength(2);
-    expect(screen.getByText("Позиция 1 · 4 слова")).toBeInTheDocument();
-
-    // В покое нет видимых кнопок действий и пункта «Сделать активной».
+      chapterDialog.querySelectorAll(".chapter-overlay__paragraph"),
+    ).toHaveLength(2);
     for (const label of [
       "Переименовать",
       "Удалить",
@@ -92,61 +91,34 @@ describe("e2e TMA: «Глава» и шторка действий главы", 
       "⋯",
     ]) {
       expect(
-        screen.queryByRole("button", { name: label }),
+        within(chapterDialog).queryByRole("button", { name: label }),
         `видимая кнопка «${label}» в покое`,
       ).toBeNull();
     }
-
-    const heading = screen.getByRole("heading", {
-      level: 2,
-      name: FIRST_TITLE,
-    });
-    expect(fireEvent.contextMenu(heading, { button: 2 })).toBe(false);
-    const actions = await screen.findByRole("dialog", { name: FIRST_TITLE });
-    expect(actions).toHaveAttribute("aria-modal", "true");
-    expect(actions).toHaveClass("sheet__panel", "theme-menu");
-    expect(
-      within(actions).getByRole("button", { name: "Переименовать" }),
-    ).toBeInTheDocument();
-    expect(
-      within(actions).getByRole("button", { name: "Удалить" }),
-    ).toBeInTheDocument();
-    expect(
-      within(actions).getByRole("button", { name: "Выше" }),
-    ).toBeDisabled();
-    expect(
-      within(actions).getByRole("button", { name: "Ниже" }),
-    ).toBeEnabled();
-    expect(
-      within(actions).queryByRole("button", {
-        name: "Отменить последнюю правку",
-      }),
-    ).toBeNull();
-    expect(
-      within(actions).queryByRole("button", { name: "Сделать активной" }),
-    ).toBeNull();
-
-    // Переименование: PATCH и обновление заголовка/структуры.
     await user.click(
-      within(actions).getByRole("button", { name: "Переименовать" }),
+      within(chapterDialog).getByRole("button", { name: "Назад" }),
     );
-    const renameDialog = await screen.findByRole("dialog", {
-      name: "Переименовать главу",
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: FIRST_TITLE })).toBeNull();
     });
-    const renameInput = within(renameDialog).getByLabelText(
-      "Новое название главы",
+
+    // Шторка действий главы: переименование.
+    fireEvent.contextMenu(
+      screen.getByRole("button", { name: `1. ${FIRST_TITLE}` }),
     );
+    let actions = await screen.findByRole("dialog", {
+      name: "Название и действия",
+    });
+    const renameInput = within(actions).getByLabelText("Название");
     expect(renameInput).toHaveValue(FIRST_TITLE);
     await user.clear(renameInput);
     await user.type(renameInput, RENAMED_TITLE);
-    await user.click(
-      within(renameDialog).getByRole("button", { name: "Сохранить" }),
-    );
+    await user.click(within(actions).getByRole("button", { name: "Сохранить" }));
     await waitFor(() => {
-      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole("dialog", { name: "Название и действия" })).toBeNull();
     });
     expect(
-      await screen.findByRole("heading", { level: 2, name: RENAMED_TITLE }),
+      await screen.findByRole("button", { name: `1. ${RENAMED_TITLE}` }),
     ).toBeInTheDocument();
     const afterRename = await f.aliceClient.get<ChapterStructure>(
       `/api/books/${bookId}/chapters`,
@@ -156,19 +128,15 @@ describe("e2e TMA: «Глава» и шторка действий главы", 
     ).toBe(RENAMED_TITLE);
 
     // Перемещение «ниже» и обратно «выше»: позиции 0…N-1 меняются на сервере.
-    const renamedHeading = screen.getByRole("heading", {
-      level: 2,
-      name: RENAMED_TITLE,
-    });
-    fireEvent.contextMenu(renamedHeading, { button: 2 });
-    const moveDownActions = await screen.findByRole("dialog", {
-      name: RENAMED_TITLE,
-    });
-    await user.click(
-      within(moveDownActions).getByRole("button", { name: "Ниже" }),
+    fireEvent.contextMenu(
+      screen.getByRole("button", { name: `1. ${RENAMED_TITLE}` }),
     );
+    actions = await screen.findByRole("dialog", { name: "Название и действия" });
+    await user.click(within(actions).getByRole("button", { name: "Ниже" }));
     await waitFor(() => {
-      expect(screen.getByText("Позиция 2 · 4 слова")).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: `2. ${RENAMED_TITLE}` }),
+      ).toBeInTheDocument();
     });
     const afterMoveDown = await f.aliceClient.get<ChapterStructure>(
       `/api/books/${bookId}/chapters`,
@@ -182,52 +150,39 @@ describe("e2e TMA: «Глава» и шторка действий главы", 
         ?.position,
     ).toBe(0);
 
-    const movedHeading = screen.getByRole("heading", {
-      level: 2,
-      name: RENAMED_TITLE,
-    });
-    fireEvent.contextMenu(movedHeading, { button: 2 });
-    const moveUpActions = await screen.findByRole("dialog", {
-      name: RENAMED_TITLE,
-    });
-    expect(
-      within(moveUpActions).getByRole("button", { name: "Выше" }),
-    ).toBeEnabled();
-    expect(
-      within(moveUpActions).getByRole("button", { name: "Ниже" }),
-    ).toBeDisabled();
-    await user.click(
-      within(moveUpActions).getByRole("button", { name: "Выше" }),
-    );
     await waitFor(() => {
-      expect(screen.getByText("Позиция 1 · 4 слова")).toBeInTheDocument();
+      expect(screen.queryByRole("dialog", { name: "Название и действия" })).toBeNull();
+    });
+    fireEvent.contextMenu(
+      screen.getByRole("button", { name: `2. ${RENAMED_TITLE}` }),
+    );
+    actions = await screen.findByRole("dialog", { name: "Название и действия" });
+    await user.click(within(actions).getByRole("button", { name: "Выше" }));
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: `1. ${RENAMED_TITLE}` }),
+      ).toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Название и действия" })).toBeNull();
     });
 
-    // Удаление: «Удалить» → инлайн-подтверждение «Удалить?»/«Да» → /toc.
-    const deleteHeading = screen.getByRole("heading", {
-      level: 2,
-      name: RENAMED_TITLE,
-    });
-    fireEvent.contextMenu(deleteHeading, { button: 2 });
-    const deleteActions = await screen.findByRole("dialog", {
-      name: RENAMED_TITLE,
-    });
-    await user.click(
-      within(deleteActions).getByRole("button", { name: "Удалить" }),
+    // Удаление: «Удалить» → подтверждение «Удалить «…»?» → «Удалить».
+    fireEvent.contextMenu(
+      screen.getByRole("button", { name: `1. ${RENAMED_TITLE}` }),
     );
-    const deleteDialog = await screen.findByRole("dialog", {
-      name: "Удалить главу",
+    actions = await screen.findByRole("dialog", { name: "Название и действия" });
+    await user.click(within(actions).getByRole("button", { name: "Удалить" }));
+    const confirm = await screen.findByRole("group", {
+      name: `Удалить «${RENAMED_TITLE}»?`,
     });
-    const confirmGroup = within(deleteDialog).getByRole("group", {
-      name: `Удаление главы «${RENAMED_TITLE}»`,
-    });
-    expect(within(confirmGroup).getByText("Удалить?")).toBeInTheDocument();
-    await user.click(within(confirmGroup).getByRole("button", { name: "Да" }));
+    expect(within(confirm).getByText(`Удалить «${RENAMED_TITLE}»?`)).toBeInTheDocument();
+    await user.click(within(confirm).getByRole("button", { name: "Удалить" }));
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Оглавление" }),
+      await screen.findByRole("button", { name: `1. ${SECOND_TITLE}` }),
     ).toBeInTheDocument();
     const afterDelete = await f.aliceClient.get<ChapterStructure>(
       `/api/books/${bookId}/chapters`,
@@ -243,6 +198,12 @@ describe("e2e TMA: «Глава» и шторка действий главы", 
       404,
       "not_found",
     );
+
+    // После удаления открывается «Стол» и можно продолжить навигацию.
+    await view.router.navigate(PATHS.home);
+    expect(
+      await screen.findByRole("main", { name: "Стол" }),
+    ).toBeInTheDocument();
 
     expectCleanLogs(
       f,

@@ -15,10 +15,8 @@ import {
   Field,
   Header,
   Icon,
-  InlineConfirm,
   Loading,
   Screen,
-  SearchField,
   SegmentedTabs,
   StatusBadge,
   Tabs,
@@ -526,11 +524,6 @@ function TabsHarness(): ReactNode {
   );
 }
 
-function SearchHarness(): ReactNode {
-  const [value, setValue] = useState("");
-  return <SearchField label="Поиск по черновикам" value={value} onChange={setValue} />;
-}
-
 const ICON_NAMES = [
   "menu",
   "lamp",
@@ -820,59 +813,6 @@ describe("переиспользуемые компоненты", () => {
     ).toBeNull();
   });
 
-  it("SearchField имеет доступную подпись, передаёт ввод и очищает значение", async () => {
-    const onChange = vi.fn();
-    const { rerender } = render(
-      <SearchField label="Поиск по черновикам" value="" onChange={onChange} />,
-    );
-    const input = screen.getByLabelText("Поиск по черновикам");
-    expect(input).toHaveAttribute("type", "search");
-    expect(input).toHaveClass("search-field__input", "lamp-shadow-card");
-    expect(document.querySelector(".search-field__icon")).toHaveClass(
-      "search-field__icon",
-      "theme-desk-ink-2",
-    );
-    expect(document.querySelector(".search-field__icon")).toHaveAttribute(
-      "aria-hidden",
-      "true",
-    );
-    expect(screen.queryByRole("button", { name: "Очистить поиск" })).toBeNull();
-    fireEvent.change(input, { target: { value: "глава" } });
-    expect(onChange).toHaveBeenCalledWith("глава");
-
-    rerender(
-      <SearchField
-        label="Поиск по черновикам"
-        value="глава"
-        onChange={onChange}
-        hideLabel
-        hint="Ищем по названию и тексту"
-      />,
-    );
-    expect(screen.getByText("Поиск по черновикам")).toHaveClass(
-      "visually-hidden",
-    );
-    expect(input).toHaveAttribute(
-      "aria-describedby",
-      screen.getByText("Ищем по названию и тексту").id,
-    );
-    const clear = screen.getByRole("button", { name: "Очистить поиск" });
-    expect(clear).toHaveClass("search-field__clear");
-    await userEvent.click(clear);
-    expect(onChange).toHaveBeenLastCalledWith("");
-  });
-
-  it("SearchField обновляет значение при вводе через управляемое состояние", async () => {
-    render(<SearchHarness />);
-    const input = screen.getByLabelText("Поиск по черновикам");
-    await userEvent.type(input, "письмо");
-    expect(input).toHaveValue("письмо");
-    await userEvent.click(
-      screen.getByRole("button", { name: "Очистить поиск" }),
-    );
-    expect(input).toHaveValue("");
-  });
-
   it("Waveform скрыта от скринридеров, рисует полосы и умеет быть статичной", () => {
     const { container } = render(
       <>
@@ -905,43 +845,6 @@ describe("переиспользуемые компоненты", () => {
     expect(second).not.toHaveClass("wave-recording");
     expect(second).not.toHaveClass("desk-wave--recording");
     expect(second?.querySelectorAll(".waveform__bar")).toHaveLength(5);
-  });
-
-  it("InlineConfirm показывает «Удалить?»/«Да»/«Отмена» и блокируется на время запроса", async () => {
-    const onConfirm = vi.fn();
-    const onCancel = vi.fn();
-    const { rerender } = render(
-      <InlineConfirm onConfirm={onConfirm} onCancel={onCancel} />,
-    );
-    const group = screen.getByRole("group", { name: "Удалить?" });
-    expect(group).toHaveClass("inline-confirm");
-    expect(group).toHaveTextContent("Удалить?");
-    expect(screen.getByRole("button", { name: "Да" })).toHaveClass(
-      "button",
-      "button--danger",
-    );
-    expect(screen.getByRole("button", { name: "Отмена" })).toHaveClass(
-      "button",
-      "button--secondary",
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Да" }));
-    await userEvent.click(screen.getByRole("button", { name: "Отмена" }));
-    expect(onConfirm).toHaveBeenCalledTimes(1);
-    expect(onCancel).toHaveBeenCalledTimes(1);
-
-    rerender(
-      <InlineConfirm onConfirm={onConfirm} onCancel={onCancel} pending />,
-    );
-    const confirm = screen.getByRole("button", { name: "Да" });
-    const cancel = screen.getByRole("button", { name: "Отмена" });
-    expect(confirm).toBeDisabled();
-    expect(cancel).toBeDisabled();
-    expect(confirm).toHaveAttribute("aria-busy", "true");
-    expect(confirm).toHaveClass("button--loading");
-    fireEvent.click(confirm);
-    fireEvent.click(cancel);
-    expect(onConfirm).toHaveBeenCalledTimes(1);
-    expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
   it("компоненты презентационные: без API, innerHTML и внешних ресурсов", () => {

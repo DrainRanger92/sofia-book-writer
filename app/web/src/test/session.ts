@@ -31,7 +31,7 @@ export const TEST_SESSION_RESPONSE = {
   ...TEST_SESSION_INFO,
   publicUrl: "https://example.test",
   limits: {
-    maxAudioSec: 600,
+    maxAudioSec: 3600,
     maxAudioBytes: 20 * 1024 * 1024,
     maxJsonBytes: 1024 * 1024,
   },

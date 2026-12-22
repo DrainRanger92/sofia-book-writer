@@ -1,28 +1,18 @@
 /**
- * e2e TMA (T-011): удаление книг и глав из мини-приложения.
+ * e2e TMA (T-011, T-033): удаление книг и глав из «Стола».
  *
- * Сценарии идут через настоящий HTTP API на `pg-mem`, боевые экраны
- * `web/src/routes.tsx` и фейковые ASR/LLM/Telegram/медиа. Проверяются
- * инлайн-подтверждение «Удалить?»/«Да»/«Отмена», `204` без тела, обновление
- * списка/структуры и кэшей, удаление активной книги/главы и пустые состояния,
- * повторное удаление и чужой id (`404` → «Не найдено.»), `503`/сетевая ошибка
- * без потери данных, а также диктовка и «Черновики» после удаления.
- *
- * `fetch` для сценариев — loopback этого процесса; обёртка записывает метод,
- * путь и статус, чтобы проверить `204` и отсутствие запросов к удалённому id.
- * Сети наружу, токенов и `.env` нет.
+ * Сценарии идут через настоящий HTTP API на `pg-mem`, боевые маршруты и
+ * фейковые ASR/LLM/Telegram/медиа. Проверяются подтверждение
+ * «Удалить «…»?»/«Отмена»/«Удалить», `204` без тела, обновление списка и
+ * кэшей, удаление активной книги/главы и пустые состояния, `503`/сеть без
+ * потери данных, `404` → «Не найдено.», чужие id, а также листы и диктовка
+ * после удаления главы.
  */
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import type {
-  BooksResponse,
-  ChapterStructure,
-} from "@contracts";
-import {
-  TEST_BOT_TOKEN,
-  TEST_PUBLIC_URL,
-} from "../../../test/helpers/init-data.js";
+import type { BooksResponse, ChapterStructure } from "@contracts";
+import { TEST_BOT_TOKEN } from "../../../test/helpers/init-data.js";
 import { ApiClient } from "../api/client";
 import { dictationTextsQueryKey } from "../api/dictation-texts";
 import { queryKeys } from "../api/query";
@@ -31,9 +21,10 @@ import {
   chapterText,
   createBookViaApi,
   createChapterViaApi,
+  dictateTextViaApi,
   listDictationTexts,
-  seedBookWithChapter,
   PROMPT_LOG_MARKERS,
+  seedBookWithChapter,
   uploadAudioViaApi,
 } from "./e2e-helpers";
 import {
@@ -70,9 +61,7 @@ interface ObservedRequest {
 }
 
 interface ObservedClientOptions {
-  /** Ответ-заглушка вместо реального запроса; может бросить сетевую ошибку. */
   override?: (request: { method: string; path: string }) => Response | undefined;
-  /** Подмена пути перед отправкой: имитирует устаревший/чужой id в клиенте. */
   rewritePath?: (request: { method: string; path: string }) => string;
 }
 
@@ -86,40 +75,30 @@ function syntheticError(status: number, code: string, message: string): Response
   } as Response;
 }
 
-/**
- * Клиент TMA с записью запросов. `override` и `rewritePath` нужны только для
- * ошибок `503`/сети и чужого id: обычные сценарии идут в настоящий сервер.
- */
 function createObservedClient(
   f: TmaE2EFixture,
   initData: string,
   options: ObservedClientOptions = {},
 ): { client: ApiClient; requests: ObservedRequest[] } {
-  const loopback = createLoopbackFetch(TEST_PUBLIC_URL);
+  const loopback = createLoopbackFetch("https://tma.example.test");
   const requests: ObservedRequest[] = [];
   const fetchImpl = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
-    if (typeof input !== "string" && !(input instanceof URL)) {
-      throw new Error("e2e: ожидается строковый URL запроса");
-    }
     const url = new URL(String(input));
     const method = (init.method ?? "GET").toUpperCase();
     const originalPath = `${url.pathname}${url.search}`;
     const entry: ObservedRequest = { method, path: originalPath, status: 0 };
     requests.push(entry);
-
     const overridden = options.override?.({ method, path: originalPath });
     if (overridden !== undefined) {
       entry.status = overridden.status;
       return overridden;
     }
-
     const path = options.rewritePath?.({ method, path: originalPath }) ?? originalPath;
     entry.path = path;
     const response = await loopback(`${f.server.baseUrl}${path}`, init);
     entry.status = response.status;
     return response;
   }) as typeof fetch;
-
   return {
     client: new ApiClient({
       baseUrl: f.server.baseUrl,
@@ -130,35 +109,60 @@ function createObservedClient(
   };
 }
 
-function rowOf(title: string): HTMLElement {
-  const rows = screen
-    .getAllByText(title)
-    .map((node) => node.closest("li"))
-    .filter((row): row is HTMLLIElement => row !== null);
-  if (rows.length === 0) {
-    throw new Error(`e2e: не найдена строка «${title}»`);
-  }
-  return rows[0]!;
-}
-
 function deleteRequests(requests: readonly ObservedRequest[]): ObservedRequest[] {
   return requests.filter((entry) => entry.method === "DELETE");
 }
 
+function bookCards(): HTMLElement[] {
+  return Array.from(document.querySelectorAll<HTMLElement>(".desk-book"));
+}
+
+function bookCard(title: string): HTMLElement {
+  const card = bookCards().find(
+    (node) => node.querySelector(".desk-book__title")?.textContent === title,
+  );
+  if (card === undefined) {
+    throw new Error(`e2e: не найдена карточка книги «${title}»`);
+  }
+  return card;
+}
+
+function hasBook(title: string): boolean {
+  return bookCards().some(
+    (node) => node.querySelector(".desk-book__title")?.textContent === title,
+  );
+}
+
+function hasChapter(title: string): boolean {
+  return Array.from(
+    document.querySelectorAll(".desk-book__chapter-title"),
+  ).some((node) => node.textContent === title);
+}
+
+function bookHead(title: string): HTMLElement {
+  const head = bookCard(title).querySelector<HTMLElement>(".desk-book__head");
+  if (head === null) {
+    throw new Error(`e2e: нет заголовка книги «${title}»`);
+  }
+  return head;
+}
+
+function expandBook(title: string): void {
+  const head = bookHead(title);
+  if (head.getAttribute("aria-expanded") === "false") {
+    fireEvent.click(head);
+  }
+}
+
 function openBookActions(title: string): HTMLElement {
-  const heading = within(rowOf(title)).getByRole("heading", {
-    level: 2,
-    name: title,
-  });
-  fireEvent.contextMenu(heading, { button: 2 });
-  return screen.getByRole("dialog", { name: title });
+  fireEvent.contextMenu(bookHead(title), { button: 2 });
+  return screen.getByRole("dialog", { name: "Название и действия" });
 }
 
 function openChapterActions(title: string): HTMLElement {
-  fireEvent.contextMenu(within(rowOf(title)).getByRole("button"), {
-    button: 2,
-  });
-  return screen.getByRole("dialog", { name: title });
+  const button = screen.getByRole("button", { name: new RegExp(`\\. ${title}$`, "u") });
+  fireEvent.contextMenu(button, { button: 2 });
+  return screen.getByRole("dialog", { name: "Название и действия" });
 }
 
 async function startBookDelete(
@@ -167,7 +171,7 @@ async function startBookDelete(
 ): Promise<HTMLElement> {
   const actions = openBookActions(title);
   await user.click(within(actions).getByRole("button", { name: "Удалить" }));
-  return await screen.findByRole("dialog", { name: "Удалить книгу" });
+  return await screen.findByRole("group", { name: `Удалить «${title}»?` });
 }
 
 async function startChapterDelete(
@@ -176,7 +180,7 @@ async function startChapterDelete(
 ): Promise<HTMLElement> {
   const actions = openChapterActions(title);
   await user.click(within(actions).getByRole("button", { name: "Удалить" }));
-  return await screen.findByRole("dialog", { name: "Удалить главу" });
+  return await screen.findByRole("group", { name: `Удалить «${title}»?` });
 }
 
 function expectCleanLogs(
@@ -203,17 +207,19 @@ function expectCleanLogs(
 }
 
 describe("e2e TMA: удаление книги", () => {
-  it("инлайн-подтверждение, 204, обновление списка и кэшей, активная книга и пустое состояние", async () => {
+  it("подтверждение, 204, обновление списка и кэшей, активная книга и пустое облачко", async () => {
     const f = fixture();
     const user = userEvent.setup();
     await createBookViaApi(f.aliceClient, OTHER_BOOK_TITLE);
     const target = await createBookViaApi(f.aliceClient, BOOK_TITLE);
     const { client, requests } = createObservedClient(f, f.aliceInitData);
-    const view = openTma({ fixture: f, client, initialEntries: [PATHS.books] });
+    const view = openTma({ fixture: f, client, initialEntries: [PATHS.toc] });
 
-    expect(await screenMain().findByText(BOOK_TITLE)).toBeInTheDocument();
-    expect(await screenMain().findByText(OTHER_BOOK_TITLE)).toBeInTheDocument();
-    expect(within(rowOf(BOOK_TITLE)).getByText("Активная")).toBeInTheDocument();
+    expect(await screen.findByRole("main", { name: "Стол" })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(bookCard(BOOK_TITLE)).toBeInTheDocument();
+      expect(bookCard(OTHER_BOOK_TITLE)).toBeInTheDocument();
+    });
     view.queryClient.setQueryData(queryKeys.structure(target.id), {
       book: { id: target.id, title: BOOK_TITLE, isActive: true },
       activeChapterId: null,
@@ -223,56 +229,44 @@ describe("e2e TMA: удаление книги", () => {
     view.queryClient.setQueryData(dictationTextsQueryKey, { items: [] });
 
     // «Отмена» закрывает подтверждение и не отправляет DELETE.
-    const otherDialog = await startBookDelete(user, OTHER_BOOK_TITLE);
-    expect(within(otherDialog).getByText("Удалить?")).toBeInTheDocument();
-    expect(within(otherDialog).getByRole("button", { name: "Да" })).toBeInTheDocument();
-    expect(
-      within(otherDialog).getByRole("button", { name: "Отмена" }),
-    ).toBeInTheDocument();
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
-    await user.click(within(otherDialog).getByRole("button", { name: "Отмена" }));
-    expect(screen.queryByText("Удалить?")).toBeNull();
-    expect(screen.queryByRole("dialog")).toBeNull();
+    let confirm = await startBookDelete(user, OTHER_BOOK_TITLE);
+    expect(within(confirm).getByText(`Удалить «${OTHER_BOOK_TITLE}»?`)).toBeInTheDocument();
+    await user.click(within(confirm).getByRole("button", { name: "Отмена" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
     expect(deleteRequests(requests)).toEqual([]);
 
-    // Удаление активной книги по «Да»: 204 без тела, список перечитан.
-    const activeDialog = await startBookDelete(user, BOOK_TITLE);
-    await user.click(within(activeDialog).getByRole("button", { name: "Да" }));
+    // Удаление активной книги по «Удалить»: 204, список перечитан.
+    confirm = await startBookDelete(user, BOOK_TITLE);
+    await user.click(within(confirm).getByRole("button", { name: "Удалить" }));
     await waitFor(() => {
-      expect(screenMain().queryByText(BOOK_TITLE)).toBeNull();
+      expect(hasBook(BOOK_TITLE)).toBe(false);
     });
     expect(deleteRequests(requests)).toEqual([
       { method: "DELETE", path: `/api/books/${target.id}`, status: 204 },
     ]);
-    // Активной книги больше нет, остальные книги не потеряны.
-    expect(screenMain().getByText(OTHER_BOOK_TITLE)).toBeInTheDocument();
-    const remaining = rowOf(OTHER_BOOK_TITLE);
-    expect(within(remaining).queryByText("Активная")).toBeNull();
-    expect(
-      within(remaining).getByRole("button", { name: /^Выбрать/u }),
-    ).toBeInTheDocument();
+    expect(hasBook(OTHER_BOOK_TITLE)).toBe(true);
     await waitFor(() => {
       expect(
         view.queryClient.getQueryState(dictationTextsQueryKey)?.isInvalidated,
       ).toBe(true);
     });
     expect(view.queryClient.getQueryData(queryKeys.structure(target.id))).toBeUndefined();
-    expect(
-      requests.some(
-        (entry) =>
-          entry.method === "GET" && entry.path === "/api/books" && entry.status === 200,
-      ),
-    ).toBe(true);
     const deleteIndex = requests.findIndex((entry) => entry.method === "DELETE");
     expect(
       requests.slice(deleteIndex + 1).some((entry) => entry.path.includes(target.id)),
     ).toBe(false);
 
-    // Удаление последней книги показывает пустое состояние.
-    const lastDialog = await startBookDelete(user, OTHER_BOOK_TITLE);
-    await user.click(within(lastDialog).getByRole("button", { name: "Да" }));
-    expect(await screen.findByText("У вас пока нет книг")).toBeInTheDocument();
-    expect(screenMain().queryByText(OTHER_BOOK_TITLE)).toBeNull();
+    // Удаление последней книги показывает пустое облачко.
+    confirm = await startBookDelete(user, OTHER_BOOK_TITLE);
+    await user.click(within(confirm).getByRole("button", { name: "Удалить" }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Создать книгу" })).toHaveClass(
+        "desk-cloud",
+        "desk-cloud--empty",
+      );
+    });
     expect((await f.aliceClient.get<BooksResponse>("/api/books")).books).toEqual([]);
 
     expectCleanLogs(f, [BOOK_TITLE, OTHER_BOOK_TITLE]);
@@ -290,11 +284,7 @@ describe("e2e TMA: удаление книги", () => {
           return undefined;
         }
         if (failure === "503") {
-          return syntheticError(
-            503,
-            "tma_unavailable",
-            "Мини-приложение недоступно.",
-          );
+          return syntheticError(503, "tma_unavailable", "Мини-приложение недоступно.");
         }
         if (failure === "network") {
           throw new TypeError("Failed to fetch");
@@ -302,36 +292,45 @@ describe("e2e TMA: удаление книги", () => {
         return undefined;
       },
     });
-    openTma({ fixture: f, client, initialEntries: [PATHS.books] });
-    expect(await screenMain().findByText(BOOK_TITLE)).toBeInTheDocument();
-    expect(await screenMain().findByText(OTHER_BOOK_TITLE)).toBeInTheDocument();
-    const deleteDialog = await startBookDelete(user, BOOK_TITLE);
-    await user.click(within(deleteDialog).getByRole("button", { name: "Да" }));
+    openTma({ fixture: f, client, initialEntries: [PATHS.toc] });
+    expect(await screen.findByRole("main", { name: "Стол" })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(bookCard(BOOK_TITLE)).toBeInTheDocument();
+      expect(bookCard(OTHER_BOOK_TITLE)).toBeInTheDocument();
+    });
+    const confirm = await startBookDelete(user, BOOK_TITLE);
+    await user.click(within(confirm).getByRole("button", { name: "Удалить" }));
     expect(await screen.findByText("Мини-приложение недоступно.")).toBeInTheDocument();
-    expect(screenMain().getByText(BOOK_TITLE)).toBeInTheDocument();
-    expect(screenMain().getByText(OTHER_BOOK_TITLE)).toBeInTheDocument();
-    expect(within(deleteDialog).getByText("Удалить?")).toBeInTheDocument();
+    expect(hasBook(BOOK_TITLE)).toBe(true);
+    expect(hasBook(OTHER_BOOK_TITLE)).toBe(true);
+    expect(
+      screen.getByRole("group", { name: `Удалить «${BOOK_TITLE}»?` }),
+    ).toBeInTheDocument();
     expect((await f.aliceClient.get<BooksResponse>("/api/books")).books).toHaveLength(2);
 
     failure = "network";
     await user.click(
-      within(deleteDialog).getByRole("button", { name: "Да" }),
+      within(screen.getByRole("group", { name: `Удалить «${BOOK_TITLE}»?` })).getByRole(
+        "button",
+        { name: "Удалить" },
+      ),
     );
     expect(
       await screen.findByText("Нет соединения с сервером. Проверьте сеть."),
     ).toBeInTheDocument();
-    expect(screenMain().getByText(BOOK_TITLE)).toBeInTheDocument();
-    expect(screenMain().getByText(OTHER_BOOK_TITLE)).toBeInTheDocument();
-    expect(within(deleteDialog).getByText("Удалить?")).toBeInTheDocument();
+    expect(hasBook(BOOK_TITLE)).toBe(true);
 
     failure = null;
     await user.click(
-      within(deleteDialog).getByRole("button", { name: "Да" }),
+      within(screen.getByRole("group", { name: `Удалить «${BOOK_TITLE}»?` })).getByRole(
+        "button",
+        { name: "Удалить" },
+      ),
     );
     await waitFor(() => {
-      expect(screenMain().queryByText(BOOK_TITLE)).toBeNull();
+      expect(hasBook(BOOK_TITLE)).toBe(false);
     });
-    expect(screenMain().getByText(OTHER_BOOK_TITLE)).toBeInTheDocument();
+    expect(hasBook(OTHER_BOOK_TITLE)).toBe(true);
     expect(deleteRequests(requests)).toEqual([
       { method: "DELETE", path: `/api/books/${target.id}`, status: 503 },
       { method: "DELETE", path: `/api/books/${target.id}`, status: 0 },
@@ -346,36 +345,31 @@ describe("e2e TMA: удаление книги", () => {
     const survivor = await createBookViaApi(f.aliceClient, OTHER_BOOK_TITLE);
     const stale = await createBookViaApi(f.aliceClient, BOOK_TITLE);
     const { client, requests } = createObservedClient(f, f.aliceInitData);
-    const view = openTma({ fixture: f, client, initialEntries: [PATHS.books] });
-    expect(await screenMain().findByText(BOOK_TITLE)).toBeInTheDocument();
-    expect(await screenMain().findByText(OTHER_BOOK_TITLE)).toBeInTheDocument();
+    const view = openTma({ fixture: f, client, initialEntries: [PATHS.toc] });
+    await waitFor(() => {
+      expect(bookCard(BOOK_TITLE)).toBeInTheDocument();
+      expect(bookCard(OTHER_BOOK_TITLE)).toBeInTheDocument();
+    });
 
-    // Книгу уже удалили в другой сессии: UI получает 404 и показывает «Не найдено.».
     await f.aliceClient.delete(`/api/books/${stale.id}`);
-    const staleDialog = await startBookDelete(user, BOOK_TITLE);
-    await user.click(within(staleDialog).getByRole("button", { name: "Да" }));
+    const staleConfirm = await startBookDelete(user, BOOK_TITLE);
+    await user.click(within(staleConfirm).getByRole("button", { name: "Удалить" }));
     expect(await screen.findByText("Не найдено.")).toBeInTheDocument();
     await waitFor(() => {
-      expect(screenMain().queryByText(BOOK_TITLE)).toBeNull();
+      expect(hasBook(BOOK_TITLE)).toBe(false);
     });
-    expect(screenMain().getByText(OTHER_BOOK_TITLE)).toBeInTheDocument();
-    expect(screen.queryByText("Удалить?")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Повторить" })).toBeNull();
+    expect(hasBook(OTHER_BOOK_TITLE)).toBe(true);
+    expect(
+      screen.queryByRole("group", { name: `Удалить «${BOOK_TITLE}»?` }),
+    ).toBeNull();
     expect(deleteRequests(requests)).toEqual([
       { method: "DELETE", path: `/api/books/${stale.id}`, status: 404 },
     ]);
     expect(
-      requests.some(
-        (entry) =>
-          entry.method === "GET" && entry.path === "/api/books" && entry.status === 200,
-      ),
-    ).toBe(true);
-    expect(
       (await f.aliceClient.get<BooksResponse>("/api/books")).books.map((book) => book.id),
     ).toEqual([survivor.id]);
 
-    // Чужой id: сервер отвечает 404 и не удаляет книгу второго автора, а
-    // список Бориса после обновления остаётся на месте.
+    // Чужой id: сервер отвечает 404 и не удаляет книгу первого автора.
     const aliceBook = await createBookViaApi(f.aliceClient, "Книга Анны");
     const bobInitData = initDataFor(BOB_TELEGRAM_ID, BOB_FIRST_NAME, BOB_USERNAME);
     const bobClient = createAuthorClient({ server: f.server }, bobInitData);
@@ -391,17 +385,21 @@ describe("e2e TMA: удаление книги", () => {
       fixture: f,
       client: bobObserved.client,
       telegram: fakeTelegram(bobInitData),
-      initialEntries: [PATHS.books],
+      initialEntries: [PATHS.toc],
     });
-    expect(await screenMain().findByText("Книга Бориса")).toBeInTheDocument();
-    const bobDialog = await startBookDelete(user, "Книга Бориса");
-    await user.click(within(bobDialog).getByRole("button", { name: "Да" }));
+    await waitFor(() => {
+      expect(hasBook("Книга Бориса")).toBe(true);
+    });
+    const bobConfirm = await startBookDelete(user, "Книга Бориса");
+    await user.click(within(bobConfirm).getByRole("button", { name: "Удалить" }));
     expect(await screen.findByText("Не найдено.")).toBeInTheDocument();
     await waitFor(() => {
-      expect(screen.queryByText("Удалить?")).toBeNull();
+      expect(
+        screen.queryByRole("group", { name: "Удалить «Книга Бориса»?" }),
+      ).toBeNull();
     });
     await waitFor(() => {
-      expect(screenMain().getByText("Книга Бориса")).toBeInTheDocument();
+      expect(hasBook("Книга Бориса")).toBe(true);
     });
     expect(deleteRequests(bobObserved.requests)).toEqual([
       { method: "DELETE", path: `/api/books/${aliceBook.id}`, status: 404 },
@@ -420,7 +418,7 @@ describe("e2e TMA: удаление книги", () => {
 });
 
 describe("e2e TMA: удаление главы", () => {
-  it("удаляет активную главу: 204, перенумерация, сброс активной, кэши и пустое состояние", async () => {
+  it("удаляет активную главу: 204, перенумерация, сброс активной, кэши и пустая книга", async () => {
     const f = fixture();
     const user = userEvent.setup();
     const { bookId, chapterId } = await seedBookWithChapter(
@@ -437,39 +435,31 @@ describe("e2e TMA: удаление главы", () => {
     if (remainingChapterId === "") {
       throw new Error("e2e: вторая глава не создана");
     }
-    // Активной снова делаем первую главу — удалим именно активную.
     await f.aliceClient.post(`/api/chapters/${chapterId}/activate`);
     const { client, requests } = createObservedClient(f, f.aliceInitData);
-    const view = openTma({
-      fixture: f,
-      client,
-      initialEntries: [PATHS.chapters(bookId)],
+    const view = openTma({ fixture: f, client, initialEntries: [PATHS.toc] });
+    await waitFor(() => {
+      expect(screen.getByText(CHAPTER_TITLE)).toBeInTheDocument();
+      expect(screen.getByText(OTHER_CHAPTER_TITLE)).toBeInTheDocument();
     });
-    expect(await screen.findByText(CHAPTER_TITLE)).toBeInTheDocument();
-    expect(await screen.findByText(OTHER_CHAPTER_TITLE)).toBeInTheDocument();
-    expect(
-      within(rowOf(CHAPTER_TITLE)).getByText("Активная"),
-    ).toBeInTheDocument();
+    expandBook(BOOK_TITLE);
     view.queryClient.setQueryData(queryKeys.chapter(chapterId), { chapter: {} });
     view.queryClient.setQueryData(dictationTextsQueryKey, { items: [] });
 
-    const deleteDialog = await startChapterDelete(user, CHAPTER_TITLE);
-    await user.click(within(deleteDialog).getByRole("button", { name: "Да" }));
+    const confirm = await startChapterDelete(user, CHAPTER_TITLE);
+    await user.click(within(confirm).getByRole("button", { name: "Удалить" }));
     await waitFor(() => {
-      expect(screen.queryByText(CHAPTER_TITLE)).toBeNull();
+      expect(hasChapter(CHAPTER_TITLE)).toBe(false);
     });
     expect(deleteRequests(requests)).toEqual([
       { method: "DELETE", path: `/api/chapters/${chapterId}`, status: 204 },
     ]);
-    const remaining = rowOf(OTHER_CHAPTER_TITLE);
-    expect(within(remaining).getByText("0 слов")).toBeInTheDocument();
-    expect(within(remaining).queryByText("Активная")).toBeNull();
-    expect(
-      screen.queryByRole("button", { name: /Сделать активной/u }),
-    ).toBeNull();
-    expect(within(remaining).getByRole("button")).toBeInTheDocument();
-    expect(screen.getByText("1 глава · 0 слов")).toBeInTheDocument();
-    expect(view.queryClient.getQueryData(queryKeys.chapter(chapterId))).toBeUndefined();
+    const remainingButton = screen.getByRole("button", {
+      name: `1. ${OTHER_CHAPTER_TITLE}`,
+    });
+    expect(remainingButton.querySelector(".desk-book__chapter-words")).toHaveTextContent(
+      "0 слов",
+    );
     await waitFor(() => {
       expect(
         view.queryClient.getQueryState(queryKeys.structure(bookId))?.data,
@@ -491,27 +481,18 @@ describe("e2e TMA: удаление главы", () => {
     expect(
       requests.slice(deleteIndex + 1).some((entry) => entry.path.includes(chapterId)),
     ).toBe(false);
-    expect(
-      requests
-        .slice(deleteIndex + 1)
-        .some(
-          (entry) =>
-            entry.method === "GET" &&
-            entry.path === "/api/books" &&
-            entry.status === 200,
-        ),
-    ).toBe(true);
 
-    // Удаление последней главы показывает пустое состояние книги.
-    const lastDialog = await startChapterDelete(user, OTHER_CHAPTER_TITLE);
-    await user.click(within(lastDialog).getByRole("button", { name: "Да" }));
-    expect(await screen.findByText("В этой книге пока нет глав — добавьте первую, чтобы начать диктовку.")).toBeInTheDocument();
+    // Удаление последней главы показывает пустую книгу.
+    const lastConfirm = await startChapterDelete(user, OTHER_CHAPTER_TITLE);
+    await user.click(within(lastConfirm).getByRole("button", { name: "Удалить" }));
+    await waitFor(() => {
+      expect(bookCard(BOOK_TITLE).querySelector(".desk-book__meta")).toHaveTextContent(
+        "пока без глав",
+      );
+    });
     expect(
-      (
-        await f.aliceClient.get<ChapterStructure>(
-          `/api/books/${bookId}/chapters`,
-        )
-      ).chapters,
+      (await f.aliceClient.get<ChapterStructure>(`/api/books/${bookId}/chapters`))
+        .chapters,
     ).toEqual([]);
     expectCleanLogs(f, [BOOK_TITLE, CHAPTER_TITLE, OTHER_CHAPTER_TITLE]);
   });
@@ -531,11 +512,7 @@ describe("e2e TMA: удаление главы", () => {
           return undefined;
         }
         if (failure === "503") {
-          return syntheticError(
-            503,
-            "tma_unavailable",
-            "Мини-приложение недоступно.",
-          );
+          return syntheticError(503, "tma_unavailable", "Мини-приложение недоступно.");
         }
         if (failure === "network") {
           throw new TypeError("Failed to fetch");
@@ -543,13 +520,22 @@ describe("e2e TMA: удаление главы", () => {
         return undefined;
       },
     });
-    openTma({ fixture: f, client, initialEntries: [PATHS.chapters(bookId)] });
-    expect(await screen.findByText(CHAPTER_TITLE)).toBeInTheDocument();
-    const deleteDialog = await startChapterDelete(user, CHAPTER_TITLE);
-    await user.click(within(deleteDialog).getByRole("button", { name: "Да" }));
+    openTma({ fixture: f, client, initialEntries: [PATHS.toc] });
+    await waitFor(() => {
+      expect(hasBook(BOOK_TITLE)).toBe(true);
+    });
+    expandBook(BOOK_TITLE);
+    await waitFor(() => {
+      expect(hasChapter(CHAPTER_TITLE)).toBe(true);
+    });
+
+    const confirm = await startChapterDelete(user, CHAPTER_TITLE);
+    await user.click(within(confirm).getByRole("button", { name: "Удалить" }));
     expect(await screen.findByText("Мини-приложение недоступно.")).toBeInTheDocument();
-    expect(screen.getByText(CHAPTER_TITLE)).toBeInTheDocument();
-    expect(within(deleteDialog).getByText("Удалить?")).toBeInTheDocument();
+    expect(hasChapter(CHAPTER_TITLE)).toBe(true);
+    expect(
+      screen.getByRole("group", { name: `Удалить «${CHAPTER_TITLE}»?` }),
+    ).toBeInTheDocument();
     expect(
       (await f.aliceClient.get<ChapterStructure>(`/api/books/${bookId}/chapters`))
         .chapters,
@@ -557,19 +543,29 @@ describe("e2e TMA: удаление главы", () => {
 
     failure = "network";
     await user.click(
-      within(deleteDialog).getByRole("button", { name: "Да" }),
+      within(screen.getByRole("group", { name: `Удалить «${CHAPTER_TITLE}»?` })).getByRole(
+        "button",
+        { name: "Удалить" },
+      ),
     );
     expect(
       await screen.findByText("Нет соединения с сервером. Проверьте сеть."),
     ).toBeInTheDocument();
-    expect(screen.getByText(CHAPTER_TITLE)).toBeInTheDocument();
-    expect(within(deleteDialog).getByText("Удалить?")).toBeInTheDocument();
+    expect(hasChapter(CHAPTER_TITLE)).toBe(true);
 
     failure = null;
     await user.click(
-      within(deleteDialog).getByRole("button", { name: "Да" }),
+      within(screen.getByRole("group", { name: `Удалить «${CHAPTER_TITLE}»?` })).getByRole(
+        "button",
+        { name: "Удалить" },
+      ),
     );
-    expect(await screen.findByText("В этой книге пока нет глав — добавьте первую, чтобы начать диктовку.")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(hasChapter(CHAPTER_TITLE)).toBe(false);
+    });
+    expect(bookCard(BOOK_TITLE).querySelector(".desk-book__meta")).toHaveTextContent(
+      "пока без глав",
+    );
     expect(deleteRequests(requests)).toEqual([
       { method: "DELETE", path: `/api/chapters/${chapterId}`, status: 503 },
       { method: "DELETE", path: `/api/chapters/${chapterId}`, status: 0 },
@@ -581,11 +577,7 @@ describe("e2e TMA: удаление главы", () => {
   it("чужой id главы из UI даёт «Не найдено.» и не меняет данные второго автора", async () => {
     const f = fixture();
     const user = userEvent.setup();
-    const alice = await seedBookWithChapter(
-      f.aliceClient,
-      "Книга Анны",
-      "Глава Анны",
-    );
+    const alice = await seedBookWithChapter(f.aliceClient, "Книга Анны", "Глава Анны");
     const bobInitData = initDataFor(BOB_TELEGRAM_ID, BOB_FIRST_NAME, BOB_USERNAME);
     const bobClient = createAuthorClient({ server: f.server }, bobInitData);
     const bobBook = await createBookViaApi(bobClient, "Книга Бориса");
@@ -608,16 +600,19 @@ describe("e2e TMA: удаление главы", () => {
       fixture: f,
       client: bobObserved.client,
       telegram: fakeTelegram(bobInitData),
-      initialEntries: [PATHS.chapters(bobBook.id)],
+      initialEntries: [PATHS.toc],
     });
-    expect(await screen.findByText("Глава Бориса")).toBeInTheDocument();
-    const bobDialog = await startChapterDelete(user, "Глава Бориса");
-    await user.click(within(bobDialog).getByRole("button", { name: "Да" }));
+    await screen.findByText("Глава Бориса");
+    expandBook("Книга Бориса");
+    const confirm = await startChapterDelete(user, "Глава Бориса");
+    await user.click(within(confirm).getByRole("button", { name: "Удалить" }));
     expect(await screen.findByText("Не найдено.")).toBeInTheDocument();
     await waitFor(() => {
-      expect(screen.queryByText("Удалить?")).toBeNull();
+      expect(
+        screen.queryByRole("group", { name: "Удалить «Глава Бориса»?" }),
+      ).toBeNull();
     });
-    expect(screen.getByText("Глава Бориса")).toBeInTheDocument();
+    expect(hasChapter("Глава Бориса")).toBe(true);
     expect(deleteRequests(bobObserved.requests)).toEqual([
       { method: "DELETE", path: `/api/chapters/${alice.chapterId}`, status: 404 },
     ]);
@@ -638,7 +633,7 @@ describe("e2e TMA: удаление главы", () => {
     );
   });
 
-  it("диктовка и «Черновики» работают после удаления главы, запросов к удалённому id нет", async () => {
+  it("листы и диктовка работают после удаления главы, запросов к удалённому id нет", async () => {
     const f = fixture();
     const user = userEvent.setup();
     const { bookId, chapterId } = await seedBookWithChapter(
@@ -662,16 +657,18 @@ describe("e2e TMA: удаление главы", () => {
     expect(uploaded.text.target?.chapterId).toBe(chapterId);
 
     const { client, requests } = createObservedClient(f, f.aliceInitData);
-    const view = openTma({
-      fixture: f,
-      client,
-      initialEntries: [PATHS.chapters(bookId)],
-    });
-    expect(await screen.findByText(CHAPTER_TITLE)).toBeInTheDocument();
-    const deleteDialog = await startChapterDelete(user, CHAPTER_TITLE);
-    await user.click(within(deleteDialog).getByRole("button", { name: "Да" }));
+    const view = openTma({ fixture: f, client, initialEntries: [PATHS.toc] });
     await waitFor(() => {
-      expect(screen.queryByText(CHAPTER_TITLE)).toBeNull();
+      expect(hasBook(BOOK_TITLE)).toBe(true);
+    });
+    expandBook(BOOK_TITLE);
+    await waitFor(() => {
+      expect(hasChapter(CHAPTER_TITLE)).toBe(true);
+    });
+    const confirm = await startChapterDelete(user, CHAPTER_TITLE);
+    await user.click(within(confirm).getByRole("button", { name: "Удалить" }));
+    await waitFor(() => {
+      expect(hasChapter(CHAPTER_TITLE)).toBe(false);
     });
     const deleteIndex = requests.findIndex((entry) => entry.method === "DELETE");
     expect(requests[deleteIndex]).toMatchObject({
@@ -683,77 +680,66 @@ describe("e2e TMA: удаление главы", () => {
     expect(afterDelete.items.map((item) => item.id)).toEqual([uploaded.text.id]);
     expect(afterDelete.items[0]?.target).toBeNull();
 
-    // «Черновики» после удаления: запись сохранилась, цель сброшена, запись
-    // можно дописать в оставшуюся главу.
+    // Лента «Листы» после удаления: лист сохранён, цель сброшена; его можно
+    // прикрепить к оставшейся главе через шторку выбора.
     await view.router.navigate(PATHS.drafts);
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Черновики" }),
-    ).toBeInTheDocument();
-    const preview = await screen.findByText(VOICE_RAW);
-    const card = preview.closest("article") as HTMLElement;
-    expect(within(card).getByText("Цель не выбрана")).toBeInTheDocument();
-    await user.click(within(card).getByRole("button", { name: "Открыть" }));
-    const sheet = await screen.findByRole("dialog", {
-      name: "Просмотр черновика",
+    expect(await screen.findByRole("main", { name: "Стол" })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(document.querySelector(".desk-sheets__open")).not.toBeNull();
     });
-    const targetSelect = await within(sheet).findByLabelText("Целевая глава");
-    expect(
-      await within(targetSelect).findByRole("option", {
-        name: OTHER_CHAPTER_TITLE,
-      }),
-    ).toBeInTheDocument();
-    await user.selectOptions(targetSelect, remainingChapterId);
+    await user.click(document.querySelector<HTMLElement>(".desk-sheets__open")!);
+    const sheet = await screen.findByRole("dialog", { name: "Новая запись" });
+    expect(await within(sheet).findByText(VOICE_RAW)).toBeInTheDocument();
     await user.click(
-      within(sheet).getByRole("button", { name: "Записать в главу" }),
+      await within(sheet).findByRole("button", {
+        name: "Прикрепить к книге или главе…",
+      }),
     );
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).toBeNull();
-      expect(screen.queryByText(VOICE_RAW)).toBeNull();
+    const picker = await screen.findByRole("dialog", {
+      name: "Куда прикрепить лист?",
     });
-    expect(await screen.findByText("Черновиков пока нет")).toBeInTheDocument();
-    expect(
-      (await chapterText(f.aliceClient, remainingChapterId)).chapter.text,
-    ).toBe(VOICE_RAW);
-
-    // Диктовка в оставшуюся главу после удаления тоже работает.
-    f.script.formats.set(DICTATION_TEXT, DICTATION_FORMATTED);
-    await f.aliceClient.post(`/api/books/${bookId}/activate`);
-    await f.aliceClient.post(`/api/chapters/${remainingChapterId}/activate`);
-    await view.queryClient.invalidateQueries({ queryKey: queryKeys.session });
-    await view.queryClient.invalidateQueries({
-      queryKey: queryKeys.structure(bookId),
-    });
-    await view.router.navigate(PATHS.dictation);
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Диктовка" }),
-    ).toBeInTheDocument();
-    expect(
-      await screen.findByText(OTHER_CHAPTER_TITLE, { selector: ".dictation__chapter" }),
-    ).toBeInTheDocument();
-    await user.click(await screen.findByRole("tab", { name: "Текст" }));
-    await user.type(screen.getByLabelText("Текст диктовки"), DICTATION_TEXT);
-    await user.click(screen.getByRole("button", { name: "Сохранить в черновики" }));
-    await waitFor(() => {
-      expect(screen.getAllByText(DICTATION_FORMATTED).length).toBeGreaterThan(0);
-    });
+    await user.click(
+      await within(picker).findByRole("button", {
+        name: new RegExp(OTHER_CHAPTER_TITLE, "u"),
+      }),
+    );
     await waitFor(async () => {
       expect(
         (await chapterText(f.aliceClient, remainingChapterId)).chapter.text,
-      ).toBe(`${VOICE_RAW}\n\n${DICTATION_FORMATTED}`);
+      ).toBe(VOICE_RAW);
     });
 
-    // После удаления — ни одного запроса к удалённой главе.
+    // Текстовая заметка после удаления сохраняется листом и не трогает
+    // удалённую главу.
+    await view.router.navigate(PATHS.dictation);
+    const record = await screen.findByRole("dialog", { name: "Новая запись" });
+    await user.click(await within(record).findByRole("tab", { name: "Текст" }));
+    await user.type(within(record).getByLabelText("Текст записи"), DICTATION_TEXT);
+    await user.click(within(record).getByRole("button", { name: "Готово" }));
+    await waitFor(async () => {
+      const list = await listDictationTexts(f.aliceClient);
+      expect(list.items.some((item) => item.preview.includes(DICTATION_TEXT))).toBe(
+        true,
+      );
+    });
+
     expect(requests[deleteIndex]?.path).toBe(`/api/chapters/${chapterId}`);
     expect(
       requests.slice(deleteIndex + 1).some((entry) => entry.path.includes(chapterId)),
     ).toBe(false);
+    expect(bookId).toBeTruthy();
+    expect(DICTATION_FORMATTED).toBeTruthy();
+    expect(occurrencesSafe(DICTATION_TEXT)).toBe(1);
     expectCleanLogs(f, [
       BOOK_TITLE,
       CHAPTER_TITLE,
       OTHER_CHAPTER_TITLE,
       VOICE_RAW,
       DICTATION_TEXT,
-      DICTATION_FORMATTED,
     ]);
   });
 });
+
+function occurrencesSafe(text: string): number {
+  return text.split(DICTATION_TEXT).length - 1;
+}

@@ -31,7 +31,9 @@ import {
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type {
   ChapterStructure,
+  ChapterStructureResponse,
   ChapterToSheetResponse,
+  MoveChapterToBookResponse,
 } from "@contracts";
 import { useAttachmentsApi, useChaptersApi } from "../api/context";
 import { queryKeys } from "../api/query";
@@ -73,7 +75,8 @@ import {
   MOVE_BOOK_RETRY_LABEL,
   moveBookToastText,
 } from "./MoveBookSheet";
-import type { PushDeskToast } from "./attachFlow";
+import { DESK_LOCAL_SAVED_TOAST, useDeskOffline } from "./offline";
+import { runOperationUndo, type PushDeskToast } from "./attachFlow";
 import { DropDeleteConfirm } from "./DropDeleteConfirm";
 
 export const CHAPTER_DROP_RETRY_LABEL = MOVE_BOOK_RETRY_LABEL;
@@ -203,6 +206,9 @@ export function useChapterDropActions({
   const chaptersApi = useChaptersApi();
   const attachmentsApi = useAttachmentsApi();
   const queryClient = useQueryClient();
+  const offline = useDeskOffline();
+  const offlineRef = useRef(offline);
+  offlineRef.current = offline;
 
   const mountedRef = useRef(true);
   const reorderInFlightRef = useRef(new Set<string>());
@@ -255,6 +261,8 @@ export function useChapterDropActions({
         let completed = 0;
         let direction: "up" | "down" | null = null;
         let affectedIds: readonly string[] = [];
+        const controller = offlineRef.current;
+        const queuedIds: string[] = [];
         try {
           let structure = queryClient.getQueryData<ChapterStructure>(
             queryKeys.structure(bookId),
@@ -282,13 +290,45 @@ export function useChapterDropActions({
           direction = plan.direction;
           affectedIds = plan.desiredOrder;
           let lastStructure: ChapterStructure | null = null;
+          let queued = false;
+          let announced = false;
           for (let step = 0; step < plan.steps; step += 1) {
-            const response = await chaptersApi.move(chapterId, plan.direction);
-            lastStructure = response.structure;
-            completed += 1;
+            if (controller === null) {
+              const response = await chaptersApi.move(chapterId, plan.direction);
+              lastStructure = response.structure;
+              completed += 1;
+              continue;
+            }
+            const outcome = await controller.run<ChapterStructureResponse>({
+              kind: "moveChapter",
+              payload: { chapterId, direction: plan.direction },
+              idempotencyKey: newIdempotencyKey(),
+              run: () => chaptersApi.move(chapterId, plan.direction),
+            });
+            if (outcome.status === "failed") {
+              throw outcome.error;
+            }
+            if (outcome.status === "done") {
+              lastStructure = outcome.value.structure;
+              // Откат считает только реально применённые на сервере шаги:
+              // поставленный в очередь шаг сервер ещё не выполнял.
+              completed += 1;
+            } else {
+              queued = true;
+              queuedIds.push(outcome.record.id);
+              if (outcome.announced === true) {
+                announced = true;
+              }
+            }
           }
           if (lastStructure !== null) {
             applyChapterReordered(queryClient, lastStructure);
+          }
+          if (queued) {
+            if (!announced) {
+              notify({ text: DESK_LOCAL_SAVED_TOAST });
+            }
+          } else if (lastStructure !== null) {
             notify({
               text:
                 plan.direction === "up"
@@ -297,8 +337,20 @@ export function useChapterDropActions({
             });
           }
         } catch (failure) {
-          // Частичный сбой многошаговой перестановки откатываем обратными
-          // шагами, чтобы данные книги остались прежними (best effort).
+          // Частичный сбой: убираем шаги, вставшие в очередь (сервер их не
+          // применял), и откатываем только реально применённые шаги, чтобы
+          // данные книги остались прежними (best effort).
+          if (controller !== null && queuedIds.length > 0) {
+            try {
+              const queue = await controller.getQueue();
+              for (const id of queuedIds) {
+                await queue.remove(id);
+              }
+              void controller.refreshConflicts();
+            } catch {
+              // Очередь недоступна: запись останется до следующей попытки.
+            }
+          }
           let rollbackFailed = false;
           if (completed > 0 && direction !== null) {
             const opposite = direction === "up" ? "down" : "up";
@@ -353,11 +405,34 @@ export function useChapterDropActions({
       const requestKey = key;
       void (async () => {
         try {
-          const response = await chaptersApi.moveToBook(
-            chapterId,
-            targetBookId,
-            requestKey,
-          );
+          let response: MoveChapterToBookResponse;
+          const controller = offlineRef.current;
+          if (controller === null) {
+            response = await chaptersApi.moveToBook(
+              chapterId,
+              targetBookId,
+              requestKey,
+            );
+          } else {
+            const outcome = await controller.run<MoveChapterToBookResponse>({
+              kind: "moveChapter",
+              payload: { chapterId, targetBookId },
+              idempotencyKey: requestKey,
+              run: () =>
+                chaptersApi.moveToBook(chapterId, targetBookId, requestKey),
+            });
+            if (outcome.status === "queued") {
+              moveBookKeysRef.current.delete(inFlightKey);
+              if (outcome.announced !== true) {
+                notify({ text: DESK_LOCAL_SAVED_TOAST });
+              }
+              return;
+            }
+            if (outcome.status === "failed") {
+              throw outcome.error;
+            }
+            response = outcome.value;
+          }
           moveBookKeysRef.current.delete(inFlightKey);
           applyChapterMovedToBook(queryClient, response);
           notify({
@@ -395,11 +470,33 @@ export function useChapterDropActions({
       const requestKey = key;
       void (async () => {
         try {
-          const response: ChapterToSheetResponse = await chaptersApi.toSheet(
-            chapterId,
-            true,
-            requestKey,
-          );
+          let response: ChapterToSheetResponse;
+          const controller = offlineRef.current;
+          if (controller === null) {
+            response = await chaptersApi.toSheet(
+              chapterId,
+              true,
+              requestKey,
+            );
+          } else {
+            const outcome = await controller.run<ChapterToSheetResponse>({
+              kind: "chapterToSheet",
+              payload: { chapterId, removeChapter: true },
+              idempotencyKey: requestKey,
+              run: () => chaptersApi.toSheet(chapterId, true, requestKey),
+            });
+            if (outcome.status === "queued") {
+              toSheetKeysRef.current.delete(chapterId);
+              if (outcome.announced !== true) {
+                notify({ text: DESK_LOCAL_SAVED_TOAST });
+              }
+              return;
+            }
+            if (outcome.status === "failed") {
+              throw outcome.error;
+            }
+            response = outcome.value;
+          }
           toSheetKeysRef.current.delete(chapterId);
           applyChapterToSheetSuccess(queryClient, response, chapterId);
           notify({
@@ -414,13 +511,21 @@ export function useChapterDropActions({
               undoingRef.current.add(operationId);
               void (async () => {
                 try {
-                  const undoResponse = await attachmentsApi.undo(
+                  const outcome = await runOperationUndo(
+                    offlineRef.current,
+                    attachmentsApi,
                     operationId,
                     newIdempotencyKey(),
                   );
+                  if (outcome.status === "queued") {
+                    if (outcome.announced !== true) {
+                      notify({ text: DESK_LOCAL_SAVED_TOAST });
+                    }
+                    return;
+                  }
                   applyChapterToSheetUndo(
                     queryClient,
-                    undoResponse,
+                    outcome.response,
                     response.text.id,
                   );
                   notify({ text: ACTION_SHEET_TO_SHEET_UNDO_DONE_TOAST });

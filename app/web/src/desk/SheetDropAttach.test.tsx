@@ -8,7 +8,7 @@
  * `Idempotency-Key` без дублей, выбор главы первой книги через `cloud`,
  * пустая цель не создаёт сущностей и доступные без drag альтернативы.
  */
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -40,7 +40,13 @@ import {
   attachAddedToastText,
   attachNewChapterToastText,
 } from "./AttachPicker";
+import { InMemoryOutboxStorage } from "../offline/outbox";
 import { DeskScreen } from "./DeskScreen";
+import {
+  DESK_LOCAL_SAVED_TOAST,
+  DESK_OFFLINE_TOAST,
+  DESK_ONLINE_SENT_TOAST,
+} from "./offline";
 import { DESK_PATH } from "./paths";
 import {
   SHEET_OVERLAY_RAW,
@@ -52,6 +58,7 @@ import { targetForSheetDrop } from "./sheetDropActions";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+const OWNER_A = "v1-aaaaaaaaaaaaaaaa";
 
 function mockRect(
   element: Element,
@@ -71,8 +78,14 @@ function mockRect(
   vi.spyOn(element, "getBoundingClientRect").mockReturnValue(full);
 }
 
-function renderDesk(server: SheetDropFakeServer) {
-  const telegram = fakeTelegramWithBack(TEST_INIT_DATA);
+function renderDesk(
+  server: SheetDropFakeServer,
+  options: { readonly storage?: InMemoryOutboxStorage } = {},
+) {
+  const telegram: ReturnType<typeof fakeTelegramWithBack> = {
+    ...fakeTelegramWithBack(TEST_INIT_DATA),
+    ownerScope: OWNER_A,
+  };
   const client = new ApiClient({
     getInitData: () => TEST_INIT_DATA,
     fetchImpl: server.fetch as typeof fetch,
@@ -83,13 +96,34 @@ function renderDesk(server: SheetDropFakeServer) {
       <ApiClientProvider client={client}>
         <QueryClientProvider client={queryClient}>
           <MemoryRouter initialEntries={[DESK_PATH]}>
-            <DeskScreen />
+            <DeskScreen
+              {...(options.storage === undefined
+                ? {}
+                : {
+                    offlineEnvironment: {
+                      storage: options.storage,
+                      eventTarget: window,
+                    },
+                  })}
+            />
           </MemoryRouter>
         </QueryClientProvider>
       </ApiClientProvider>
     </TelegramProvider>,
   );
   return { ...result, queryClient, server };
+}
+
+function dispatchOffline(): void {
+  act(() => {
+    window.dispatchEvent(new Event("offline"));
+  });
+}
+
+function dispatchOnline(): void {
+  act(() => {
+    window.dispatchEvent(new Event("online"));
+  });
 }
 
 async function loadSheetCard(title: string): Promise<HTMLElement> {
@@ -430,9 +464,10 @@ describe("Drop листа: глава и книга", () => {
 });
 
 describe("Drop листа: ошибки, 409 и отсутствие дублей", () => {
-  it("409/сеть показывают русскую ошибку, не теряют лист и текст, повтор использует тот же Idempotency-Key", async () => {
+  it("409 показывает русскую ошибку, а сетевой обрыв сохраняет прикрепление в очередь и досылает его с тем же Idempotency-Key", async () => {
     const server = makeServer();
-    const { queryClient } = renderDesk(server);
+    const storage = new InMemoryOutboxStorage();
+    const { queryClient } = renderDesk(server, { storage });
     const source = await loadSheetCard("Поезд");
     fireEvent.click(screen.getByRole("button", { name: "Книги и главы" }));
     const chapterRow = await screen.findByRole("button", {
@@ -467,13 +502,24 @@ describe("Drop листа: ошибки, 409 и отсутствие дубле�
     const firstKey = server.attachCalls()[0]?.headers.get("Idempotency-Key");
     expect(firstKey).toMatch(UUID_PATTERN);
 
-    // Сетевая ошибка при повторе: тот же ключ, лист и текст на месте.
+    // Сетевой обрыв: операция уходит в офлайн-очередь с тем же ключом,
+    // лист остаётся в ленте до успешной синхронизации.
     server.attachError = null;
     server.attachFailOnce = true;
     dropSheetOn(source, chapterRow);
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Нет соединения с сервером. Проверьте сеть.",
-    );
+    expect(await screen.findByText(DESK_OFFLINE_TOAST)).toBeInTheDocument();
+    await waitFor(async () => {
+      expect(await storage.list(OWNER_A)).toHaveLength(1);
+    });
+    const queued = (await storage.list(OWNER_A))[0]!;
+    expect(queued.kind).toBe("attach");
+    expect(queued.ownerScope).toBe(OWNER_A);
+    expect(queued.idempotencyKey).toBe(firstKey);
+    expect(queued.payload).toEqual({
+      textId: DRAFT_TEXT_ID_1,
+      variant: "formatted",
+      target: { kind: "chapter", chapterId: CHAPTER_A1 },
+    });
     expect(server.attachCalls()).toHaveLength(2);
     expect(server.attachCalls()[1]?.headers.get("Idempotency-Key")).toBe(
       firstKey,
@@ -482,9 +528,11 @@ describe("Drop листа: ошибки, 409 и отсутствие дубле�
       server.base.items.some((item) => item.id === DRAFT_TEXT_ID_1),
     ).toBe(true);
 
-    // Успешный повтор с тем же ключом: абзацы дописаны один раз.
-    dropSheetOn(source, chapterRow);
-    await screen.findByText(attachAddedToastText("Начало"));
+    // Возврат сети досылает сохранённую операцию с тем же ключом: абзацы
+    // дописаны один раз, лист исчезает из ленты.
+    dispatchOnline();
+    expect(await screen.findByText(DESK_ONLINE_SENT_TOAST)).toBeInTheDocument();
+    expect(await storage.list(OWNER_A)).toHaveLength(0);
     const calls = server.attachCalls();
     expect(calls).toHaveLength(3);
     for (const call of calls) {
@@ -495,6 +543,9 @@ describe("Drop листа: ошибки, 409 и отсутствие дубле�
     expect(chapterText).toBe(
       "Первая строка.\n\nГотовый текст поезда.\n\nВторой абзац.",
     );
+    expect(
+      server.base.items.some((item) => item.id === DRAFT_TEXT_ID_1),
+    ).toBe(false);
   });
 
   it("повторный drop во время запроса и вторая цель не создают дублей, пустая цель не шлёт запрос", async () => {
@@ -559,8 +610,105 @@ describe("Drop листа: ошибки, 409 и отсутствие дубле�
   });
 });
 
+describe("Drop листа: офлайн-очередь", () => {
+  it("drop на главу при обрыве сети сохраняет attach в OutboxStorage, показывает локальное сохранение и досылает при возврате сети", async () => {
+    const server = makeServer();
+    const storage = new InMemoryOutboxStorage();
+    renderDesk(server, { storage });
+    const source = await loadSheetCard("Поезд");
+    fireEvent.click(screen.getByRole("button", { name: "Книги и главы" }));
+    const chapterRow = await screen.findByRole("button", {
+      name: "1. Начало",
+    });
+    dispatchOffline();
+    expect(await screen.findByText(DESK_OFFLINE_TOAST)).toBeInTheDocument();
+    dropSheetOn(source, chapterRow);
+    expect(await screen.findByText(DESK_LOCAL_SAVED_TOAST)).toBeInTheDocument();
+    await waitFor(async () => {
+      expect(await storage.list(OWNER_A)).toHaveLength(1);
+    });
+    const record = (await storage.list(OWNER_A))[0]!;
+    expect(record.kind).toBe("attach");
+    expect(record.ownerScope).toBe(OWNER_A);
+    expect(record.idempotencyKey).toMatch(UUID_PATTERN);
+    expect(record.payload).toEqual({
+      textId: DRAFT_TEXT_ID_1,
+      variant: "formatted",
+      target: { kind: "chapter", chapterId: CHAPTER_A1 },
+    });
+    expect(server.attachCalls()).toHaveLength(0);
+    expect(
+      server.base.items.some((item) => item.id === DRAFT_TEXT_ID_1),
+    ).toBe(true);
+
+    dispatchOnline();
+    expect(await screen.findByText(DESK_ONLINE_SENT_TOAST)).toBeInTheDocument();
+    const posts = server.attachCalls();
+    expect(posts).toHaveLength(1);
+    expect(posts[0]?.headers.get("Idempotency-Key")).toBe(
+      record.idempotencyKey,
+    );
+    expect(await storage.list(OWNER_A)).toHaveLength(0);
+    expect(server.chapterById(CHAPTER_A1)?.text).toBe(
+      "Первая строка.\n\nГотовый текст поезда.\n\nВторой абзац.",
+    );
+    expect(
+      server.base.items.some((item) => item.id === DRAFT_TEXT_ID_1),
+    ).toBe(false);
+  });
+
+  it("отмена прикрепления при сетевом сбое сохраняется в очередь как operationUndo и отправляется при возврате сети", async () => {
+    const server = makeServer();
+    const storage = new InMemoryOutboxStorage();
+    renderDesk(server, { storage });
+    const source = await loadSheetCard("Поезд");
+    fireEvent.click(screen.getByRole("button", { name: "Книги и главы" }));
+    const chapterRow = await screen.findByRole("button", {
+      name: "1. Начало",
+    });
+    dropSheetOn(source, chapterRow);
+    await screen.findByText(attachAddedToastText("Начало"));
+    const operationId = server.lastOperationId ?? "";
+    expect(operationId).toMatch(UUID_PATTERN);
+
+    // Сеть пропала в момент отмены: операция не теряется, а сохраняется
+    // в очереди с тем же ключом и досылается после возврата сети.
+    server.undoMode = "network";
+    fireEvent.click(
+      screen.getByRole("button", { name: ATTACH_TOAST_UNDO_LABEL }),
+    );
+    expect(await screen.findByText(DESK_OFFLINE_TOAST)).toBeInTheDocument();
+    await waitFor(async () => {
+      expect(await storage.list(OWNER_A)).toHaveLength(1);
+    });
+    const record = (await storage.list(OWNER_A))[0]!;
+    expect(record.kind).toBe("operationUndo");
+    expect(record.ownerScope).toBe(OWNER_A);
+    expect(record.idempotencyKey).toMatch(UUID_PATTERN);
+    expect(record.payload).toEqual({ operationId });
+    expect(server.undoCalls()).toHaveLength(1);
+    expect(server.undoCalls()[0]?.headers.get("Idempotency-Key")).toBe(
+      record.idempotencyKey,
+    );
+    expect(server.chapterById(CHAPTER_A1)?.text).toBe(
+      "Первая строка.\n\nГотовый текст поезда.\n\nВторой абзац.",
+    );
+
+    server.undoMode = null;
+    dispatchOnline();
+    expect(await screen.findByText(DESK_ONLINE_SENT_TOAST)).toBeInTheDocument();
+    const undos = server.undoCalls();
+    expect(undos).toHaveLength(2);
+    expect(undos[1]?.headers.get("Idempotency-Key")).toBe(
+      record.idempotencyKey,
+    );
+    expect(await storage.list(OWNER_A)).toHaveLength(0);
+    expect(server.chapterById(CHAPTER_A1)?.text).toBe("Первая строка.");
+  });
+});
+
 describe("Drop листа: ошибки newBook и cloud", () => {
-  it("newBook при 409 и сети не создаёт книгу, сохраняет лист и повторяет запрос с тем же ключом", async () => {
+  it("newBook при 409 и сетевом обрыве не создаёт книгу молча, сохраняет лист в очередь и досылает с тем же ключом", async () => {
     const server = new SheetDropFakeServer({
       books: [],
       chaptersByBook: new Map(),
@@ -572,7 +720,8 @@ describe("Drop листа: ошибки newBook и cloud", () => {
       formattedText: "Текст будущей книги.",
       formatStatus: "ready",
     });
-    renderDesk(server);
+    const storage = new InMemoryOutboxStorage();
+    renderDesk(server, { storage });
     const source = await loadSheetCard("Новая запись");
     const emptyCloud = screen.getByRole("button", { name: "Создать книгу" });
 
@@ -606,25 +755,28 @@ describe("Drop листа: ошибки newBook и cloud", () => {
       width: 300,
       height: 96,
     });
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Нет соединения с сервером. Проверьте сеть.",
-    );
+    expect(await screen.findByText(DESK_OFFLINE_TOAST)).toBeInTheDocument();
+    await waitFor(async () => {
+      expect(await storage.list(OWNER_A)).toHaveLength(1);
+    });
+    const queued = (await storage.list(OWNER_A))[0]!;
+    expect(queued.kind).toBe("attach");
+    expect(queued.idempotencyKey).toBe(firstKey);
+    expect(queued.payload).toMatchObject({ target: { kind: "newBook" } });
     expect(server.base.books).toHaveLength(0);
     expect(server.attachCalls()).toHaveLength(2);
     expect(server.attachCalls()[1]?.headers.get("Idempotency-Key")).toBe(
       firstKey,
     );
 
-    dropSheetOn(source, emptyCloud, {
-      left: 0,
-      top: 40,
-      width: 300,
-      height: 96,
-    });
-    await screen.findByText(
-      attachNewChapterToastText("Моя первая книга"),
-    );
+    dispatchOnline();
+    expect(await screen.findByText(DESK_ONLINE_SENT_TOAST)).toBeInTheDocument();
+    expect(await storage.list(OWNER_A)).toHaveLength(0);
     expect(server.base.books).toHaveLength(1);
+    expect(server.base.books[0]).toMatchObject({
+      title: "Моя первая книга",
+      isActive: true,
+    });
     expect(server.attachCalls()).toHaveLength(3);
     for (const call of server.attachCalls()) {
       expect(call.headers.get("Idempotency-Key")).toBe(firstKey);

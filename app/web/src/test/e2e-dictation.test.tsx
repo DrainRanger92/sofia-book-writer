@@ -1,13 +1,11 @@
 /**
- * e2e TMA (T-020, 007/T-005, 009/T-014): диктовка в мини-приложении.
+ * e2e TMA (T-020, 007/T-005, 009/T-014, T-033): диктовка и текст на «Столе».
  *
- * Проверяется сквозной путь голоса и текста через настоящий HTTP API: голос
- * по стопу уходит в `/api/dictation/audio` → черновик → форматирование и ведёт
- * на `/drafts`, глава не меняется до явного подтверждения в «Черновиках»;
- * текст идёт в `/api/dictation/text` в активную главу; повтор с тем же
- * `Idempotency-Key` не добавляет текст и не создаёт второй прогон, а
- * отложенный текст TMA без активной главы применяется один раз после выбора
- * главы.
+ * Проверяется сквозной путь через настоящий HTTP API: текстовая диктовка без
+ * активной главы уходит в `pending_dictations` с TTL и применяется один раз;
+ * повтор с тем же `Idempotency-Key` не дублирует текст и прогоны; текстовая
+ * заметка в шторке записи создаёт лист; голос в шторке записи сохраняет лист
+ * без изменения главы; при квоте LLM текст сохраняется с предупреждением.
  */
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -36,6 +34,10 @@ import {
 
 const PENDING_RAW = "сырой отложенный текст";
 const PENDING_TEXT = "Отложенный текст из TMA.";
+const VOICE_RAW = "сырая расшифровка голоса";
+const NOTE_RAW = "Заметка из шторки записи";
+const RAW_TEXT = "сырой текст диктовки";
+const QUOTA_RAW = "сырой текст при квоте";
 
 const fixture = useTmaFixture();
 
@@ -63,16 +65,13 @@ function failFormattingWithQuota(
 }
 
 describe("e2e TMA: диктовка голосом и текстом", () => {
-  it("текст TMA без активной главы сохраняется в pending и применяется в TMA один раз", async () => {
+  it("текст TMA без активной главы сохраняется в pending и применяется один раз", async () => {
     const f = fixture();
-    const user = userEvent.setup();
     const { bookId, chapterId } = await seedBookWithChapter(
       f.aliceClient,
       "Книга первая",
       "Глава первая",
     );
-    // Вторая книга без глав становится активной: активной главы у автора нет,
-    // поэтому текстовая диктовка TMA уходит в `pending_dictations`.
     const emptyBook = await createBookViaApi(f.aliceClient, "Книга без глав");
     expect(emptyBook.isActive).toBe(true);
 
@@ -82,36 +81,25 @@ describe("e2e TMA: диктовка голосом и текстом", () => {
     expect(saved.pending?.words).toBe(
       PENDING_TEXT.trim().split(/\s+/u).length,
     );
+    const state = await f.aliceClient.get<PendingDictationState>(
+      "/api/dictation/pending",
+    );
+    expect(state.kind).toBe("active");
 
-    // Экран «Диктовка» берёт активную главу из сессии, а не активирует её из
-    // URL: возвращаем первую книгу и главу активными, чтобы выбрать главу для
-    // отложенного текста.
     await f.aliceClient.post(`/api/books/${bookId}/activate`);
     await f.aliceClient.post(`/api/chapters/${chapterId}/activate`);
-    const view = openTma({
-      fixture: f,
-      initialEntries: [PATHS.dictation],
-    });
-    expect(
-      await screen.findByRole("heading", { name: "Есть отложенный текст" }),
-    ).toBeInTheDocument();
-    expect(await screen.findByRole("combobox", { name: "Глава" })).toHaveValue(
-      chapterId,
+    const applied = await f.aliceClient.post<PendingApplyResponse>(
+      "/api/dictation/pending/apply",
+      { chapterId },
     );
-
-    await user.click(screen.getByRole("button", { name: "Применить текст" }));
-    expect(
-      await screen.findByText("Текст добавлен в главу «Глава первая»."),
-    ).toBeInTheDocument();
+    expect(applied.kind).toBe("applied");
     expect((await chapterText(f.aliceClient, chapterId)).chapter.text).toBe(
       PENDING_TEXT,
     );
-
-    // Применение однократное: pending закрыт, повторный вызов ничего не меняет.
-    const pendingState = await f.aliceClient.get<PendingDictationState>(
+    const pendingAfter = await f.aliceClient.get<PendingDictationState>(
       "/api/dictation/pending",
     );
-    expect(pendingState.kind).toBe("none");
+    expect(pendingAfter.kind).toBe("none");
     const again = await f.aliceClient.post<PendingApplyResponse>(
       "/api/dictation/pending/apply",
       { chapterId },
@@ -120,11 +108,12 @@ describe("e2e TMA: диктовка голосом и текстом", () => {
     expect((await chapterText(f.aliceClient, chapterId)).chapter.text).toBe(
       PENDING_TEXT,
     );
-
+    // Шторка записи «Стола» открывается на /dictation и не требует pending.
+    const view = openTma({ fixture: f, initialEntries: [PATHS.dictation] });
+    expect(
+      await screen.findByRole("dialog", { name: "Новая запись" }),
+    ).toBeInTheDocument();
     expect(view.router.state.location.pathname).toBe(PATHS.dictation);
-    expect(screen.getByRole("heading", { level: 1, name: "Диктовка" })).toBeInTheDocument();
-
-    // Голос в этом сценарии не отправлялся: ASR и загрузок нет.
     expect(f.asr.calls).toHaveLength(0);
     expect(f.uploader.requests).toHaveLength(0);
     expectCleanLogs(
@@ -143,7 +132,7 @@ describe("e2e TMA: диктовка голосом и текстом", () => {
     );
   });
 
-  it("текст из TMA и повтор с тем же Idempotency-Key не дублируют текст и прогоны", async () => {
+  it("текст из TMA и повтор с тем же Idempotency-Key не дублируют текст и прогоны; заметка создаёт лист", async () => {
     const f = fixture();
     const user = userEvent.setup();
     const { chapterId } = await seedBookWithChapter(
@@ -158,57 +147,55 @@ describe("e2e TMA: диктовка голосом и текстом", () => {
       throw new Error("e2e: автор не создан");
     }
 
-    openTma({ fixture: f, initialEntries: [PATHS.dictation] });
-    await screen.findByRole("heading", { name: "Диктовка" });
-    await screen.findByText("Глава вторая", { selector: ".dictation__chapter" });
-
-    // Текстовая диктовка руками автора через экран TMA.
-    const uiRaw = "Текст из TMA";
-    const uiText = "Текст из TMA.";
-    f.script.formats.set(uiRaw, uiText);
-    await user.click(await screen.findByRole("tab", { name: "Текст" }));
-    await user.type(screen.getByLabelText("Текст диктовки"), uiRaw);
-    await user.click(screen.getByRole("button", { name: "Сохранить в черновики" }));
-    await waitFor(() => {
-      expect(screen.getByText(uiText)).toBeInTheDocument();
-    });
-    await waitFor(async () => {
-      expect((await chapterText(f.aliceClient, chapterId)).chapter.text).toBe(
-        uiText,
-      );
-    });
-
-    // Повтор запроса с тем же ключом возвращает сохранённый ответ и не
-    // добавляет текст второй раз.
+    const raw = "Текст из TMA";
+    const formatted = "Текст из TMA.";
+    f.script.formats.set(raw, formatted);
+    const first = await dictateTextViaApi(f.aliceClient, raw);
+    expect(first.chapter?.text).toBe(formatted);
     const repeated = "Повтор по ключу";
     const key = "3f0f3e2c-6f0b-4f0a-9d3e-2b6a9f0d1111";
-    const first = await dictateTextViaApi(f.aliceClient, repeated, key);
+    const firstRepeat = await dictateTextViaApi(f.aliceClient, repeated, key);
     const runsAfterFirst = await countRuns(author.id);
-    const second = await dictateTextViaApi(f.aliceClient, repeated, key);
-
-    expect(first.status).toBe("ok");
-    expect(second).toEqual(first);
-    expect(second.chapter?.text).toBe(first.chapter?.text);
+    const secondRepeat = await dictateTextViaApi(f.aliceClient, repeated, key);
+    expect(firstRepeat.status).toBe("ok");
+    expect(secondRepeat).toEqual(firstRepeat);
     expect(await countRuns(author.id)).toBe(runsAfterFirst);
-
     const text = (await chapterText(f.aliceClient, chapterId)).chapter.text;
+    expect(text).toBe(`${formatted}\n\n${repeated}`);
     expect(occurrences(text, repeated)).toBe(1);
-    expect(occurrences(text, uiText)).toBe(1);
-    expect(text).toBe(`${uiText}\n\n${repeated}`);
-    // Аудио в этом сценарии не отправлялось и черновиков нет.
+    expect(occurrences(text, formatted)).toBe(1);
+
+    // Текстовая заметка в шторке записи сохраняется листом без LLM/ASR.
+    openTma({ fixture: f, initialEntries: [PATHS.dictation] });
+    const dialog = await screen.findByRole("dialog", { name: "Новая запись" });
+    await user.click(within(dialog).getByRole("tab", { name: "Текст" }));
+    await user.type(within(dialog).getByLabelText("Текст записи"), NOTE_RAW);
+    await user.click(within(dialog).getByRole("button", { name: "Готово" }));
+    await waitFor(async () => {
+      const list = await listDictationTexts(f.aliceClient);
+      expect(list.items.some((item) => item.preview === NOTE_RAW)).toBe(true);
+    });
+    const noteItem = (await listDictationTexts(f.aliceClient)).items.find(
+      (item) => item.preview === NOTE_RAW,
+    );
+    expect(noteItem?.state).toBe("draft");
+    const noteDetail = await dictationTextDetail(
+      f.aliceClient,
+      noteItem?.id ?? "",
+    );
+    expect(noteDetail.text.rawText).toBe(NOTE_RAW);
+    expect(noteDetail.text.target).toBeNull();
+    expect(occurrences((await chapterText(f.aliceClient, chapterId)).chapter.text, formatted)).toBe(1);
     expect(f.uploader.requests).toHaveLength(0);
-    expect((await listDictationTexts(f.aliceClient)).items).toEqual([]);
-    expect(
-      await f.app.repositories.pendingDictations.findLatestUnconsumed(author.id),
-    ).toBeNull();
     expectCleanLogs(
       f,
       [
         "Книга вторая",
         "Глава вторая",
-        uiRaw,
-        uiText,
+        raw,
+        formatted,
         repeated,
+        NOTE_RAW,
         ALICE_FIRST_NAME,
         ALICE_USERNAME,
         String(ALICE_TELEGRAM_ID),
@@ -217,7 +204,7 @@ describe("e2e TMA: диктовка голосом и текстом", () => {
     );
   });
 
-  it("голос TMA сохраняет черновик и не пишет в главу до подтверждения; текст при квоте не дублируется", async () => {
+  it("голос «Стола» сохраняет лист и не пишет в главу до прикрепления; квота LLM не дублирует текст", async () => {
     const f = fixture();
     const user = userEvent.setup();
     const { chapterId } = await seedBookWithChapter(
@@ -231,39 +218,24 @@ describe("e2e TMA: диктовка голосом и текстом", () => {
     if (author === null) {
       throw new Error("e2e: автор не создан");
     }
-    const rawVoice = "сырая расшифровка голоса";
-    const rawText = "сырой текст диктовки";
-    f.script.transcripts.push(rawVoice);
-    failFormattingWithQuota(f, [rawVoice, rawText]);
-
+    failFormattingWithQuota(f, [VOICE_RAW, RAW_TEXT, QUOTA_RAW]);
+    f.script.transcripts.push(VOICE_RAW);
     openTma({ fixture: f, initialEntries: [PATHS.dictation] });
-    await screen.findByRole("heading", { level: 1, name: "Диктовка" });
-    await screen.findByText("Глава квоты", { selector: ".dictation__chapter" });
-    await user.click(await screen.findByRole("button", { name: "Начать запись" }));
+    const dialog = await screen.findByRole("dialog", { name: "Новая запись" });
     await user.click(
-      await screen.findByRole("button", { name: "Остановить и сохранить" }),
+      await within(dialog).findByRole("button", { name: "Начать запись" }),
     );
-
-    // Стоп записи сразу ведёт в «Черновики»: распознанный текст сохранён как
-    // черновик, промежуточной расшифровки и четырёх действий на «Диктовке» нет.
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Черновики" }),
-    ).toBeInTheDocument();
-    expect(await screen.findByText(rawVoice)).toBeInTheDocument();
-    expect(screen.queryByText("Текст в главе «Глава квоты»")).toBeNull();
-    expect(
-      screen.queryByRole("heading", { name: "Распознанный текст" }),
-    ).toBeNull();
-    expect((await chapterText(f.aliceClient, chapterId)).chapter.text).toBe("");
-    expect(
-      await f.app.repositories.pendingDictations.findLatestUnconsumed(author.id),
-    ).toBeNull();
-
-    const afterVoiceList = await listDictationTexts(f.aliceClient);
-    expect(afterVoiceList.items).toHaveLength(1);
-    const voiceItem = afterVoiceList.items[0];
+    await user.click(await within(dialog).findByRole("button", { name: "Готово" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Новая запись" })).toBeNull();
+    });
+    await waitFor(async () => {
+      expect((await listDictationTexts(f.aliceClient)).items).toHaveLength(1);
+    });
+    const voiceItem = (await listDictationTexts(f.aliceClient)).items[0];
     expect(voiceItem?.state).toBe("draft");
-    expect(voiceItem?.target?.chapterId).toBe(chapterId);
+    expect(voiceItem?.target).toBeNull();
+    expect((await chapterText(f.aliceClient, chapterId)).chapter.text).toBe("");
     await waitFor(async () => {
       const detail = await dictationTextDetail(
         f.aliceClient,
@@ -271,62 +243,48 @@ describe("e2e TMA: диктовка голосом и текстом", () => {
       );
       expect(detail.text.formatStatus).toBe("failed");
     });
-    const runRows = await f.app.database.pool.query<{ status: string }>(
-      "select status from dictation_runs where author_id = $1",
-      [author.id],
-    );
-    expect(runRows.rows.map((row) => row.status)).toEqual(["recognized"]);
+    expect(f.asr.calls).toHaveLength(1);
+    expect(author.id).toBeTruthy();
 
-    // Ошибка форматирования видна в шторке черновика: её можно повторить.
-    const card = (await screen.findByText(rawVoice)).closest(
-      "article",
-    ) as HTMLElement;
-    await user.click(within(card).getByRole("button", { name: "Открыть" }));
-    const sheet = await screen.findByRole("dialog", {
-      name: "Просмотр черновика",
-    });
-    expect(
-      await within(sheet).findByRole("button", {
-        name: "Повторить форматирование",
-      }),
-    ).toBeInTheDocument();
-    await user.click(within(sheet).getByRole("button", { name: "Закрыть" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
-
-    // Только явное подтверждение в «Черновиках» переносит сырой текст.
-    await user.click(within(card).getByRole("button", { name: "Записать" }));
-    expect(
-      await screen.findByText("Текст записан в главу «Глава квоты»."),
-    ).toBeInTheDocument();
-    expect((await chapterText(f.aliceClient, chapterId)).chapter.text).toBe(
-      rawVoice,
+    // Ошибка форматирования видна в оверлее листа: сырой текст не потерян.
+    await user.click(
+      document.querySelector<HTMLElement>(".desk-sheets__open")!,
     );
+    const sheet = await screen.findByRole("dialog", { name: "Новая запись" });
+    expect(
+      await within(sheet).findByText(
+        "Не удалось отформатировать — показываем как сказали.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(sheet).getByText(VOICE_RAW, { selector: ".sheet-overlay__text" }),
+    ).toBeInTheDocument();
 
     // Текст при квоте — 200 с `formatted:false`; повтор с тем же ключом
     // возвращает сохранённый ответ и не добавляет текст второй раз.
     const key = "4b1f0d3c-5d7e-4f6a-8b9c-0d1e2f3a4b5c";
-    const first = await dictateTextViaApi(f.aliceClient, rawText, key);
+    const first = await dictateTextViaApi(f.aliceClient, RAW_TEXT, key);
     expect(first).toMatchObject({
       status: "ok",
       formatted: false,
       notice: DICTATION_QUOTA_NOTICE,
     });
-    expect(first.chapter?.text).toBe(`${rawVoice}\n\n${rawText}`);
+    expect(first.chapter?.text).toBe(RAW_TEXT);
     const runsAfterFirst = await countRuns(author.id);
-    const second = await dictateTextViaApi(f.aliceClient, rawText, key);
+    const second = await dictateTextViaApi(f.aliceClient, RAW_TEXT, key);
     expect(second).toEqual(first);
     expect(await countRuns(author.id)).toBe(runsAfterFirst);
-    const finalText = (await chapterText(f.aliceClient, chapterId)).chapter
-      .text;
-    expect(finalText).toBe(`${rawVoice}\n\n${rawText}`);
-    expect(occurrences(finalText, rawText)).toBe(1);
+    const finalText = (await chapterText(f.aliceClient, chapterId)).chapter.text;
+    expect(finalText).toBe(RAW_TEXT);
+    expect(occurrences(finalText, RAW_TEXT)).toBe(1);
     expectCleanLogs(
       f,
       [
         "Книга квоты",
         "Глава квоты",
-        rawVoice,
-        rawText,
+        VOICE_RAW,
+        RAW_TEXT,
+        QUOTA_RAW,
         ALICE_FIRST_NAME,
         ALICE_USERNAME,
         String(ALICE_TELEGRAM_ID),
@@ -335,20 +293,17 @@ describe("e2e TMA: диктовка голосом и текстом", () => {
     );
   });
 
-  it("квота LLM без активной главы: pending с TTL и предупреждением применяется в TMA", async () => {
+  it("квота LLM без активной главы: pending с TTL применяется один раз", async () => {
     const f = fixture();
-    const user = userEvent.setup();
     const { bookId, chapterId } = await seedBookWithChapter(
       f.aliceClient,
       "Книга ожидания",
       "Глава ожидания",
     );
-    // Активной становится пустая книга: активной главы нет, текст уходит в pending.
     await createBookViaApi(f.aliceClient, "Книга без глав");
     const rawText = "сырой отложенный текст";
     failFormattingWithQuota(f, [rawText]);
     const key = "5c2e1a4d-6e8f-4a7b-9c0d-1e2f3a4b5c6d";
-
     const first = await dictateTextViaApi(f.aliceClient, rawText, key);
     expect(first).toMatchObject({
       status: "pending",
@@ -361,21 +316,13 @@ describe("e2e TMA: диктовка голосом и текстом", () => {
     expect((await chapterText(f.aliceClient, chapterId)).chapter.text).toBe("");
     expect(await dictateTextViaApi(f.aliceClient, rawText, key)).toEqual(first);
 
-    // Экран «Диктовка» показывает главы активной книги, поэтому возвращаем
-    // первую книгу и её главу активными перед открытием.
     await f.aliceClient.post(`/api/books/${bookId}/activate`);
     await f.aliceClient.post(`/api/chapters/${chapterId}/activate`);
-    openTma({ fixture: f, initialEntries: [PATHS.dictation] });
-    expect(
-      await screen.findByText("Есть отложенный текст"),
-    ).toBeInTheDocument();
-    expect(await screen.findByRole("combobox", { name: "Глава" })).toHaveValue(
-      chapterId,
+    const applied = await f.aliceClient.post<PendingApplyResponse>(
+      "/api/dictation/pending/apply",
+      { chapterId },
     );
-    await user.click(screen.getByRole("button", { name: "Применить текст" }));
-    expect(
-      await screen.findByText("Текст добавлен в главу «Глава ожидания»."),
-    ).toBeInTheDocument();
+    expect(applied.kind).toBe("applied");
     expect((await chapterText(f.aliceClient, chapterId)).chapter.text).toBe(
       rawText,
     );

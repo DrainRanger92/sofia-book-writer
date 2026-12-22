@@ -91,6 +91,11 @@ import {
 import { createOutboxQueue, type OutboxQueue } from "../offline/outbox-queue";
 import { useTelegram } from "../telegram/context";
 import {
+  isNetworkChunkCode,
+  useDeskOffline,
+  type DeskOffline,
+} from "./offline";
+import {
   CHUNK_QUEUE_SAVE_FAILED_MESSAGE,
   CHUNK_SEND_FAILED_MESSAGE,
   enqueueAudioChunk,
@@ -130,6 +135,8 @@ export const RECORD_RESTORE_FAILED_MESSAGE =
   "Не удалось восстановить запись. Попробуйте ещё раз.";
 export const RECORD_RESTORE_LOADING = "Восстанавливаем запись…";
 export const RECORD_CHUNK_FAILED_TITLE = "Не удалось отправить сегмент";
+export const RECORD_CHUNK_OFFLINE_SAVED_MESSAGE =
+  "Сегмент сохранён локально и отправится, когда появится сеть.";
 export const RECORD_RETRY_LABEL = "Повторить";
 export const RECORD_MICROPHONE_ERROR_MESSAGE = MICROPHONE_ACCESS_MESSAGE;
 
@@ -164,6 +171,10 @@ export interface RecordSheetFinishResult {
   readonly kind: "voice" | "text";
   /** Листы, созданные/закрытые этим «Готово» (для кэша ленты и тоста). */
   readonly sheets: readonly DictationTextDetail[];
+  /** Запись сохранена в офлайн-очереди и отправится при появлении сети. */
+  readonly queued?: boolean | undefined;
+  /** Тост офлайна уже показан переходом — локальный тост не нужен. */
+  readonly offlineAnnounced?: boolean | undefined;
 }
 
 type RecordMode = "voice" | "text";
@@ -255,6 +266,7 @@ export function RecordSheet(props: RecordSheetProps = {}): ReactNode {
     () => props.recorder ?? createSegmentRecorder(),
     [props.recorder],
   );
+  const offline = useDeskOffline();
   const ownerScope =
     props.ownerScope !== undefined
       ? props.ownerScope
@@ -265,6 +277,7 @@ export function RecordSheet(props: RecordSheetProps = {}): ReactNode {
       recorder={recorder}
       ownerScope={ownerScope}
       outbox={props.outbox}
+      offline={offline}
       onFinished={props.onFinished}
     />
   );
@@ -275,6 +288,7 @@ interface RecordSheetViewProps {
   readonly recorder: SegmentRecorder;
   readonly ownerScope: string | null;
   readonly outbox?: OutboxQueue | undefined;
+  readonly offline?: DeskOffline | null | undefined;
   readonly onFinished?: ((result: RecordSheetFinishResult) => void) | undefined;
 }
 
@@ -287,6 +301,7 @@ function RecordSheetView({
   recorder,
   ownerScope,
   outbox,
+  offline = null,
   onFinished,
 }: RecordSheetViewProps): ReactNode {
   const textareaId = useId();
@@ -347,6 +362,8 @@ function RecordSheetView({
   ownerScopeRef.current = ownerScope;
   const outboxPropRef = useRef<OutboxQueue | undefined>(outbox);
   outboxPropRef.current = outbox;
+  const offlineRef = useRef<DeskOffline | null | undefined>(offline);
+  offlineRef.current = offline;
   const outboxPromiseRef = useRef<Promise<OutboxQueue> | null>(null);
   const onFinishedRef = useRef(onFinished);
   onFinishedRef.current = onFinished;
@@ -448,6 +465,10 @@ function RecordSheetView({
     if (provided !== undefined) {
       return Promise.resolve(provided);
     }
+    const shared = offlineRef.current;
+    if (shared !== null && shared !== undefined) {
+      return shared.getQueue();
+    }
     if (outboxPromiseRef.current === null) {
       outboxPromiseRef.current = createOutboxQueue({
         ownerScope: ownerScopeRef.current,
@@ -545,7 +566,21 @@ function RecordSheetView({
           } else {
             blockedRef.current = true;
             if (outcome.error) {
-              setChunkErrorState(outcome.error);
+              const controller = offlineRef.current ?? null;
+              const offlineError =
+                controller !== null &&
+                isNetworkChunkCode(outcome.error.code);
+              if (offlineError) {
+                controller.reportNetworkError();
+              }
+              setChunkErrorState(
+                offlineError
+                  ? {
+                      code: outcome.error.code,
+                      message: RECORD_CHUNK_OFFLINE_SAVED_MESSAGE,
+                    }
+                  : outcome.error,
+              );
             }
           }
           return outcome;
@@ -1475,8 +1510,46 @@ function RecordSheetView({
     noteSendingRef.current = true;
     setNoteSending(true);
     setNoteError(null);
-    void apiRef.current.note(text, key).then(
-      (response: NoteResponse) => {
+    const finishNote = (response: NoteResponse): void => {
+      noteSendingRef.current = false;
+      noteAttemptRef.current = null;
+      if (mountedRef.current) {
+        setNoteSending(false);
+        setNoteText("");
+        setNoteError(null);
+        onFinishedRef.current?.({
+          kind: "text",
+          sheets: [response.text],
+        });
+      }
+    };
+    const failNote = (error: unknown): void => {
+      noteSendingRef.current = false;
+      if (mountedRef.current) {
+        setNoteSending(false);
+        setNoteError({
+          kind: "send",
+          message: describeError(error, RECORD_TEXT_SEND_FAILED_MESSAGE),
+        });
+      }
+    };
+    const controller = offlineRef.current ?? null;
+    if (controller === null) {
+      void apiRef.current.note(text, key).then(finishNote, failNote);
+      return;
+    }
+    void (async () => {
+      const outcome = await controller.run<NoteResponse>({
+        kind: "textNote",
+        payload: { text },
+        idempotencyKey: key,
+        run: () => apiRef.current.note(text, key),
+      });
+      if (outcome.status === "done") {
+        finishNote(outcome.value);
+        return;
+      }
+      if (outcome.status === "queued") {
         noteSendingRef.current = false;
         noteAttemptRef.current = null;
         if (mountedRef.current) {
@@ -1485,21 +1558,15 @@ function RecordSheetView({
           setNoteError(null);
           onFinishedRef.current?.({
             kind: "text",
-            sheets: [response.text],
+            sheets: [],
+            queued: true,
+            offlineAnnounced: outcome.announced === true,
           });
         }
-      },
-      (error: unknown) => {
-        noteSendingRef.current = false;
-        if (mountedRef.current) {
-          setNoteSending(false);
-          setNoteError({
-            kind: "send",
-            message: describeError(error, RECORD_TEXT_SEND_FAILED_MESSAGE),
-          });
-        }
-      },
-    );
+        return;
+      }
+      failNote(outcome.error);
+    })();
   }, [noteText]);
 
   const handleModeChange = useCallback(

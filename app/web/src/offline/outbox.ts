@@ -42,6 +42,7 @@ export const OUTBOX_KINDS = [
   "attach",
   "chapterToSheet",
   "moveChapter",
+  "operationUndo",
 ] as const;
 export type OutboxKind = (typeof OUTBOX_KINDS)[number];
 

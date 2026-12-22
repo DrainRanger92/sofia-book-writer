@@ -7,7 +7,7 @@
  * получает подсказку и не меняет данные. Всё это проверяется на том же
  * HTTP-сервере и тех же сервисах, что и TMA.
  */
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type {
@@ -24,6 +24,7 @@ import { PlanningError } from "../../../src/domain/errors.js";
 import { PATHS } from "../paths";
 import {
   chapterText,
+  chapterTextBlock,
   createBookViaApi,
   dictateTextViaApi,
   expectCleanLogs,
@@ -138,28 +139,32 @@ describe("e2e TMA: бот и мини-приложение", () => {
     if (alice === null) {
       throw new Error("e2e: автор не создан");
     }
-    // Действие TMA: автор вводит текст на экране диктовки, а не в боте.
+    // Действие TMA: текстовая диктовка в главу и заметка в шторке записи.
     f.script.formats.set(TMA_RAW, TMA_TEXT);
+    const dictated = await dictateTextViaApi(f.aliceClient, TMA_RAW);
+    expect(dictated.chapter?.text).toBe(TMA_TEXT);
+    const beforeNote = await counts(alice.id);
     const view = openTma({
       fixture: f,
       initialEntries: [PATHS.dictation],
     });
-    await screen.findByText(CHAPTER_TITLE, { selector: ".dictation__chapter" });
     await user.click(await screen.findByRole("tab", { name: "Текст" }));
-    await user.type(screen.getByLabelText("Текст диктовки"), TMA_RAW);
-    await user.click(screen.getByRole("button", { name: "Сохранить в черновики" }));
-    expect(
-      await screen.findByText(`Текст в главе «${CHAPTER_TITLE}»`),
-    ).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Текст записи"), "Заметка из TMA");
+    await user.click(screen.getByRole("button", { name: "Готово" }));
+    await waitFor(async () => {
+      const after = await counts(alice.id);
+      expect(after.texts).toBeGreaterThan(beforeNote.texts);
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
 
-    // Экран «Глава» показывает текст, созданный в мини-приложении.
+    // Оверлей главы показывает текст, созданный в мини-приложении.
     await view.router.navigate(PATHS.chapter(chapterId));
     expect(
-      await screen.findByRole("heading", { level: 2, name: CHAPTER_TITLE }),
+      await screen.findByRole("dialog", { name: CHAPTER_TITLE }),
     ).toBeInTheDocument();
-    expect(document.querySelector(".chapter-view__text")?.textContent).toBe(
-      TMA_TEXT,
-    );
+    expect(chapterTextBlock().textContent).toBe(TMA_TEXT);
 
     // `/start` — только текст и кнопка TMA: данные не меняются.
     const beforeStart = await counts(alice.id);
@@ -261,11 +266,9 @@ describe("e2e TMA: бот и мини-приложение", () => {
     view.unmount();
     openTma({ fixture: f, initialEntries: [PATHS.chapter(chapterId)] });
     expect(
-      await screen.findByRole("heading", { level: 2, name: CHAPTER_TITLE }),
+      await screen.findByRole("dialog", { name: CHAPTER_TITLE }),
     ).toBeInTheDocument();
-    expect(document.querySelector(".chapter-view__text")?.textContent).toBe(
-      textBeforeCallbacks,
-    );
+    expect(chapterTextBlock().textContent).toBe(textBeforeCallbacks);
     expect(f.messaging.documents).toHaveLength(0);
 
     // Логи бота, сервисов и access-лог без текста, имени и telegram id.

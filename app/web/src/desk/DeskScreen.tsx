@@ -8,7 +8,11 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useInRouterContext, useLocation } from "react-router-dom";
+import {
+  useInRouterContext,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
 import type {
   DictationTextDetailResponse,
   DictationTextsListResponse,
@@ -41,25 +45,32 @@ import {
 import { useAttachFlow, type AttachFlow } from "./attachFlow";
 import {
   AI_EDIT_OVERLAY_PREFIX,
+  AI_EDIT_OVERLAY_TITLE,
   ChapterOverlay,
   EXPORT_OVERLAY_TITLE,
+  aiEditOverlayId,
+  chapterOverlayId,
   parseAiEditOverlayTarget,
   parseChapterOverlayId,
   CHAPTER_OVERLAY_PREFIX,
 } from "./ChapterOverlay";
-import { AiEditOverlay } from "./AiEditOverlay";
+import {
+  AiEditOverlay,
+  parseAiEditPreviewOverlayId,
+  aiEditPreviewOverlayId,
+} from "./AiEditOverlay";
 import { DeskBooks } from "./DeskBooks";
 import {
   EXPORT_QUERY_OVERLAY_ID,
   ExportSheet,
   exportSheetOverlayId,
   parseExportOverlayTarget,
-  readExportPreselect,
 } from "./ExportSheet";
 import {
   DeskOverlayStack,
   useDeskOverlays,
   type DeskOverlayEntry,
+  type DeskRouteOverlay,
 } from "./DeskOverlayStack";
 import {
   RecordSheet,
@@ -68,31 +79,45 @@ import {
 } from "./RecordSheet";
 import {
   MANUAL_CHAPTER_OVERLAY_PREFIX,
+  MANUAL_CHAPTER_PARAGRAPH_TITLE,
+  MANUAL_CHAPTER_TITLE,
   ManualChapterEdit,
+  manualChapterOverlayId,
   parseManualChapterOverlayId,
 } from "./ManualChapterEdit";
-import { ManualSheetEdit } from "./ManualSheetEdit";
-import { DESK_SEARCH_PATH } from "./paths";
+import { MANUAL_SHEET_TITLE, ManualSheetEdit } from "./ManualSheetEdit";
+import { PATHS } from "../paths";
+import { readEditChapter } from "../lib/edit-chapter";
+import {
+  parseDeskRoute,
+  parseExportQuerySelection,
+  parseSearchQuery,
+} from "./routeState";
 import { putFinishedSheets } from "./sheetCache";
 import {
   resolveSheetVariant,
   type SheetTextVariant,
 } from "./sheetFormat";
-import {
-  readSearchQueryParam,
-  SEARCH_OVERLAY_ID,
-  SearchOverlay,
-} from "./SearchOverlay";
+import { SEARCH_OVERLAY_ID, SearchOverlay } from "./SearchOverlay";
 import { SheetOverlay } from "./SheetOverlay";
-import { SheetsRibbon } from "./SheetsRibbon";
+import { DESK_SHEET_FALLBACK_TITLE, SheetsRibbon } from "./SheetsRibbon";
 import {
   DeskDragProvider,
   useDeskDragController,
   useDeskDragging,
 } from "./drag/DeskDragContext";
 import { useChapterDropActions } from "./chapterDropActions";
+import {
+  DESK_LOCAL_SAVED_TOAST,
+  DeskOfflineProvider,
+  useDeskOffline,
+  type DeskOfflineEnvironment,
+} from "./offline";
+import { DeskOutboxConflictBar } from "./OutboxConflictBar";
 import { useSheetDropActions } from "./sheetDropActions";
 import type { OpenAttachPickerInput } from "./sheetDropActions";
+import type { VoiceRecorder } from "../media/recorder";
+import type { AudioUploader } from "../api/upload";
 
 export { DESK_TRAY_EMPTY, DESK_TRAY_LABEL } from "./SheetsRibbon";
 
@@ -135,6 +160,8 @@ export interface DeskScreenProps {
   readonly initialSheetsOpen?: boolean | undefined;
   /** Офлайн-плашка (T-032): слот под системной областью. */
   readonly offline?: boolean | undefined;
+  /** Инъекция офлайн-очереди (тесты/оболочка): хранилище, сеть, буфер. */
+  readonly offlineEnvironment?: DeskOfflineEnvironment | undefined;
   /** Текущий тост (T-015/T-032); таймер и очистку ведёт `ToastHost`. */
   readonly toast?: ToastMessage | null | undefined;
   readonly onToastDismiss?: ((id: string) => void) | undefined;
@@ -142,6 +169,10 @@ export interface DeskScreenProps {
   readonly recordSheetProps?:
     | Omit<RecordSheetProps, "onFinished">
     | undefined;
+  /** Инъекция порта записи для ИИ-правки (e2e): тот же `AiEditOverlay`. */
+  readonly aiEditRecorder?: VoiceRecorder | undefined;
+  /** Инъекция загрузчика голосовой инструкции ИИ-правки (e2e). */
+  readonly aiEditUploader?: AudioUploader | undefined;
 }
 
 /** Дословные подсказки пустого стола (design-system.md §2). */
@@ -340,6 +371,8 @@ function DeskScreenMain({
   sheetDeleteConfirm = null,
   chapterDeleteConfirm = null,
 }: DeskScreenMainProps): ReactNode {
+  const offlineController = useDeskOffline();
+  const offlineVisible = offline || (offlineController?.isOffline ?? false);
   const sessionApi = useSessionApi();
   const dictationTextsApi = useDictationTextsApi();
   const overlays = useDeskOverlays();
@@ -350,8 +383,6 @@ function DeskScreenMain({
     null,
   );
   const actionTriggerRef = useRef<HTMLElement | null>(null);
-  const handledExportQueryRef = useRef<string | null>(null);
-  const handledSearchLinkRef = useRef<string | null>(null);
 
   // Закрытие/открытие оверлея поверх «Стола» всегда очищает активный drag:
   // исходник восстанавливается, ghost и зоны исчезают, фокус не ломается.
@@ -373,28 +404,6 @@ function DeskScreenMain({
     [onSearchSeed, overlays],
   );
 
-  // Глубокая ссылка `/search?q=…` открывает оверлей поиска с начальным
-  // запросом. Повторно не открывается после закрытия, пока маршрут не
-  // сменится: ключ — строка query текущего перехода.
-  useEffect(() => {
-    if (pathname !== DESK_SEARCH_PATH) {
-      handledSearchLinkRef.current = null;
-      return;
-    }
-    if (handledSearchLinkRef.current === querySearch) {
-      return;
-    }
-    handledSearchLinkRef.current = querySearch;
-    onSearchSeed(readSearchQueryParam(querySearch));
-    if (overlays.isOpen(SEARCH_OVERLAY_ID)) {
-      return;
-    }
-    overlays.open(SEARCH_OVERLAY_ID, {
-      title: DESK_SEARCH_TITLE,
-      closeKind: "back",
-    });
-  }, [pathname, querySearch, onSearchSeed, overlays]);
-
   const openActionSheet = useCallback(
     (target: DeskActionTarget, trigger: HTMLElement | null): void => {
       if (trigger !== null && trigger.isConnected) {
@@ -409,31 +418,6 @@ function DeskScreenMain({
   const closeActionSheet = useCallback((): void => {
     setActionTarget(null);
   }, []);
-
-  // Предвыбор `/export?bookId=…&chapterId=…&sheetId=…`: переходный «Стол»
-  // открывает шторку «Отправить в чат» с целью из query (T-026); закрытие
-  // шторки не переоткрывает её, потому что строка query запоминается.
-  useEffect(() => {
-    if (handledExportQueryRef.current === querySearch) {
-      return;
-    }
-    handledExportQueryRef.current = querySearch;
-    const preselect = readExportPreselect(querySearch);
-    if (
-      preselect.bookId === null &&
-      preselect.chapterId === null &&
-      preselect.sheetId === null
-    ) {
-      return;
-    }
-    if (overlays.isOpen(EXPORT_QUERY_OVERLAY_ID)) {
-      return;
-    }
-    overlays.open(EXPORT_QUERY_OVERLAY_ID, {
-      title: EXPORT_OVERLAY_TITLE,
-      closeKind: "close",
-    });
-  }, [overlays, querySearch]);
 
   const sessionQuery = useQuery({
     queryKey: queryKeys.session,
@@ -463,7 +447,7 @@ function DeskScreenMain({
   const screenClasses = [
     "desk",
     "desk-screen",
-    offline ? "desk-screen--offline" : "",
+    offlineVisible ? "desk-screen--offline" : "",
     isDragging ? "desk-screen--dragging" : "",
   ]
     .filter((value) => value !== "")
@@ -587,8 +571,9 @@ function DeskScreenMain({
       </div>
 
       <div className="desk-slot" data-slot="offline" id="offlineBar">
-        <OfflineBanner visible={offline} />
+        <OfflineBanner visible={offlineVisible} />
       </div>
+      <DeskOutboxConflictBar />
       <div className="desk-slot" data-slot="toast" id="toast" />
       {typeof document !== "undefined"
         ? createPortal(
@@ -623,6 +608,169 @@ function DeskScreenMain({
       ) : null}
     </main>
   );
+}
+
+/**
+ * Синхронизация стека оверлеев с URL «Стола»: глубокие ссылки открывают
+ * соответствующий оверлей (и его родителя), не добавляя записей в историю.
+ */
+function DeskRouteOverlaySync({
+  pathname,
+  querySearch,
+  onNavigate,
+  onSearchSeed,
+}: {
+  readonly pathname: string;
+  readonly querySearch: string;
+  readonly onNavigate: (path: string) => void;
+  readonly onSearchSeed: (query: string) => void;
+}): ReactNode {
+  const { syncRouteStack } = useDeskOverlays();
+  // Стек оверлеев из URL: глубокие ссылки открывают соответствующее состояние
+  // без лишних редиректов, `syncRouteStack` не пишет новую запись истории.
+  useEffect(() => {
+    const route = parseDeskRoute(pathname, querySearch);
+    const goHome = (): void => {
+      onNavigate(PATHS.home);
+    };
+    const chapterLayer = (
+      chapterId: string,
+      onClose: () => void,
+    ): DeskRouteOverlay => ({
+      id: chapterOverlayId(chapterId),
+      title: "Глава",
+      closeKind: "back",
+      onClose,
+    });
+    const layers: DeskRouteOverlay[] = [];
+    switch (route.kind) {
+      case "home":
+      case "toc":
+      case "drafts":
+        break;
+      case "dictation":
+        layers.push({
+          id: "record",
+          title: DESK_RECORD_TITLE,
+          closeKind: "close",
+          onClose: goHome,
+        });
+        break;
+      case "chapter":
+        layers.push(chapterLayer(route.chapterId, goHome));
+        break;
+      case "chapterText": {
+        const chapterId = route.chapterId;
+        const parent = PATHS.chapter(chapterId);
+        layers.push(chapterLayer(chapterId, goHome));
+        layers.push({
+          id: manualChapterOverlayId(chapterId, route.paragraphIndex),
+          title:
+            route.paragraphIndex === undefined
+              ? MANUAL_CHAPTER_TITLE
+              : MANUAL_CHAPTER_PARAGRAPH_TITLE,
+          closeKind: "back",
+          onClose: () => {
+            onNavigate(parent);
+          },
+        });
+        break;
+      }
+      case "chapterEdit": {
+        const chapterId = route.chapterId;
+        const parent = PATHS.chapter(chapterId);
+        layers.push(chapterLayer(chapterId, goHome));
+        layers.push({
+          id: aiEditOverlayId(chapterId, route.paragraphIndex),
+          title: AI_EDIT_OVERLAY_TITLE,
+          closeKind: "back",
+          onClose: () => {
+            onNavigate(parent);
+          },
+        });
+        break;
+      }
+      case "editPreview": {
+        const chapterId = readEditChapter(route.editId);
+        if (chapterId !== null) {
+          // Закрытие главы после «Применить» должно вести на «Стол»:
+          // предпросмотр уже переводит на `/chapters/:id`, а слой главы
+          // остаётся под ним. Ссылка на тот же `/chapters/:id` оставляла бы
+          // URL глубокой ссылкой при закрытии оверлея.
+          layers.push(chapterLayer(chapterId, goHome));
+        }
+        layers.push({
+          id: aiEditPreviewOverlayId(route.editId),
+          title: AI_EDIT_OVERLAY_TITLE,
+          closeKind: "back",
+          onClose:
+            chapterId === null
+              ? goHome
+              : () => {
+                  onNavigate(PATHS.chapter(chapterId));
+                },
+        });
+        break;
+      }
+      case "sheet":
+        layers.push({
+          id: `sheet:${route.textId}`,
+          title: DESK_SHEET_FALLBACK_TITLE,
+          closeKind: "back",
+          onClose: goHome,
+        });
+        break;
+      case "sheetEdit": {
+        const textId = route.textId;
+        layers.push({
+          id: `sheet:${textId}`,
+          title: DESK_SHEET_FALLBACK_TITLE,
+          closeKind: "back",
+          onClose: goHome,
+        });
+        layers.push({
+          id: `manual-sheet:${textId}`,
+          title: MANUAL_SHEET_TITLE,
+          closeKind: "back",
+          onClose: () => {
+            onNavigate(PATHS.sheet(textId));
+          },
+        });
+        break;
+      }
+      case "export":
+        break;
+      case "search":
+        onSearchSeed(parseSearchQuery(querySearch));
+        break;
+    }
+    if (route.kind === "export") {
+      layers.push({
+        id: EXPORT_QUERY_OVERLAY_ID,
+        title: EXPORT_OVERLAY_TITLE,
+        closeKind: "close",
+        onClose: goHome,
+      });
+    } else if (parseExportQuerySelection(querySearch).hasAny) {
+      layers.push({
+        id: EXPORT_QUERY_OVERLAY_ID,
+        title: EXPORT_OVERLAY_TITLE,
+        closeKind: "close",
+        onClose: goHome,
+      });
+    }
+    if (route.kind === "search") {
+      layers.push({
+        id: SEARCH_OVERLAY_ID,
+        title: DESK_SEARCH_TITLE,
+        closeKind: "back",
+        onClose: goHome,
+      });
+    }
+    syncRouteStack(layers);
+  }, [pathname, querySearch, onNavigate, onSearchSeed, syncRouteStack]);
+
+  return null;
 }
 
 interface DeskScreenContentWrapperProps extends DeskScreenContentProps {
@@ -692,18 +840,41 @@ export function DeskScreen(props: DeskScreenProps): ReactNode {
   const search = typeof window === "undefined" ? "" : window.location.search;
   const pathname =
     typeof window === "undefined" ? "" : window.location.pathname;
+  const fallbackNavigate = (path: string): void => {
+    if (typeof window === "undefined") {
+      return;
+    }
+    try {
+      window.history.replaceState(window.history.state, "", path);
+    } catch {
+      // История недоступна — экран остаётся в текущем состоянии.
+    }
+  };
   return (
-    <DeskScreenImpl {...props} querySearch={search} pathname={pathname} />
+    <DeskScreenImpl
+      {...props}
+      querySearch={search}
+      pathname={pathname}
+      onNavigate={fallbackNavigate}
+    />
   );
 }
 
 function RouterDeskScreen(props: DeskScreenProps): ReactNode {
   const location = useLocation();
+  const navigate = useNavigate();
+  const onNavigate = useCallback(
+    (path: string): void => {
+      navigate(path, { replace: true });
+    },
+    [navigate],
+  );
   return (
     <DeskScreenImpl
       {...props}
       querySearch={location.search}
       pathname={location.pathname}
+      onNavigate={onNavigate}
     />
   );
 }
@@ -711,43 +882,121 @@ function RouterDeskScreen(props: DeskScreenProps): ReactNode {
 interface DeskScreenImplProps extends DeskScreenProps {
   readonly querySearch: string;
   readonly pathname: string;
+  readonly onNavigate: (path: string) => void;
 }
 
 function DeskScreenImpl({
   querySearch,
   pathname,
+  onNavigate,
   ...props
 }: DeskScreenImplProps): ReactNode {
-  const queryClient = useQueryClient();
-  const [booksOpen, setBooksOpen] = useState(props.initialBooksOpen ?? false);
-  const [bookFocusRequest, setBookFocusRequest] =
-    useState<BookFocusRequest | null>(null);
-  const bookFocusSeqRef = useRef(0);
-  const [sheetsOpen, setSheetsOpen] = useState(
-    props.initialSheetsOpen ?? false,
-  );
   const [internalToast, setInternalToast] = useState<ToastMessage | null>(null);
-  const sheetVariantsRef = useRef<Record<string, SheetTextVariant>>({});
-  const attachMetaRef = useRef(new Map<string, AttachMeta>());
   const toastSeqRef = useRef(0);
-  const searchInitialQueryRef = useRef(readSearchQueryParam(querySearch));
-
-  const setSearchSeed = useCallback((query: string): void => {
-    searchInitialQueryRef.current = query;
-  }, []);
-
-  const openBookFromSearch = useCallback((bookId: string): void => {
-    setBooksOpen(true);
-    bookFocusSeqRef.current += 1;
-    setBookFocusRequest({ bookId, nonce: bookFocusSeqRef.current });
-  }, []);
-
   const pushToast = useCallback((toast: Omit<ToastMessage, "id">): void => {
     toastSeqRef.current += 1;
     setInternalToast({
       id: `desk-toast-${String(toastSeqRef.current)}`,
       ...toast,
     });
+  }, []);
+  const handleToastDismiss = useCallback(
+    (id: string): void => {
+      if (props.toast?.id === id) {
+        props.onToastDismiss?.(id);
+      }
+      setInternalToast((current) => (current?.id === id ? null : current));
+    },
+    [props.onToastDismiss, props.toast],
+  );
+
+  // Провайдер офлайн-очереди оборачивает всё тело «Стола»: иначе хуки
+  // `useAttachFlow`/`useDeskOffline` ниже видят `null`, и drag-прикрепление
+  // при обрыве сети уходит напрямую в API вместо очереди (T-032).
+  return (
+    <DeskOfflineProvider
+      environment={props.offlineEnvironment}
+      onToast={pushToast}
+    >
+      <DeskScreenBody
+        {...props}
+        querySearch={querySearch}
+        pathname={pathname}
+        onNavigate={onNavigate}
+        pushToast={pushToast}
+        toast={props.toast ?? internalToast}
+        onToastDismiss={handleToastDismiss}
+      />
+    </DeskOfflineProvider>
+  );
+}
+
+interface DeskScreenBodyProps
+  extends Omit<DeskScreenImplProps, "toast" | "onToastDismiss"> {
+  readonly pushToast: (toast: Omit<ToastMessage, "id">) => void;
+  readonly toast: ToastMessage | null;
+  readonly onToastDismiss: (id: string) => void;
+}
+
+function DeskScreenBody({
+  querySearch,
+  pathname,
+  onNavigate,
+  pushToast,
+  toast,
+  onToastDismiss,
+  ...props
+}: DeskScreenBodyProps): ReactNode {
+  const queryClient = useQueryClient();
+  const initialRoute = parseDeskRoute(pathname, querySearch);
+  const [booksOpen, setBooksOpen] = useState(
+    props.initialBooksOpen ?? initialRoute.kind === "toc",
+  );
+  const [bookFocusRequest, setBookFocusRequest] =
+    useState<BookFocusRequest | null>(null);
+  const bookFocusSeqRef = useRef(0);
+  const [sheetsOpen, setSheetsOpen] = useState<boolean>(
+    props.initialSheetsOpen ?? initialRoute.kind === "drafts",
+  );
+  const sheetVariantsRef = useRef<Record<string, SheetTextVariant>>({});
+  const attachMetaRef = useRef(new Map<string, AttachMeta>());
+  const [searchInitialQuery, setSearchInitialQuery] = useState(() =>
+    parseSearchQuery(querySearch),
+  );
+  const previousRouteKindRef = useRef(initialRoute.kind);
+
+  const setSearchSeed = useCallback((query: string): void => {
+    setSearchInitialQuery(query);
+  }, []);
+
+  // Базовые зоны «Стола» по маршруту: `/toc` раскрывает список книг,
+  // `/drafts` — ленту «Листы», возврат браузером к `/` закрывает их. Возврат
+  // после завершения записи (`/dictation` → `/`) сохраняет ленту, открытую
+  // действием «Готово».
+  useEffect(() => {
+    const route = parseDeskRoute(pathname, querySearch);
+    const previous = previousRouteKindRef.current;
+    previousRouteKindRef.current = route.kind;
+    if (route.kind === "toc") {
+      setBooksOpen(true);
+      setSheetsOpen(false);
+    } else if (route.kind === "drafts") {
+      setSheetsOpen(true);
+      setBooksOpen(false);
+    } else if (
+      route.kind === "home" &&
+      (previous === "toc" || previous === "drafts")
+    ) {
+      setBooksOpen(false);
+      setSheetsOpen(false);
+    }
+  }, [pathname, querySearch]);
+
+
+  const openBookFromSearch = useCallback((bookId: string): void => {
+    setBooksOpen(true);
+    bookFocusSeqRef.current += 1;
+    setBookFocusRequest({ bookId, nonce: bookFocusSeqRef.current });
   }, []);
 
   const showToast = useCallback(
@@ -762,6 +1011,12 @@ function DeskScreenImpl({
 
   const handleRecordFinished = useCallback(
     (result: RecordSheetFinishResult): void => {
+      if (result.queued === true) {
+        if (result.offlineAnnounced !== true) {
+          showToast(DESK_LOCAL_SAVED_TOAST);
+        }
+        return;
+      }
       const cached = queryClient.getQueryData<DictationTextsListResponse>(
         dictationTextsListQueryKey(""),
       );
@@ -812,6 +1067,9 @@ function DeskScreenImpl({
             onAttached={(result, target) => {
               completeAttach(result, { textId, target });
             }}
+            onQueued={() => {
+              showToast(DESK_LOCAL_SAVED_TOAST);
+            }}
           />
         );
       }
@@ -859,7 +1117,21 @@ function DeskScreenImpl({
             chapterId={target.chapterId}
             overlayId={entry.id}
             paragraphIndex={target.paragraphIndex}
+            recorder={props.aiEditRecorder}
+            uploader={props.aiEditUploader}
             pushToast={pushToast}
+            onNavigate={onNavigate}
+          />
+        );
+      }
+      const previewEditId = parseAiEditPreviewOverlayId(entry.id);
+      if (previewEditId !== null) {
+        return (
+          <AiEditOverlay
+            editId={previewEditId}
+            overlayId={entry.id}
+            pushToast={pushToast}
+            onNavigate={onNavigate}
           />
         );
       }
@@ -877,7 +1149,8 @@ function DeskScreenImpl({
         case SEARCH_OVERLAY_ID:
           return (
             <SearchOverlay
-              initialQuery={searchInitialQueryRef.current}
+              key={searchInitialQuery}
+              initialQuery={searchInitialQuery}
               onOpenBook={openBookFromSearch}
             />
           );
@@ -901,24 +1174,24 @@ function DeskScreenImpl({
       completeAttach,
       handleRecordFinished,
       openBookFromSearch,
+      props.aiEditRecorder,
+      props.aiEditUploader,
       props.recordSheetProps,
+      onNavigate,
       pushToast,
+      searchInitialQuery,
       showToast,
     ],
   );
 
-  const handleToastDismiss = useCallback(
-    (id: string): void => {
-      if (props.toast?.id === id) {
-        props.onToastDismiss?.(id);
-      }
-      setInternalToast((current) => (current?.id === id ? null : current));
-    },
-    [props.onToastDismiss, props.toast],
-  );
-
   return (
     <DeskOverlayStack renderOverlay={renderOverlay}>
+      <DeskRouteOverlaySync
+        pathname={pathname}
+        querySearch={querySearch}
+        onNavigate={onNavigate}
+        onSearchSeed={setSearchSeed}
+      />
       <DeskScreenContent
         {...props}
         attachFlow={attachFlow}
@@ -934,8 +1207,8 @@ function DeskScreenImpl({
           setSheetsOpen((open) => !open);
         }}
         onSearchSeed={setSearchSeed}
-        toast={props.toast ?? internalToast}
-        onToastDismiss={handleToastDismiss}
+        toast={toast}
+        onToastDismiss={onToastDismiss}
       />
     </DeskOverlayStack>
   );

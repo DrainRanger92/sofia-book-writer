@@ -20,14 +20,15 @@ import {
 } from "./desk-actions-fakes";
 import { testChapter } from "./drafts-fakes";
 import { DeskScreen } from "../desk/DeskScreen";
+import type { DeskOfflineEnvironment } from "../desk/offline";
 import { DESK_PATH } from "../desk/paths";
 
 export const ACTION_CHAPTER_A3 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3";
+export const TEST_OWNER_SCOPE = "v1-chapter-drop-owner";
 export const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 export const UNAVAILABLE = "Сервис временно недоступен.";
 export const CONFLICT_MESSAGE = "Глава уже изменилась. Попробуйте ещё раз.";
-export const NETWORK_MESSAGE = "Нет соединения с сервером. Проверьте сеть.";
 
 export interface SimpleRect {
   readonly left: number;
@@ -50,8 +51,14 @@ export function makeServer(): DeskActionFakeServer {
   return new DeskActionFakeServer({ books, chaptersByBook });
 }
 
-export function renderDesk(server: DeskActionFakeServer) {
-  const telegram = fakeTelegramWithBack(TEST_INIT_DATA);
+export function renderDesk(
+  server: DeskActionFakeServer,
+  offlineEnvironment?: DeskOfflineEnvironment,
+) {
+  const telegram = {
+    ...fakeTelegramWithBack(TEST_INIT_DATA),
+    ownerScope: TEST_OWNER_SCOPE,
+  };
   const client = new ApiClient({
     getInitData: () => TEST_INIT_DATA,
     fetchImpl: server.fetch as typeof fetch,
@@ -62,7 +69,7 @@ export function renderDesk(server: DeskActionFakeServer) {
       <ApiClientProvider client={client}>
         <QueryClientProvider client={queryClient}>
           <MemoryRouter initialEntries={[DESK_PATH]}>
-            <DeskScreen />
+            <DeskScreen offlineEnvironment={offlineEnvironment} />
           </MemoryRouter>
         </QueryClientProvider>
       </ApiClientProvider>

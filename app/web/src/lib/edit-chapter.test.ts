@@ -1,8 +1,11 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   forgetEditChapter,
+  forgetEditScope,
   readEditChapter,
+  readEditScope,
   rememberEditChapter,
+  rememberEditScope,
 } from "./edit-chapter";
 
 const EDIT_ID = "44444444-4444-4444-8444-444444444444";
@@ -73,5 +76,83 @@ describe("подсказка главы для правки", () => {
     expect(readEditChapter(editId(0))).toBe(CHAPTER_ID);
     expect(readEditChapter(editId(20))).toBe(CHAPTER_ID);
     expect(readEditChapter(editId(1))).toBeNull();
+  });
+});
+
+/**
+ * Область правки рядом с `editId` (T-015, T-033): после перезагрузки
+ * `/edits/:editId` отказ возвращает к инструкции с тем же `?paragraph=N`.
+ */
+describe("область правки для возврата к инструкции", () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+  });
+
+  it("запоминает абзац и всю главу без абзаца", () => {
+    rememberEditScope(EDIT_ID, 2);
+    expect(readEditScope(EDIT_ID)).toEqual({ paragraphIndex: 2 });
+    rememberEditScope(EDIT_ID, undefined);
+    expect(readEditScope(EDIT_ID)).toEqual({ paragraphIndex: null });
+    rememberEditScope(EDIT_ID, 0);
+    expect(readEditScope(EDIT_ID)).toEqual({ paragraphIndex: 0 });
+  });
+
+  it("не принимает невалидный id и испорченное значение", () => {
+    expect(readEditScope("not-a-uuid")).toBeNull();
+    rememberEditScope("not-a-uuid", 1);
+    expect(readEditScope(EDIT_ID)).toBeNull();
+
+    sessionStorage.setItem(
+      `sofia.edit.scope.${EDIT_ID}`,
+      "{не json",
+    );
+    expect(readEditScope(EDIT_ID)).toBeNull();
+    sessionStorage.setItem(
+      `sofia.edit.scope.${EDIT_ID}`,
+      JSON.stringify({ paragraphIndex: -1 }),
+    );
+    expect(readEditScope(EDIT_ID)).toBeNull();
+    sessionStorage.setItem(
+      `sofia.edit.scope.${EDIT_ID}`,
+      JSON.stringify({ paragraphIndex: 1.5 }),
+    );
+    expect(readEditScope(EDIT_ID)).toBeNull();
+    sessionStorage.setItem(
+      `sofia.edit.scope.${EDIT_ID}`,
+      JSON.stringify({ other: 1 }),
+    );
+    expect(readEditScope(EDIT_ID)).toBeNull();
+  });
+
+  it("удаляет область после решения и не падает при недоступном хранилище", () => {
+    rememberEditScope(EDIT_ID, 1);
+    forgetEditScope(EDIT_ID);
+    expect(readEditScope(EDIT_ID)).toBeNull();
+    forgetEditScope("not-a-uuid");
+
+    const setItem = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new Error("storage unavailable");
+      });
+    const getItem = vi
+      .spyOn(Storage.prototype, "getItem")
+      .mockImplementation(() => {
+        throw new Error("storage unavailable");
+      });
+    const removeItem = vi
+      .spyOn(Storage.prototype, "removeItem")
+      .mockImplementation(() => {
+        throw new Error("storage unavailable");
+      });
+    try {
+      expect(() => rememberEditScope(EDIT_ID, 1)).not.toThrow();
+      expect(readEditScope(EDIT_ID)).toBeNull();
+      expect(() => forgetEditScope(EDIT_ID)).not.toThrow();
+    } finally {
+      setItem.mockRestore();
+      getItem.mockRestore();
+      removeItem.mockRestore();
+    }
   });
 });

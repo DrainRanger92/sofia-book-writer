@@ -1,10 +1,11 @@
 /**
- * e2e TMA (009/T-017, 010/T-007): единое «Оглавление» на настоящем HTTP API.
+ * e2e TMA (009/T-017, 010/T-007, T-033): список книг и глав «Стола» на
+ * настоящем HTTP API.
  *
  * Проверяются создание и переименование книги (`PATCH /api/books/:id`),
- * пустые состояния книг и глав, добавление/переименование/перемещение/выбор
- * и удаление глав и книг через шторку действий и инлайн-подтверждение, а также
- * обновление активной книги. Внешние порты, сеть и токены не используются.
+ * добавление/переименование/перемещение глав, активация книги открытием её
+ * главы, удаление глав и книг с подтверждением и пустое облачко. Внешние
+ * порты, сеть и токены не используются.
  */
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -30,61 +31,68 @@ import {
 
 const fixture = useTmaFixture();
 
-const EMPTY_CHAPTERS_MESSAGE =
-  "В этой книге пока нет глав — добавьте первую, чтобы начать диктовку.";
+const EMPTY_BOOK_META = "пока без глав";
 
-function bookRow(title: string): HTMLElement {
-  const rows = screen
-    .getAllByText(title)
-    .map((node) => node.closest("li"))
-    .filter((row): row is HTMLLIElement => row !== null);
-  if (rows.length === 0) {
-    throw new Error(`e2e: не найдена карточка книги «${title}»`);
-  }
-  return rows[0]!;
+function bookCards(): HTMLElement[] {
+  return Array.from(document.querySelectorAll<HTMLElement>(".desk-book"));
 }
 
-function chapterRow(title: string): HTMLElement {
-  const rows = screen
-    .getAllByText(title)
-    .map((node) => node.closest("li.chapter"))
-    .filter((row): row is HTMLLIElement => row !== null);
-  if (rows.length === 0) {
-    throw new Error(`e2e: не найдена строка главы «${title}»`);
+function bookCard(title: string): HTMLElement {
+  const card = bookCards().find(
+    (node) => node.querySelector(".desk-book__title")?.textContent === title,
+  );
+  if (card === undefined) {
+    throw new Error(`e2e: не найдена карточка книги «${title}»`);
   }
-  return rows[0]!;
+  return card;
+}
+
+function bookTitlesInOrder(): string[] {
+  return bookCards().map(
+    (card) => card.querySelector(".desk-book__title")?.textContent ?? "",
+  );
 }
 
 function chapterTitlesInOrder(): string[] {
-  return Array.from(document.querySelectorAll(".chapter__title")).map(
-    (node) => node.textContent ?? "",
+  return Array.from(
+    document.querySelectorAll(".desk-book__chapter-title"),
+  ).map((node) => node.textContent ?? "");
+}
+
+function chapterButtons(): HTMLButtonElement[] {
+  return Array.from(
+    document.querySelectorAll<HTMLButtonElement>(".desk-book__chapter"),
   );
 }
 
-function bookActiveBadge(title: string): HTMLElement | null {
-  return bookRow(title).querySelector<HTMLElement>(
-    ".book__head .theme-active-badge",
-  );
+function openBookList(): void {
+  const cloud = document.querySelector<HTMLElement>(".desk-cloud");
+  if (cloud === null) {
+    throw new Error("e2e: облачко книги не отрисовано");
+  }
+  if (document.getElementById("booklist")?.hasAttribute("hidden") === true) {
+    fireEvent.click(cloud);
+  }
 }
 
 function openBookActions(title: string): HTMLElement {
-  const heading = within(bookRow(title)).getByRole("heading", {
-    level: 2,
-    name: title,
+  const head = bookCard(title).querySelector<HTMLElement>(".desk-book__head");
+  if (head === null) {
+    throw new Error(`e2e: нет заголовка книги «${title}»`);
+  }
+  fireEvent.contextMenu(head, { button: 2 });
+  return screen.getByRole("dialog", { name: "Название и действия" });
+}
+
+function openChapterActions(position: number, title: string): HTMLElement {
+  const button = screen.getByRole("button", {
+    name: `${position}. ${title}`,
   });
-  fireEvent.contextMenu(heading, { button: 2 });
-  return screen.getByRole("dialog", { name: title });
+  fireEvent.contextMenu(button, { button: 2 });
+  return screen.getByRole("dialog", { name: "Название и действия" });
 }
 
-function openChapterActions(title: string): HTMLElement {
-  fireEvent.contextMenu(
-    within(chapterRow(title)).getByRole("button"),
-    { button: 2 },
-  );
-  return screen.getByRole("dialog", { name: title });
-}
-
-describe("e2e TMA: «Оглавление»", () => {
+describe("e2e TMA: список книг и глав «Стола»", () => {
   it("создаёт книгу, переименовывает её через PATCH, добавляет и переименовывает главы, перемещает и выбирает активную", async () => {
     const f = fixture();
     const user = userEvent.setup();
@@ -95,13 +103,18 @@ describe("e2e TMA: «Оглавление»", () => {
     openTma({ fixture: f, client, initialEntries: [PATHS.toc] });
 
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Оглавление" }),
+      await screen.findByRole("main", { name: "Стол" }),
     ).toBeInTheDocument();
-    expect(await screen.findByText("У вас пока нет книг")).toBeInTheDocument();
-    expect(screen.getByText("0 книг")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(document.getElementById("booklist")).not.toHaveAttribute("hidden");
+    });
+    const emptyCloud = await screen.findByRole("button", {
+      name: "Создать книгу",
+    });
+    expect(emptyCloud).toHaveClass("desk-cloud", "desk-cloud--empty");
 
-    // Пустое состояние книги: создание через форму «Новая книга».
-    await user.click(screen.getByRole("button", { name: "Новая книга" }));
+    // Пустое состояние: создание книги через форму «Новая книга».
+    await user.click(emptyCloud);
     const newBookDialog = await screen.findByRole("dialog", {
       name: "Новая книга",
     });
@@ -116,45 +129,29 @@ describe("e2e TMA: «Оглавление»", () => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
     await waitFor(() => {
-      expect(bookRow("Роман")).toBeInTheDocument();
+      expect(bookCard("Роман")).toBeInTheDocument();
     });
-    expect(await screen.findByText(EMPTY_CHAPTERS_MESSAGE)).toBeInTheDocument();
-    expect(within(bookRow("Роман")).getByText("Пока без глав")).toBeInTheDocument();
-    expect(screen.getByText("1 книга")).toBeInTheDocument();
-    expect(bookActiveBadge("Роман")).toHaveTextContent("Активная");
+    expect(bookCard("Роман").querySelector(".desk-book__meta")).toHaveTextContent(
+      EMPTY_BOOK_META,
+    );
+    expect(document.querySelector(".desk-cloud__title")).toHaveTextContent("Роман");
 
-    // Переименование книги: шторка действий → форма → PATCH /api/books/:id.
-    const bookActions = openBookActions("Роман");
-    expect(
-      within(bookActions).getByRole("button", { name: "Переименовать" }),
-    ).toBeInTheDocument();
-    expect(
-      within(bookActions).getByRole("button", { name: "Удалить" }),
-    ).toBeInTheDocument();
-    await user.click(
-      within(bookActions).getByRole("button", { name: "Переименовать" }),
-    );
-    const renameBookDialog = await screen.findByRole("dialog", {
-      name: "Переименовать книгу",
-    });
-    const bookTitleInput = within(renameBookDialog).getByLabelText(
-      "Новое название книги",
-    );
+    // Переименование книги: шторка действий → поле названия → PATCH.
+    let bookActions = openBookActions("Роман");
+    const bookTitleInput = within(bookActions).getByLabelText("Название");
     expect(bookTitleInput).toHaveValue("Роман");
     await user.clear(bookTitleInput);
     await user.type(bookTitleInput, "Роман новый");
     await user.click(
-      within(renameBookDialog).getByRole("button", { name: "Сохранить" }),
+      within(bookActions).getByRole("button", { name: "Сохранить" }),
     );
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
     await waitFor(() => {
-      expect(bookRow("Роман новый")).toBeInTheDocument();
+      expect(bookCard("Роман новый")).toBeInTheDocument();
     });
-    await waitFor(() => {
-      expect(screen.queryByText("Роман")).toBeNull();
-    });
+    expect(screen.queryByText("Роман")).toBeNull();
 
     const booksAfterRename = await f.aliceClient.get<BooksResponse>(
       "/api/books",
@@ -169,11 +166,11 @@ describe("e2e TMA: «Оглавление»", () => {
     );
     expect(patchBook?.status).toBe(200);
 
-    // Три главы через форму добавления; новая глава сразу становится активной.
+    // Три главы через форму «Добавить главу»; новая глава сразу активна.
     for (const title of ["Начало", "Середина", "Финал"]) {
-      const row = bookRow("Роман новый");
+      const card = bookCard("Роман новый");
       await user.click(
-        within(row).getByRole("button", { name: "Добавить главу" }),
+        within(card).getByRole("button", { name: "＋ Новая глава" }),
       );
       const chapterDialog = await screen.findByRole("dialog", {
         name: "Добавить главу",
@@ -188,47 +185,38 @@ describe("e2e TMA: «Оглавление»", () => {
       await waitFor(() => {
         expect(screen.queryByRole("dialog")).toBeNull();
       });
-      expect(await screen.findByText(title)).toBeInTheDocument();
-    }
-    expect(chapterTitlesInOrder()).toEqual(["Начало", "Середина", "Финал"]);
-    expect(
-      within(chapterRow("Финал")).getByText("Активная"),
-    ).toBeInTheDocument();
-    expect(
-      within(bookRow("Роман новый")).getByText("3 главы · 0 слов"),
-    ).toBeInTheDocument();
-
-    // Переименование главы через шторку действий.
-    const chapterActions = openChapterActions("Начало");
-    for (const label of ["Переименовать", "Удалить", "Выше", "Ниже"]) {
       expect(
-        within(chapterActions).getByRole("button", { name: label }),
+        await screen.findByRole("button", {
+          name: new RegExp(title, "u"),
+        }),
       ).toBeInTheDocument();
     }
-    expect(
-      within(chapterActions).queryByRole("button", {
-        name: "Сделать активной",
-      }),
-    ).toBeNull();
-    await user.click(
-      within(chapterActions).getByRole("button", { name: "Переименовать" }),
+    expect(chapterTitlesInOrder()).toEqual(["Начало", "Середина", "Финал"]);
+    let structure = await f.aliceClient.get<ChapterStructure>(
+      `/api/books/${book?.id ?? ""}/chapters`,
     );
-    const renameChapterDialog = await screen.findByRole("dialog", {
-      name: "Переименовать главу",
-    });
-    const chapterTitleInput = within(renameChapterDialog).getByLabelText(
-      "Новое название главы",
-    );
+    expect(structure.activeChapterId).toBe(structure.chapters[2]?.id);
+
+    // Переименование главы через шторку действий.
+    bookActions = openChapterActions(1, "Начало");
+    for (const label of ["Выше", "Ниже", "В книгу…", "Вернуть в листы", "Удалить"]) {
+      expect(
+        within(bookActions).getByRole("button", { name: label }),
+      ).toBeInTheDocument();
+    }
+    const chapterTitleInput = within(bookActions).getByLabelText("Название");
     expect(chapterTitleInput).toHaveValue("Начало");
     await user.clear(chapterTitleInput);
     await user.type(chapterTitleInput, "Пролог");
     await user.click(
-      within(renameChapterDialog).getByRole("button", { name: "Сохранить" }),
+      within(bookActions).getByRole("button", { name: "Сохранить" }),
     );
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
-    expect(await screen.findByText("Пролог")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "1. Пролог" }),
+    ).toBeInTheDocument();
     expect(chapterTitlesInOrder()).toEqual(["Пролог", "Середина", "Финал"]);
     expect(
       requests.some(
@@ -239,30 +227,9 @@ describe("e2e TMA: «Оглавление»", () => {
       ),
     ).toBe(true);
 
-    // Перемещение «выше»/«ниже»: позиции 0…N-1 и границы списка.
+    // Перемещение «ниже»/«выше»: позиции 0…N-1 и границы через тосты.
     const bookId = book?.id ?? "";
-    let moveActions = openChapterActions("Пролог");
-    expect(
-      within(moveActions).getByRole("button", { name: "Выше" }),
-    ).toBeDisabled();
-    expect(
-      within(moveActions).getByRole("button", { name: "Ниже" }),
-    ).toBeEnabled();
-    fireEvent.keyDown(document, { key: "Escape" });
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).toBeNull();
-    });
-
-    moveActions = openChapterActions("Финал");
-    expect(
-      within(moveActions).getByRole("button", { name: "Ниже" }),
-    ).toBeDisabled();
-    fireEvent.keyDown(document, { key: "Escape" });
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).toBeNull();
-    });
-
-    moveActions = openChapterActions("Пролог");
+    let moveActions = openChapterActions(1, "Пролог");
     await user.click(
       within(moveActions).getByRole("button", { name: "Ниже" }),
     );
@@ -272,15 +239,12 @@ describe("e2e TMA: «Оглавление»", () => {
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
-    let structure = await f.aliceClient.get<ChapterStructure>(
+    structure = await f.aliceClient.get<ChapterStructure>(
       `/api/books/${bookId}/chapters`,
     );
     expect(structure.chapters.map((entry) => entry.position)).toEqual([0, 1, 2]);
 
-    moveActions = openChapterActions("Пролог");
-    expect(
-      within(moveActions).getByRole("button", { name: "Выше" }),
-    ).toBeEnabled();
+    moveActions = openChapterActions(2, "Пролог");
     await user.click(
       within(moveActions).getByRole("button", { name: "Выше" }),
     );
@@ -292,14 +256,13 @@ describe("e2e TMA: «Оглавление»", () => {
     );
     expect(structure.chapters.map((entry) => entry.position)).toEqual([0, 1, 2]);
 
-    // Короткий тап по строке «Середина» активирует главу и ведёт на «Главу».
-    await user.click(within(chapterRow("Середина")).getByRole("button"));
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Глава" }),
-    ).toBeInTheDocument();
-    expect(
-      await screen.findByRole("heading", { level: 2, name: "Середина" }),
-    ).toBeInTheDocument();
+    // Короткий тап по строке «Середина» активирует главу и открывает оверлей.
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    await user.click(screen.getByRole("button", { name: "2. Середина" }));
+    const overlay = await screen.findByRole("dialog", { name: "Середина" });
+    expect(overlay).toBeInTheDocument();
     structure = await f.aliceClient.get<ChapterStructure>(
       `/api/books/${bookId}/chapters`,
     );
@@ -332,7 +295,7 @@ describe("e2e TMA: «Оглавление»", () => {
     );
   });
 
-  it("выбирает активную книгу, удаляет главу и книги с подтверждением и показывает пустое состояние", async () => {
+  it("переключает активную книгу открытием её главы, удаляет главы и книги с подтверждением и показывает пустое облачко", async () => {
     const f = fixture();
     const user = userEvent.setup();
     const first = await createBookViaApi(f.aliceClient, "Первая книга");
@@ -342,114 +305,122 @@ describe("e2e TMA: «Оглавление»", () => {
 
     openTma({ fixture: f, initialEntries: [PATHS.toc] });
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Оглавление" }),
+      await screen.findByRole("main", { name: "Стол" }),
     ).toBeInTheDocument();
     await waitFor(() => {
-      expect(bookRow("Первая книга")).toBeInTheDocument();
-      expect(bookRow("Вторая книга")).toBeInTheDocument();
+      expect(bookCards()).toHaveLength(2);
+      expect(bookTitlesInOrder()).toEqual(["Вторая книга", "Первая книга"]);
     });
-    // Активной стала последняя созданная книга (создание главы у первой её не меняло).
+    // Активная книга — последняя созданная (Вторая книга), она выше в списке.
     await waitFor(() => {
-      expect(bookActiveBadge("Вторая книга")).toHaveTextContent("Активная");
-    });
-    expect(screen.getByText("2 книги")).toBeInTheDocument();
-    const cardOrder = (): string[] =>
-      Array.from(document.querySelectorAll("li.book .book__title")).map(
-        (node) => node.textContent ?? "",
+      expect(document.querySelector(".desk-cloud__title")).toHaveTextContent(
+        "Вторая книга",
       );
-    // Активная книга поднимается первой карточкой и получает анимацию подъёма.
-    expect(cardOrder()).toEqual(["Вторая книга", "Первая книга"]);
-    expect(bookRow("Вторая книга")).toHaveClass("book", "book-rising", "lamp-active");
-
-    // Выбор активной книги обновляет сервер, порядок карточек и шапку.
-    await user.click(
-      within(bookRow("Первая книга")).getByRole("button", { name: "Выбрать" }),
-    );
-    await waitFor(() => {
-      expect(bookActiveBadge("Первая книга")).toHaveTextContent("Активная");
     });
-    expect(bookActiveBadge("Вторая книга")).toBeNull();
-    expect(cardOrder()).toEqual(["Первая книга", "Вторая книга"]);
-    expect(bookRow("Первая книга")).toHaveClass(
-      "book",
-      "book-rising",
-      "lamp-active",
+    let books = await f.aliceClient.get<BooksResponse>("/api/books");
+    expect(books.books.find((entry) => entry.id === first.id)?.isActive).toBe(
+      false,
     );
-    expect(bookRow("Вторая книга")).not.toHaveClass("book-rising");
-    expect(await screen.findByText("Глава один")).toBeInTheDocument();
-    const booksAfterSelect = await f.aliceClient.get<BooksResponse>(
-      "/api/books",
+
+    // Открытие главы неактивной книги активирует книгу, затем главу.
+    openBookList();
+    const secondBookCard = bookCard("Вторая книга");
+    if (
+      secondBookCard.querySelector(".desk-book__head")?.getAttribute("aria-expanded") ===
+      "false"
+    ) {
+      await user.click(secondBookCard.querySelector<HTMLElement>(".desk-book__head")!);
+    }
+    const firstHead = bookCard("Первая книга").querySelector<HTMLElement>(
+      ".desk-book__head",
+    )!;
+    if (firstHead.getAttribute("aria-expanded") === "false") {
+      await user.click(firstHead);
+    }
+    const openChapter = await screen.findByRole("button", {
+      name: "1. Глава один",
+    });
+    await user.click(openChapter);
+    const chapterOverlay = await screen.findByRole("dialog", {
+      name: "Глава один",
+    });
+    expect(chapterOverlay).toBeInTheDocument();
+    books = await f.aliceClient.get<BooksResponse>("/api/books");
+    expect(books.books.find((entry) => entry.id === first.id)?.isActive).toBe(
+      true,
     );
-    expect(
-      booksAfterSelect.books.find((book) => book.id === first.id)?.isActive,
-    ).toBe(true);
     await waitFor(() => {
-      expect(document.querySelector(".tma-header__book")?.textContent).toBe(
+      expect(bookTitlesInOrder()).toEqual(["Первая книга", "Вторая книга"]);
+      expect(document.querySelector(".desk-cloud__title")).toHaveTextContent(
         "Первая книга",
       );
     });
-
-    // Удаление главы: шторка действий → подтверждение «Да» и опустевшая книга.
-    const firstActions = openChapterActions("Глава один");
     await user.click(
-      within(firstActions).getByRole("button", { name: "Удалить" }),
+      within(chapterOverlay).getByRole("button", { name: "Назад" }),
     );
-    const firstDelete = await screen.findByRole("dialog", {
-      name: "Удалить главу",
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
     });
+
+    // Удаление глав через шторку действий и подтверждение.
+    for (const title of ["Глава один", "Ещё глава"]) {
+      openBookList();
+      const firstCard = bookCard("Первая книга");
+      const head = firstCard.querySelector<HTMLElement>(".desk-book__head")!;
+      if (head.getAttribute("aria-expanded") === "false") {
+        await user.click(head);
+      }
+      const chapterButton = await screen.findByRole("button", {
+        name: `1. ${title}`,
+      });
+      fireEvent.contextMenu(chapterButton, { button: 2 });
+      const actions = await screen.findByRole("dialog", {
+        name: "Название и действия",
+      });
+      await user.click(within(actions).getByRole("button", { name: "Удалить" }));
+      const confirm = await screen.findByRole("group", {
+        name: `Удалить «${title}»?`,
+      });
+      await user.click(within(confirm).getByRole("button", { name: "Удалить" }));
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      await waitFor(() => {
+        expect(
+          screen.queryByRole("button", { name: new RegExp(title, "u") }),
+        ).toBeNull();
+      });
+    }
     expect(
-      within(firstDelete).getByRole("group", {
-        name: "Удаление главы «Глава один»",
-      }),
-    ).toBeInTheDocument();
-    await user.click(within(firstDelete).getByRole("button", { name: "Да" }));
-    await waitFor(() => {
-      expect(screen.queryByText("Глава один")).toBeNull();
-    });
-    expect(await screen.findByText("Ещё глава")).toBeInTheDocument();
+      bookCard("Первая книга").querySelector(".desk-book__meta"),
+    ).toHaveTextContent(EMPTY_BOOK_META);
+    const afterDeleteChapters = await f.aliceClient.get<ChapterStructure>(
+      `/api/books/${first.id}/chapters`,
+    );
+    expect(afterDeleteChapters.chapters).toEqual([]);
 
-    const secondActions = openChapterActions("Ещё глава");
-    await user.click(
-      within(secondActions).getByRole("button", { name: "Удалить" }),
-    );
-    const secondDelete = await screen.findByRole("dialog", {
-      name: "Удалить главу",
+    // Удаление книг: вторая, затем последняя даёт пустое облачко.
+    let actions = openBookActions("Вторая книга");
+    await user.click(within(actions).getByRole("button", { name: "Удалить" }));
+    let confirm = await screen.findByRole("group", {
+      name: "Удалить «Вторая книга»?",
     });
-    await user.click(within(secondDelete).getByRole("button", { name: "Да" }));
+    await user.click(within(confirm).getByRole("button", { name: "Удалить" }));
     await waitFor(() => {
-      expect(screen.queryByText("Ещё глава")).toBeNull();
-    });
-    expect(await screen.findByText(EMPTY_CHAPTERS_MESSAGE)).toBeInTheDocument();
-    expect(
-      within(bookRow("Первая книга")).getByText("Пока без глав"),
-    ).toBeInTheDocument();
-
-    // Удаление книг: вторая книга, затем последняя даёт пустое состояние.
-    const secondBookActions = openBookActions("Вторая книга");
-    await user.click(
-      within(secondBookActions).getByRole("button", { name: "Удалить" }),
-    );
-    const secondBookDelete = await screen.findByRole("dialog", {
-      name: "Удалить книгу",
-    });
-    await user.click(
-      within(secondBookDelete).getByRole("button", { name: "Да" }),
-    );
-    await waitFor(() => {
-      expect(screen.queryByText("Вторая книга")).toBeNull();
+      expect(bookCards()).toHaveLength(1);
     });
 
-    const firstBookActions = openBookActions("Первая книга");
-    await user.click(
-      within(firstBookActions).getByRole("button", { name: "Удалить" }),
-    );
-    const firstBookDelete = await screen.findByRole("dialog", {
-      name: "Удалить книгу",
+    actions = openBookActions("Первая книга");
+    await user.click(within(actions).getByRole("button", { name: "Удалить" }));
+    confirm = await screen.findByRole("group", {
+      name: "Удалить «Первая книга»?",
     });
-    await user.click(
-      within(firstBookDelete).getByRole("button", { name: "Да" }),
-    );
-    expect(await screen.findByText("У вас пока нет книг")).toBeInTheDocument();
+    await user.click(within(confirm).getByRole("button", { name: "Удалить" }));
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Создать книгу" }),
+      ).toHaveClass("desk-cloud", "desk-cloud--empty");
+    });
     expect(
       (await f.aliceClient.get<BooksResponse>("/api/books")).books,
     ).toEqual([]);

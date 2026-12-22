@@ -1,4 +1,11 @@
-export { DESK_PATH, DESK_SEARCH_PATH } from "./paths";
+export { DESK_PATH } from "./paths";
+export {
+  parseDeskRoute,
+  parseExportQuerySelection,
+  parseParagraphIndex,
+  parseSearchQuery,
+} from "./routeState";
+export type { DeskRouteState, ExportQuerySelection } from "./routeState";
 export { DeskScreen } from "./DeskScreen";
 export type {
   BookFocusRequest,
@@ -122,6 +129,7 @@ export type {
   DeskOverlayRenderer,
   DeskOverlayStackProps,
   DeskOverlays,
+  DeskRouteOverlay,
 } from "./DeskOverlayStack";
 export {
   EXPORT_QUERY_OVERLAY_ID,
@@ -340,9 +348,9 @@ export {
   AI_EDIT_DECISION_TITLE,
   AI_EDIT_EMPTY,
   AI_EDIT_FIELD_LABEL,
-  AI_EDIT_LIMIT,
   AI_EDIT_LOADING,
   AI_EDIT_LOAD_ERROR,
+  AI_EDIT_MAX_DURATION_SEC,
   AI_EDIT_NO_ACTIVE_CHAPTER_MESSAGE,
   AI_EDIT_NOT_ACTIVE_CHAPTER_MESSAGE,
   AI_EDIT_NOT_FOUND,
@@ -367,8 +375,13 @@ export {
   AI_EDIT_UNDO_LABEL,
   AI_EDIT_UNAVAILABLE,
   AI_EDIT_VOICE_FAILED,
-  AI_EDIT_WARNING,
+  AI_EDIT_PREVIEW_LOAD_ERROR,
+  AI_EDIT_PREVIEW_LOADING,
+  AI_EDIT_PREVIEW_NOT_FOUND_MESSAGE,
+  AI_EDIT_PREVIEW_OVERLAY_PREFIX,
   AiEditOverlay,
+  aiEditPreviewOverlayId,
+  parseAiEditPreviewOverlayId,
 } from "./AiEditOverlay";
 export type { AiEditOverlayProps, PushAiEditToast } from "./AiEditOverlay";
 export { applyAiEditedChapter } from "./chapterCache";
@@ -463,6 +476,40 @@ export type { SearchOverlayProps } from "./SearchOverlay";
 export { useDeskToast } from "./useDeskToast";
 export type { DeskToastController } from "./useDeskToast";
 export { useReturnFocus } from "./useReturnFocus";
+export {
+  DESK_LOCAL_SAVED_TOAST,
+  DESK_OFFLINE_COPY_DONE_TOAST,
+  DESK_OFFLINE_COPY_FAILED_MESSAGE,
+  DESK_OFFLINE_REMOVED_TOAST,
+  DESK_OFFLINE_RETRY_SENT_TOAST,
+  DESK_OFFLINE_STORAGE_RETRY_LABEL,
+  DESK_OFFLINE_TOAST,
+  DESK_ONLINE_SENT_TOAST,
+  DeskOfflineProvider,
+  isNetworkChunkCode,
+  isNetworkErrorCode,
+  isNetworkFailure,
+  useDeskOffline,
+} from "./offline";
+export type {
+  DeskOffline,
+  DeskOfflineEnvironment,
+  DeskOfflineProviderProps,
+  DeskOutboxConflict,
+  DeskToastSink,
+  OfflineRunInput,
+  OfflineRunResult,
+} from "./offline";
+export {
+  DeskOutboxConflictBar,
+  OUTBOX_CONFLICT_COPY_LABEL,
+  OUTBOX_CONFLICT_HINT,
+  OUTBOX_CONFLICT_REMOVE_CANCEL_LABEL,
+  OUTBOX_CONFLICT_REMOVE_CONFIRM_LABEL,
+  OUTBOX_CONFLICT_REMOVE_CONFIRM_MESSAGE,
+  OUTBOX_CONFLICT_REMOVE_LABEL,
+  OUTBOX_CONFLICT_RETRY_LABEL,
+} from "./OutboxConflictBar";
 export {
   DESK_DRAG_AUTOSCROLL_EDGE_PX,
   DESK_DRAG_AUTOSCROLL_MARGIN_PX,

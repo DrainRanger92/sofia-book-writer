@@ -17,14 +17,21 @@
  *   транспортный слой, который отправляет запись в тот же реальный HTTP API
  *   (заголовки, `Idempotency-Key`, прогресс, `abort`), но без XHR.
  *
- * Два маршрута (диктовка и шторка правки) получают элементы с инъекцией портов:
- * `routes.tsx` создаёт `<DictationScreen />`/`<ChapterScreen />` без пропсов, а
- * e2e нужен фейковый микрофон и загрузчик. Для этих двух маршрутов не
- * дублируется guard UUID: сценарии используют реальные UUID, а невалидный id
- * всё равно даёт «Не найдено.» от сервера. Остальные маршруты, guard'ы и
- * экраны — те же объекты, что в приложении.
+ * Канонические маршруты «Стола» получают `DeskScreen` с инъекцией портов
+ * записи/загрузки: `routes.tsx` создаёт экран без пропсов, а e2e нужен
+ * фейковый микрофон и загрузчик. Guard UUID не дублируется: сценарии
+ * используют реальные UUID. Остальные маршруты и редиректы — те же объекты,
+ * что в приложении.
  */
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  Children,
+  cloneElement,
+  isValidElement,
+  useEffect,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { afterEach, beforeEach, expect } from "vitest";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
@@ -65,6 +72,23 @@ import {
 } from "../../../test/helpers/dictation.js";
 import { createTestEditService, type TestEdits } from "../../../test/helpers/edits.js";
 import {
+  createTestRecordings,
+  type TestRecordings,
+} from "../../../test/helpers/recordings.js";
+import {
+  createAttachmentService,
+  type AttachmentService,
+} from "../../../src/services/attachments.js";
+import { createSearchService } from "../../../src/services/search.js";
+import { createBookService } from "../../../src/services/books.js";
+import { createChapterService } from "../../../src/services/chapters.js";
+import {
+  createSemanticIndexQueue,
+  withSemanticIndexing,
+  type SemanticIndexQueue,
+} from "../../../src/services/semantic-index.js";
+import { FakeEmbeddingPort } from "../../../test/helpers/semantic.js";
+import {
   TEST_PUBLIC_URL,
   buildSignedInitData,
 } from "../../../test/helpers/init-data.js";
@@ -88,8 +112,7 @@ import {
 import { PATHS } from "../paths";
 import { routes } from "../routes";
 import { OpenFromBotScreen } from "../screens/OpenFromBotScreen";
-import { DictationScreen } from "../screens/DictationScreen";
-import { ChapterScreen } from "../screens/ChapterScreen";
+import { DeskScreen, type DeskScreenProps } from "../desk/DeskScreen";
 import { TelegramProvider } from "../telegram/context";
 import type { TelegramContext } from "../telegram/adapter";
 import { LampProvider } from "../theme/context";
@@ -131,7 +154,11 @@ export interface TmaE2EFixture {
   dictation: TestDictation;
   /** Фоновая очередь форматирования: запущена на время теста. */
   formattingQueue: FormattingQueue;
+  semanticQueue: SemanticIndexQueue;
+  embeddingPort: FakeEmbeddingPort;
   edits: TestEdits;
+  recordings: TestRecordings;
+  attachments: AttachmentService;
   audioDir: string;
   exportDir: string;
   recorder: RecorderHarness;
@@ -278,6 +305,7 @@ export class HttpAudioUploader implements AudioUploader {
       request.onProgress?.({ loaded: 0, total: size, percent: 0 });
       const audio = await readBlob(request.audio);
       const headers: Record<string, string> = {
+        ...(request.headers ?? {}),
         "x-telegram-init-data": this.getInitData(),
         "content-type": request.contentType,
         "x-audio-duration-sec": String(Math.max(0, Math.round(request.durationSec))),
@@ -454,14 +482,45 @@ export async function createTmaE2EFixture(): Promise<TmaE2EFixture> {
   );
 
   const storage = createFileAudioStorage(audioDir);
-  const formattingQueue = createFormattingQueue({
+  const embeddingPort = new FakeEmbeddingPort();
+  const semanticQueue = createSemanticIndexQueue({
+    books: app.repositories.books,
+    chapters: app.repositories.chapters,
     texts: app.repositories.dictationTexts,
-    queue: app.repositories.dictationTextQueue,
+    embeddings: app.repositories.semanticEmbeddings,
+    recovery: app.repositories.semanticIndexQueue,
+    provider: embeddingPort,
+    logger: logs,
+  });
+  const wired = withSemanticIndexing(
+    app.repositories,
+    app.transactions,
+    semanticQueue,
+  );
+  const booksService = createBookService({
+    books: wired.repositories.books,
+    transactions: wired.transactions,
+  });
+  const chaptersService = createChapterService({
+    books: wired.repositories.books,
+    chapters: wired.repositories.chapters,
+    transactions: wired.transactions,
+  });
+  const wiredApp: TestApp = {
+    ...app,
+    repositories: wired.repositories,
+    transactions: wired.transactions,
+    books: booksService,
+    chapters: chaptersService,
+  };
+  const formattingQueue = createFormattingQueue({
+    texts: wired.repositories.dictationTexts,
+    queue: wired.repositories.dictationTextQueue,
     llm,
     logger: logs,
   });
   const dictation = createTestDictation({
-    app,
+    app: wiredApp,
     logger: logs,
     storage,
     asr,
@@ -470,16 +529,41 @@ export async function createTmaE2EFixture(): Promise<TmaE2EFixture> {
     onFormatRequested: () => formattingQueue.wake(),
   });
   const edits = createTestEditService({
-    app,
+    app: wiredApp,
     logger: logs,
     storage,
     asr,
     llm,
   });
+  const recordings = createTestRecordings({
+    app: wiredApp,
+    logger: logs,
+    asr,
+    onFormatRequested: () => formattingQueue.wake(),
+  });
+  const attachments = createAttachmentService({
+    texts: wired.repositories.dictationTexts,
+    books: wired.repositories.books,
+    chapters: wired.repositories.chapters,
+    chapterService: wiredApp.chapters,
+    operations: wired.repositories.contentOperations,
+    transactions: wired.transactions,
+    logger: logs,
+  });
+  const search = createSearchService({
+    books: wired.repositories.books,
+    chapters: wired.repositories.chapters,
+    texts: wired.repositories.dictationTexts,
+    logger: logs,
+    semantic: {
+      embeddings: wired.repositories.semanticEmbeddings,
+      provider: embeddingPort,
+    },
+  });
   const exporter = createExportService({
-    books: app.repositories.books,
-    chapters: app.repositories.chapters,
-    texts: app.repositories.dictationTexts,
+    books: wired.repositories.books,
+    chapters: wired.repositories.chapters,
+    texts: wired.repositories.dictationTexts,
     storage: createFileExportStorage(exportDir),
     messaging,
     logger: logs,
@@ -487,16 +571,19 @@ export async function createTmaE2EFixture(): Promise<TmaE2EFixture> {
   });
 
   const server = await startTestServer({
-    app,
+    app: wiredApp,
     dictation: dictation.service,
     dictationTexts: dictation.dictationTexts,
     formattingQueue,
     edits: edits.service,
+    recordings: recordings.service,
+    attachments,
+    search,
     exporter,
     config: testConfig({ AUDIO_DIR: audioDir, EXPORT_DIR: exportDir }),
   });
   const bot = createRouter({
-    authors: app.authors,
+    authors: wiredApp.authors,
     messaging,
     logger: logs,
     tmaPublicUrl: TEST_PUBLIC_URL,
@@ -518,9 +605,10 @@ export async function createTmaE2EFixture(): Promise<TmaE2EFixture> {
     );
   const uploader = uploaderFor(aliceInitData);
   await formattingQueue.start();
+  await semanticQueue.start();
 
   return {
-    app,
+    app: wiredApp,
     server,
     messaging,
     logs,
@@ -530,7 +618,11 @@ export async function createTmaE2EFixture(): Promise<TmaE2EFixture> {
     llm,
     dictation,
     formattingQueue,
+    semanticQueue,
+    embeddingPort,
     edits,
+    recordings,
+    attachments,
     audioDir,
     exportDir,
     recorder,
@@ -540,6 +632,7 @@ export async function createTmaE2EFixture(): Promise<TmaE2EFixture> {
     aliceClient: createAuthorClient({ server }, aliceInitData),
     close: async () => {
       await formattingQueue.stop();
+      await semanticQueue.stop();
       await server.close();
       await app.close();
       await rm(audioDir, { recursive: true, force: true });
@@ -548,33 +641,69 @@ export async function createTmaE2EFixture(): Promise<TmaE2EFixture> {
   };
 }
 
+/**
+ * Инъекция фейковых портов в `DeskScreen` внутри дерева маршрутов: guard'ы
+ * UUID и редиректы остаются настоящими, заменяется только сам экран.
+ */
+interface DeskInjection {
+  readonly recordSheetProps: NonNullable<DeskScreenProps["recordSheetProps"]>;
+  readonly aiEditRecorder: NonNullable<DeskScreenProps["aiEditRecorder"]>;
+  readonly aiEditUploader: NonNullable<DeskScreenProps["aiEditUploader"]>;
+  readonly offlineEnvironment?: DeskScreenProps["offlineEnvironment"];
+  readonly props?: Partial<DeskScreenProps> | undefined;
+}
+
+function injectDesk(node: ReactNode, props: DeskInjection): ReactNode {
+  if (!isValidElement(node)) {
+    return node;
+  }
+  if (node.type === DeskScreen) {
+    return cloneElement(node as ReactElement<Record<string, unknown>>, {
+      ...props.props,
+      recordSheetProps: {
+        ...props.recordSheetProps,
+        ...props.props?.recordSheetProps,
+      },
+      ...(props.offlineEnvironment === undefined && props.props?.offlineEnvironment === undefined
+        ? {}
+        : {
+            offlineEnvironment:
+              props.props?.offlineEnvironment ?? props.offlineEnvironment,
+          }),
+      aiEditRecorder: props.props?.aiEditRecorder ?? props.aiEditRecorder,
+      aiEditUploader: props.props?.aiEditUploader ?? props.aiEditUploader,
+    });
+  }
+  const children = (node.props as { readonly children?: ReactNode }).children;
+  if (children === undefined) {
+    return node;
+  }
+  return cloneElement(
+    node as ReactElement<{ readonly children?: ReactNode }>,
+    undefined,
+    Children.map(children, (child) => injectDesk(child, props)),
+  );
+}
+
 /** Маршруты приложения с инъекцией портов записи и загрузки для e2e. */
 function e2eRoutes(
   fixture: TmaE2EFixture,
   uploader: AudioUploader,
+  deskProps: Partial<DeskScreenProps> | undefined,
 ): RouteObject[] {
+  const injected: DeskInjection = {
+    recordSheetProps: {
+      uploader,
+      recorder: fixture.recorder.segmentRecorder,
+    },
+    aiEditRecorder: fixture.recorder.recorder,
+    aiEditUploader: uploader,
+    props: deskProps,
+  };
   const mapRoute = (route: RouteObject): RouteObject => {
     let next: RouteObject = route;
-    if (route.path === "/dictation") {
-      next = {
-        ...route,
-        element: (
-          <DictationScreen
-            recorder={fixture.recorder.recorder}
-            uploader={uploader}
-          />
-        ),
-      };
-    } else if (route.path === "/chapters/:chapterId/edit") {
-      next = {
-        ...route,
-        element: (
-          <ChapterScreen
-            editRecorder={fixture.recorder.recorder}
-            editUploader={uploader}
-          />
-        ),
-      };
+    if (route.element !== undefined) {
+      next = { ...route, element: injectDesk(route.element, injected) as ReactElement };
     }
     if (next.children) {
       next = { ...next, children: next.children.map(mapRoute) };
@@ -643,6 +772,8 @@ export function openTma(options: {
   /** Загрузчик автора: по умолчанию первого (Alice). */
   uploader?: AudioUploader;
   initialEntries?: string[];
+  /** Дополнительные пропсы `DeskScreen` (например, офлайн-окружение). */
+  deskProps?: Partial<DeskScreenProps> | undefined;
 }): TmaView {
   const client = options.client ?? options.fixture.aliceClient;
   const telegram =
@@ -650,7 +781,11 @@ export function openTma(options: {
   const initialEntries = options.initialEntries ?? [PATHS.books];
   const queryClient = createAppQueryClient();
   const router = createMemoryRouter(
-    e2eRoutes(options.fixture, options.uploader ?? options.fixture.uploader),
+    e2eRoutes(
+      options.fixture,
+      options.uploader ?? options.fixture.uploader,
+      options.deskProps,
+    ),
     { initialEntries },
   );
   const view = render(

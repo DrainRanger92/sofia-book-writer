@@ -753,6 +753,7 @@ describe("правила записи: тексты, reduced-motion и отсу�
       "DeskScreen.tsx",
       "record-uploads.ts",
       "sheetCache.ts",
+      "AiEditOverlay.tsx",
       "../media/segments.ts",
     ]) {
       const source = readFileSync(join(import.meta.dirname, file), "utf8")

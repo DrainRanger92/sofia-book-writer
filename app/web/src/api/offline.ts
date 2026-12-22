@@ -27,7 +27,9 @@ import type {
   MoveChapterToBookResponse,
   NoteResponse,
   RecordingChunkResponse,
+  UndoOperationResponse,
 } from "@contracts";
+import { operationUndoPath } from "./attachments";
 import {
   chapterMovePath,
   chapterMoveToBookPath,
@@ -127,6 +129,12 @@ export interface OfflineApi {
     idempotencyKey: string,
     options?: RequestOptions,
   ): Promise<ChapterStructureResponse>;
+  /** `POST /api/operations/:operationId/undo`: откат операции владельца. */
+  undoOperation(
+    operationId: string,
+    idempotencyKey: string,
+    options?: RequestOptions,
+  ): Promise<UndoOperationResponse>;
   /** `POST /api/dictation/recordings/:id/chunks`: сырое аудио чанка. */
   uploadRecordingChunk(
     input: RecordingChunkUploadInput,
@@ -233,6 +241,15 @@ export function createOfflineApi(
       });
       return handle.promise;
     },
+    undoOperation: (operationId, idempotencyKey, requestOptions = {}) =>
+      client.post<UndoOperationResponse>(
+        operationUndoPath(operationId),
+        undefined,
+        {
+          ...requestOptions,
+          headers: idempotentHeaders(idempotencyKey),
+        },
+      ),
     chapter: (chapterId, requestOptions = {}) =>
       client.get<ChapterTextResponse>(chapterPath(chapterId), requestOptions),
     sheet: (textId, requestOptions = {}) =>

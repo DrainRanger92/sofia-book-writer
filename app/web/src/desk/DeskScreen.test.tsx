@@ -539,21 +539,18 @@ describe("DeskScreen: оверлей листа и ручная правка", (
 });
 
 describe("DeskScreen: маршрут, мобильные классы и приватность", () => {
-  it("открывается переходным маршрутом /desk вне старой оболочки и не меняет старые маршруты", async () => {
-    expect(routes.some((route) => route.path === DESK_PATH)).toBe(true);
-    const layoutRoute = routes.find((route) =>
+  it("открывается основным маршрутом / без старой оболочки", async () => {
+    expect(routes.some((route) => route.path === "/")).toBe(true);
+    expect(routes.some((route) => route.path === "/desk")).toBe(true);
+    expect(routes.some((route) => route.path === "/toc")).toBe(true);
+    expect(routes.some((route) => route.path === "/drafts")).toBe(true);
+    const oldLayout = routes.find((route) =>
       route.children?.some((child) => child.path === "/"),
     );
-    expect(layoutRoute).toBeDefined();
-    expect(
-      layoutRoute!.children!.some((child) => child.path === "/"),
-    ).toBe(true);
-    expect(
-      layoutRoute!.children!.some((child) => child.path === "/toc"),
-    ).toBe(true);
+    expect(oldLayout).toBeUndefined();
 
     const { client } = makeTestClient();
-    const router = createMemoryRouter(routes, { initialEntries: [DESK_PATH] });
+    const router = createMemoryRouter(routes, { initialEntries: ["/"] });
     render(
       <LampProvider>
         <TelegramProvider context={fakeTelegramWithBack(TEST_INIT_DATA)}>
@@ -568,7 +565,7 @@ describe("DeskScreen: маршрут, мобильные классы и при�
     expect(
       await screen.findByRole("main", { name: "Стол" }),
     ).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe(DESK_PATH);
+    expect(router.state.location.pathname).toBe("/");
     expect(document.querySelector(".app-layout")).toBeNull();
     expect(document.querySelector(".tma-header")).toBeNull();
   });

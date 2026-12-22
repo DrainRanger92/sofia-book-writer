@@ -141,6 +141,34 @@ function documentedScripts(text: string): string[] {
   );
 }
 
+/**
+ * Модули и тестовые обвязки, удалённые на cutover T-033: они ещё упомянуты в
+ * исторических разделах `AGENTS.md`/`app/AGENTS.md` и ADR-082/083. Это
+ * документационный долг, который T-034 не закрывает (обновление `AGENTS.md`
+ * вне её границы; долг зафиксирован в ADR-109). Пока пути считаются
+ * допустимыми только при фактическом отсутствии файлов и только в не-README
+ * документах, чтобы удаление не откатилось молча; README обязан описывать
+ * только актуальное дерево.
+ */
+const REMOVED_LEGACY_PATHS: ReadonlySet<string> = new Set([
+  "web/src/components/EditSheet.tsx",
+  "web/src/screens/ChapterScreen.tsx",
+  "web/src/screens/ChapterScreen.test.tsx",
+  "web/src/screens/DictationScreen.tsx",
+  "web/src/screens/DictationScreen.test.tsx",
+  "web/src/screens/DraftsScreen.tsx",
+  "web/src/screens/DraftsScreen.test.tsx",
+  "web/src/screens/DraftSheet.tsx",
+  "web/src/screens/EditSheet.test.tsx",
+  "web/src/screens/ExportScreen.tsx",
+  "web/src/screens/ExportScreen.test.tsx",
+  "web/src/screens/TocScreen.tsx",
+  "web/src/screens/TocScreen.test.tsx",
+  "test/dictation-render.tsx",
+  "test/drafts-render.tsx",
+  "test/edit-render.tsx",
+]);
+
 /** Пути файлов проекта, упомянутые в документации (без шаблонов и примеров). */
 function documentedPaths(text: string): string[] {
   const matches = text.matchAll(
@@ -268,6 +296,19 @@ describe("package.json: скрипты сборки, тестов и типов"
   it("упомянутые в документации файлы существуют", () => {
     for (const doc of DOCS) {
       for (const path of documentedPaths(doc.text)) {
+        if (REMOVED_LEGACY_PATHS.has(path)) {
+          // README описывает только актуальное дерево; исторические имена
+          // удалённых файлов допустимы лишь в AGENTS/ADR как история.
+          expect(
+            doc.name,
+            `${doc.name}: удалённый путь в актуальной документации — ${path}`,
+          ).not.toBe("README.md");
+          expect(
+            docPathExists(path),
+            `${doc.name}: удалённый на cutover путь снова существует — ${path}`,
+          ).toBe(false);
+          continue;
+        }
         expect(docPathExists(path), `${doc.name}: ${path}`).toBe(true);
       }
     }
@@ -320,7 +361,7 @@ describe("README: запуск, лимиты и данные", () => {
     expect(README).toMatch(/health-only/u);
   });
 
-  it("описывает TTL аудио 24 ч, лимит 600 с, каталоги и лимиты по env-ключам", () => {
+  it("описывает TTL аудио 24 ч, лимит части 3600 с, каталоги и лимиты по env-ключам", () => {
     for (const key of [
       "AUDIO_TTL_HOURS",
       "AUDIO_DIR",
@@ -331,8 +372,9 @@ describe("README: запуск, лимиты и данные", () => {
       expect(README).toContain(key);
     }
     expect(README).toMatch(/24 ч|24 часа/u);
-    expect(README).toMatch(/600 с|600 секунд/u);
-    expect(README).toMatch(/10 минут/u);
+    expect(README).toMatch(/3600 с|60 минут/u);
+    expect(README).toMatch(/1…120/u);
+    expect(README).toMatch(/20 МБ/u);
     expect(README).toContain("20000000");
     expect(README).toContain("65536");
     expect(README).toMatch(/20 МБ/u);
@@ -347,20 +389,26 @@ describe("README: запуск, лимиты и данные", () => {
     expect(README).toMatch(/p95/u);
     expect(README).toMatch(/60 с/u);
     for (const marker of [
-      "Расшифровываю…",
+      "Загрузка стола…",
+      "Здесь пока пусто.",
+      "форматируется…",
+      "не удалось расшифровать · Повторить",
+      "Отформатировал",
+      "Как сказал",
+      "Не удалось отформатировать — показываем как сказали.",
+      "Править текст",
+      "Отправить в чат",
       "Готовлю правку…",
-      "Файл отправлен в чат бота",
       "Дождитесь окончания обработки.",
-      "Не подтверждено",
-      "В очереди на форматирование",
-      "Форматируется…",
-      "Готово: выберите вариант",
-      "Ошибка форматирования",
-      "Черновик",
-      "Отформатировать",
-      "Сохранить в черновик",
-      "Удалить/отклонить",
-      "Записать в главу",
+      "Отправлено в чат:",
+      "Нет сети · всё сохраняется локально и отправится позже",
+      "Офлайн: всё сохраняется локально",
+      "Запись не отправлена",
+      "Глава поправлена",
+      "queued",
+      "running",
+      "failed",
+      "draft_saved",
     ]) {
       expect(README, marker).toContain(marker);
     }
@@ -917,7 +965,7 @@ describe("ADR-034…036 и индекс памяти", () => {
 });
 
 describe("голосовая диктовка, черновики и роль бота (007/T-009)", () => {
-  it("README и AGENTS описывают новые маршруты, статусы и экран /drafts", () => {
+  it("README и AGENTS описывают новые маршруты, статусы и «Листы» /drafts", () => {
     for (const doc of [README, AGENTS]) {
       for (const marker of [
         "/api/dictation/texts",
@@ -952,19 +1000,26 @@ describe("голосовая диктовка, черновики и роль б
         "dictationTextConfirmRequestSchema",
         "dictationTextConfirmResponseSchema",
         "005_dictation_texts.sql",
-        "Форматируется…",
-        "Готово: выберите вариант",
-        "Ошибка форматирования",
-        "Не подтверждено",
-        "Черновик",
-        "Отформатировать",
-        "Сохранить в черновик",
-        "Удалить/отклонить",
-        "Записать в главу",
         "ADR-055",
       ]) {
         expect(doc, marker).toContain(marker);
       }
+    }
+    for (const marker of [
+      "форматируется…",
+      "не удалось расшифровать · Повторить",
+      "Отформатировал",
+      "Как сказал",
+      "Не удалось отформатировать — показываем как сказали.",
+      "Править текст",
+      "Прикрепить к книге или главе…",
+      "Отправить в чат",
+      "Удалить лист «…»?",
+      "Не подтверждено",
+      "Готово: выберите вариант",
+      "Ошибка форматирования",
+    ]) {
+      expect(README, marker).toContain(marker);
     }
   });
 
@@ -974,7 +1029,7 @@ describe("голосовая диктовка, черновики и роль б
     expect(README).toMatch(/24 ч/u);
     expect(README).toContain("retention");
     expect(README).toContain("Idempotency-Key");
-    expect(README).toContain("Черновиков пока нет");
+    expect(README).toContain("Листов нет — нажмите микрофон.");
     expect(README).toContain("refetchInterval");
     expect(README).toMatch(/игнорир\p{L}* голосов/iu);
     expect(README).not.toMatch(/резервн\p{L}*\s+голосов\p{L}*\s+диктов/iu);
@@ -1072,8 +1127,6 @@ describe("спека 008: удаление, план правки и визуа�
         "503 tma_unavailable",
         "dictation_texts",
         "0…N-1",
-        "Удалить?",
-        "Да",
         "Отмена",
         "BooksScreen.tsx",
         "ChaptersScreen.tsx",
@@ -1082,6 +1135,12 @@ describe("спека 008: удаление, план правки и визуа�
       }
       expect(doc).toMatch(/каскад/iu);
       expect(doc).toMatch(/активн\p{L}*/iu);
+    }
+    for (const marker of ["Удалить «…»?", "Удалить лист «…»?", "Удалить"]) {
+      expect(README, marker).toContain(marker);
+    }
+    for (const marker of ["Удалить?", "Да", "Отмена"]) {
+      expect(AGENTS, marker).toContain(marker);
     }
     expect(README).toContain("BooksApi.remove");
     expect(README).toContain("ChaptersApi.remove");
@@ -1111,14 +1170,13 @@ describe("спека 008: удаление, план правки и визуа�
     expect(README).toContain("invalid-schema");
   });
 
-  it("документирует визуальный стиль, темы и prefers-reduced-motion", () => {
+  it("документирует визуальный стиль, темы «Бумага»/«Свеча» и prefers-reduced-motion", () => {
     for (const doc of [README, AGENTS]) {
       for (const marker of [
         "prefers-reduced-motion",
         "tokens.css",
         "global.css",
         "components.css",
-        "light/dark",
         "--focus-ring",
         "--transition-base",
       ]) {
@@ -1127,6 +1185,19 @@ describe("спека 008: удаление, план правки и визуа�
       expect(doc).toMatch(/контраст/iu);
       expect(doc).toMatch(/тем(?:а|ы|у)/iu);
     }
+    for (const marker of [
+      "Бумага",
+      "Свеча",
+      "Рукопись",
+      "Old Standard TT",
+      "PT Serif",
+      "Manrope",
+      "data-lamp",
+      "@font-face",
+    ]) {
+      expect(README, marker).toContain(marker);
+    }
+    expect(AGENTS).toContain("light/dark");
     expect(README).toContain("tokens.test.ts");
     expect(AGENTS).toContain("web/src/styles/tokens.test.ts");
   });
@@ -1323,7 +1394,6 @@ describe("спека 009: TMA-прототип, лампа, поиск/назв�
         "/draft",
         "/format",
         "/drafts",
-        "Остановить и сохранить",
         "промежуточной расшифровки",
         "бессрочн",
         "FormattingQueue",
@@ -1336,6 +1406,10 @@ describe("спека 009: TMA-прототип, лампа, поиск/назв�
         expect(doc, marker).toContain(marker);
       }
       expect(doc).toMatch(/стоп записи|остановк/iu);
+    }
+    expect(AGENTS).toContain("Остановить и сохранить");
+    for (const marker of ["Готово", "Начать запись", "Напишите, что нужно запомнить…"]) {
+      expect(README, marker).toContain(marker);
     }
     for (const marker of [
       "Troubleshooting",
@@ -1458,6 +1532,66 @@ describe("спека 011: гибридный поиск и семантичес�
     for (const doc of [README, ENV_EXAMPLE, PHONE_ENV_EXAMPLE]) {
       expect(doc).not.toMatch(/EMBEDDINGS_API_KEY=.+/u);
     }
+  });
+});
+
+describe("спека 011: «Стол», запись, правки, операции, поиск и экспорт (T-034)", () => {
+  it("README описывает маршруты, контракты, миграции и лимит части 3600 с", () => {
+    for (const marker of [
+      "/sheets/:textId",
+      "/sheets/:textId/edit",
+      "/chapters/:chapterId/text",
+      "/search?q=",
+      "/api/chapters/:chapterId/text",
+      "/api/dictation/texts/:textId/text",
+      "/api/chapters/:chapterId/move-to-book",
+      "/api/attachments",
+      "/api/chapters/:chapterId/to-sheet",
+      "/api/operations/:operationId/undo",
+      "/api/dictation/recordings",
+      "X-Recording-Part",
+      "X-Chunk-Index",
+      "X-Chunk-Duration-Sec",
+      "/api/dictation/notes",
+      "part_too_long",
+      "chapter_changed",
+      "sheet_changed",
+      "undo_conflict",
+      "undo_expired",
+      "007_audio_duration_limit.sql",
+      "008_recording.sql",
+      "009_content_operations.sql",
+      "010_semantic_embeddings.sql",
+      "3600",
+      "Запись · часть N",
+      "Часть N — в «Листах»",
+      "DeskScreen",
+      "DeskOverlayStack",
+      "SheetsRibbon",
+      "RecordSheet",
+      "SheetOverlay",
+      "ManualSheetEdit",
+      "ManualChapterEdit",
+      "AiEditOverlay",
+      "ExportSheet",
+      "ActionSheet",
+      "MoveBookSheet",
+      "AttachPicker",
+      "SearchOverlay",
+      "OutboxConflictBar",
+      "useDeskDrag",
+      "data-lamp",
+      "Бумага",
+      "Свеча",
+      "Old Standard TT",
+      "PT Serif",
+      "Manrope",
+      "@font-face",
+    ]) {
+      expect(README, marker).toContain(marker);
+    }
+    expect(README).not.toMatch(/жёсткий лимит 600/u);
+    expect(README).toMatch(/жёсткого лимита «До 10 минут»/u);
   });
 });
 

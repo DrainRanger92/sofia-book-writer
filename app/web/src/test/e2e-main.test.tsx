@@ -1,19 +1,15 @@
 /**
- * Сквозной e2e TMA (T-020): US-1…US-7 на моках Telegram WebApp и API.
+ * Сквозной e2e TMA (T-020, T-033): US-1…US-7 через «Стол» на реальном HTTP
+ * API (`pg-mem`) и фейковых внешних портах (ASR/LLM/Telegram/микрофон).
  *
- * Один тестовый файл проходит путь автора как в браузере: реальный HTTP API на
- * `pg-mem` (initData, Origin, идемпотентность, лимиты), настоящие React-экраны
- * `web/src/routes.tsx` и фейковые внешние порты (ASR/LLM/Telegram/микрофон).
- * Сеть наружу, токены, `.env` и живой Postgres не используются; сервер, пул,
- * временные каталоги, QueryClient и таймеры закрываются в `afterEach`.
- *
- * Детали подмены (loopback-`fetch`, фейковый загрузчик, инъекция портов записи)
- * — в `e2e-harness.tsx`.
+ * Путь автора: открытие приложения → создание книги и трёх глав → голосовая
+ * запись листом → прикрепление к главе → текстовая заметка листом →
+ * ИИ-правка и отмена → экспорт книги Markdown/DOCX в чат → пустая книга →
+ * переключение активной книги. Сети, токенов и `.env` нет.
  */
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  fireEvent,
   render,
   screen,
   waitFor,
@@ -27,6 +23,15 @@ import { DOCX_MIME_TYPE } from "../../../src/adapters/export/docx.js";
 import { MARKDOWN_MIME_TYPE } from "../../../src/adapters/export/markdown.js";
 import { buildEditPlan } from "../../../src/domain/edit-plan.js";
 import { buildSignedInitData } from "../../../test/helpers/init-data.js";
+import {
+  AI_EDIT_APPLY_LABEL,
+  AI_EDIT_APPLIED_TOAST,
+  AI_EDIT_FIELD_LABEL,
+  AI_EDIT_TAB_TEXT,
+  AI_EDIT_UNDO_DONE_TOAST,
+  AI_EDIT_UNDO_LABEL,
+} from "../desk/AiEditOverlay";
+import { wordsLabel } from "../lib/words";
 import { PATHS } from "../paths";
 import { App } from "../App";
 import {
@@ -35,11 +40,15 @@ import {
   ALICE_USERNAME,
   createAuthorClient,
   openTma,
-  screenMain,
   useTmaFixture,
   type TmaE2EFixture,
 } from "./e2e-harness";
-import { chapterText, chapterTextBlock, expectCleanLogs } from "./e2e-helpers";
+import {
+  chapterText,
+  chapterTextBlock,
+  expectCleanLogs,
+  seedBookWithChapter,
+} from "./e2e-helpers";
 import { fakeTelegram } from "./fakes";
 
 const BOOK_TITLE = "Роман о Софии";
@@ -47,8 +56,7 @@ const EMPTY_BOOK_TITLE = "Пустая книга";
 const CHAPTER_TITLES = ["Начало", "Середина", "Финал"] as const;
 
 const VOICE_RAW = "сырая голосовая диктовка";
-const TEXT_RAW = "текст автора в мини-приложении";
-const TEXT_FORMATTED = "Вторая часть рукописи.";
+const NOTE_RAW = "Заметка автора в мини-приложении";
 const EDITED_PARAGRAPH = "Короткий второй абзац.";
 const EDIT_SUMMARY = "Сокращает второй абзац.";
 const EDIT_INSTRUCTION = "Сократи второй абзац";
@@ -63,11 +71,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/**
- * Подменяет только `new Date()` без аргументов (часы предпросмотра TMA),
- * оставляя `Date.now()` настоящим: подпись `initData` проверяется по реальному
- * времени сервера, а имя файла в квитанции — по фиксированной дате harness.
- */
+/** Подменяет только `new Date()` без аргументов (часы предпросмотра TMA). */
 function stubPreviewDate(date: Date): void {
   const RealDate = globalThis.Date;
   const ProxyDate = new Proxy(RealDate, {
@@ -89,11 +93,11 @@ describe("e2e TMA: открытие мини-приложения и initData", 
 
     const valid = renderAppHook(aliceClient, fakeTelegram(aliceInitData));
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Оглавление" }),
+      await screen.findByRole("main", { name: "Стол" }),
     ).toBeInTheDocument();
     expect(
-      await screen.findByText("У вас пока нет книг"),
-    ).toBeInTheDocument();
+      await screen.findByRole("button", { name: "Создать книгу" }),
+    ).toHaveClass("desk-cloud", "desk-cloud--empty");
     valid.unmount();
 
     const forgedInitData = buildSignedInitData({
@@ -109,10 +113,9 @@ describe("e2e TMA: открытие мини-приложения и initData", 
     expect(
       await screen.findByRole("heading", { level: 1, name: "Откройте из бота" }),
     ).toBeInTheDocument();
-    expect(screen.queryByText("У вас пока нет книг")).toBeNull();
+    expect(screen.queryByRole("main", { name: "Стол" })).toBeNull();
     forged.unmount();
 
-    // Сервер не создал автора по подделанной подписи.
     expect(
       await requireFixture().app.repositories.authors.findByTelegramId(
         FORGED_TELEGRAM_ID,
@@ -126,27 +129,77 @@ function renderAppHook(
   client: TmaE2EFixture["aliceClient"],
   telegram: ReturnType<typeof fakeTelegram>,
 ): RenderResult {
-  // Основной экран `/` теперь «Глава»; сценарий открывает TMA со списка книг.
   window.history.replaceState({}, "", "/toc");
   return render(<App telegram={telegram} client={client} />);
 }
 
-describe("e2e TMA: основной путь автора через шесть экранов", () => {
-  it("создаёт книгу и главы, диктует голосом и текстом, правит, отменяет и экспортирует", async () => {
+function wordsOf(text: string): number {
+  const trimmed = text.trim();
+  return trimmed === "" ? 0 : trimmed.split(/\s+/u).length;
+}
+
+function bookCard(title: string): HTMLElement {
+  const card = Array.from(document.querySelectorAll<HTMLElement>(".desk-book")).find(
+    (node) => node.querySelector(".desk-book__title")?.textContent === title,
+  );
+  if (card === undefined) {
+    throw new Error(`e2e: не найдена карточка книги «${title}»`);
+  }
+  return card;
+}
+
+async function recordVoiceAndGetSheet(
+  user: ReturnType<typeof userEvent.setup>,
+  f: TmaE2EFixture,
+  raw: string,
+): Promise<HTMLElement> {
+  f.script.transcripts.push(raw);
+  await user.click(await screen.findByRole("button", { name: "Начать запись" }));
+  await user.click(await screen.findByRole("button", { name: "Готово" }));
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog", { name: "Новая запись" })).toBeNull();
+  });
+  const preview = await screen.findByText(raw, {
+    selector: ".desk-sheets__text",
+  });
+  return preview.closest(".desk-sheets__item") as HTMLElement;
+}
+
+async function attachCardToChapter(
+  user: ReturnType<typeof userEvent.setup>,
+  card: HTMLElement,
+  chapterTitle: string,
+): Promise<void> {
+  await user.click(card.querySelector<HTMLElement>(".desk-sheets__open")!);
+  const sheet = await screen.findByRole("dialog", { name: "Новая запись" });
+  await user.click(
+    await within(sheet).findByRole("button", {
+      name: "Прикрепить к книге или главе…",
+    }),
+  );
+  const picker = await screen.findByRole("dialog", {
+    name: "Куда прикрепить лист?",
+  });
+  await user.click(
+    await within(picker).findByRole("button", {
+      name: new RegExp(chapterTitle, "u"),
+    }),
+  );
+}
+
+describe("e2e TMA: основной путь автора через «Стол»", () => {
+  it("создаёт книгу и главы, записывает голос и заметку листами, правит и отменяет, экспортирует книгу", async () => {
     const f = requireFixture();
     const user = userEvent.setup();
     const view = openTma({ fixture: f });
 
-    // --- Единое «Оглавление»: TMA открывается с валидным initData.
+    // --- «Стол» открывается с валидным initData и пустым облачком.
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Оглавление" }),
+      await screen.findByRole("main", { name: "Стол" }),
     ).toBeInTheDocument();
-    expect(await screen.findByText("У вас пока нет книг")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Новая книга" }));
-    const newBookDialog = await screen.findByRole("dialog", {
-      name: "Новая книга",
-    });
+    const emptyCloud = await screen.findByRole("button", { name: "Создать книгу" });
+    await user.click(emptyCloud);
+    const newBookDialog = await screen.findByRole("dialog", { name: "Новая книга" });
     await user.type(
       within(newBookDialog).getByLabelText("Название книги"),
       BOOK_TITLE,
@@ -154,17 +207,15 @@ describe("e2e TMA: основной путь автора через шесть 
     await user.click(
       within(newBookDialog).getByRole("button", { name: "Создать" }),
     );
-    const bookRow = await screenMain().findByText(BOOK_TITLE);
-    const bookCard = bookRow.closest("li") as HTMLElement;
-    expect(
-      bookCard.querySelector(".book__head .theme-active-badge"),
-    ).toHaveTextContent("Активная");
+    await waitFor(() => {
+      expect(bookCard(BOOK_TITLE)).toBeInTheDocument();
+    });
 
-    // --- Главы книги в карточке: три главы, активной становится последняя.
+    // --- Три главы книги; активной становится последняя созданная.
     for (const title of CHAPTER_TITLES) {
       await user.click(
-        await within(bookCard).findByRole("button", {
-          name: /^Добавить главу/u,
+        within(bookCard(BOOK_TITLE)).getByRole("button", {
+          name: "＋ Новая глава",
         }),
       );
       const chapterDialog = await screen.findByRole("dialog", {
@@ -180,18 +231,24 @@ describe("e2e TMA: основной путь автора через шесть 
       await waitFor(() => {
         expect(screen.queryByRole("dialog")).toBeNull();
       });
-      await screenMain().findByText(title);
+      expect(
+        await screen.findByRole("button", {
+          name: new RegExp(`\\. ${title}$`, "u"),
+        }),
+      ).toBeInTheDocument();
     }
     expect(
-      await within(bookCard).findByText("3 главы · 0 слов"),
+      bookCard(BOOK_TITLE).querySelector(".desk-book__meta"),
+    ).toHaveTextContent("3 главы · 0 слов");
+
+    // Открытие «Начало» активирует главу и показывает оверлей главы.
+    await user.click(screen.getByRole("button", { name: "1. Начало" }));
+    const chapterOverlay = await screen.findByRole("dialog", { name: "Начало" });
+    expect(
+      await within(chapterOverlay).findByText(
+        "Глава пока пустая. Нажмите «Править текст», чтобы написать.",
+      ),
     ).toBeInTheDocument();
-    const finaleRow = screenMain().getByText("Финал").closest("li") as HTMLElement;
-    expect(within(finaleRow).getByText("Активная")).toBeInTheDocument();
-
-    // Короткий тап по строке «Начало» активирует главу и ведёт на «Главу».
-    const firstRow = screenMain().getByText("Начало").closest("li") as HTMLElement;
-    await user.click(within(firstRow).getByRole("button"));
-
     const books = await f.aliceClient.get<BooksResponse>("/api/books");
     const bookId = books.books.find((book) => book.title === BOOK_TITLE)?.id ?? "";
     const structure = await f.aliceClient.get<ChapterStructure>(
@@ -201,80 +258,62 @@ describe("e2e TMA: основной путь автора через шесть 
       structure.chapters.find((chapter) => chapter.title === "Начало")?.id ?? "";
     expect(structure.activeChapterId).toBe(startChapterId);
 
-    // --- Экран «Глава»: полный текст и действия.
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Глава" }),
-    ).toBeInTheDocument();
-    expect(
-      await screen.findByRole("heading", { level: 2, name: "Начало" }),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Глава пока пустая")).toBeInTheDocument();
-
-    // --- Экран «Диктовка»: голос через фейковую запись и настоящий HTTP API.
-    f.script.transcripts.push(VOICE_RAW);
-    await user.click(screen.getByRole("link", { name: "Диктовать" }));
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Диктовка" }),
-    ).toBeInTheDocument();
-    expect(await screen.findByText("Начало", { selector: ".dictation__chapter" })).toBeInTheDocument();
-    expect(screen.getByText("До 10 минут · сначала попадёт в черновик")).toBeInTheDocument();
-
-    await user.click(await screen.findByRole("button", { name: "Начать запись" }));
-    await user.click(
-      await screen.findByRole("button", { name: "Остановить и сохранить" }),
-    );
-    // Стоп записи сразу ведёт в «Черновики»: текст сохранён черновиком, глава
-    // пуста до явного подтверждения.
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Черновики" }),
-    ).toBeInTheDocument();
-    const voicePreview = await screen.findByText(VOICE_RAW);
-    expect(screen.queryByText("Текст в главе «Начало»")).toBeNull();
+    // --- Голосовая запись: «Готово» создаёт лист и не меняет главу.
+    await view.router.navigate(PATHS.dictation);
+    const voiceSheet = await recordVoiceAndGetSheet(user, f, VOICE_RAW);
     expect(f.uploader.requests).toHaveLength(1);
     expect(f.uploader.requests[0]?.contentType).toContain("audio/webm");
-    // Байты записи дошли до сервера и до фейкового ASR.
+    expect(
+      f.uploader.requests[0]?.headers?.["X-Recording-Part"],
+    ).toBe("1");
     expect(f.asr.calls).toHaveLength(1);
     expect(f.asr.calls[0]?.mimeType).toContain("audio/webm");
     expect((f.asr.calls[0]?.data.length ?? 0)).toBeGreaterThan(0);
     expect(f.messaging.documents).toHaveLength(0);
     expect((await chapterText(f.aliceClient, startChapterId)).chapter.text).toBe("");
 
-    // «Записать» в карточке черновика — явное подтверждение записи в главу.
-    const voiceCard = voicePreview.closest("article") as HTMLElement;
-    await user.click(within(voiceCard).getByRole("button", { name: "Записать" }));
-    expect(
-      await screen.findByText("Текст записан в главу «Начало»."),
-    ).toBeInTheDocument();
+    await attachCardToChapter(user, voiceSheet, "Начало");
     await waitFor(async () => {
       expect(
         (await chapterText(f.aliceClient, startChapterId)).chapter.text,
       ).toBe(VOICE_RAW);
     });
-    expect(f.script.formats.get(VOICE_RAW)).toBeUndefined();
 
-    // --- Текстовая диктовка в ту же активную главу.
+    // --- Текстовая заметка: второй лист прикрепляется к той же главе.
     await view.router.navigate(PATHS.dictation);
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Диктовка" }),
-    ).toBeInTheDocument();
-    expect(await screen.findByText("Начало", { selector: ".dictation__chapter" })).toBeInTheDocument();
-    f.script.formats.set(TEXT_RAW, TEXT_FORMATTED);
-    await user.click(await screen.findByRole("tab", { name: "Текст" }));
-    await user.type(screen.getByLabelText("Текст диктовки"), TEXT_RAW);
-    await user.click(screen.getByRole("button", { name: "Сохранить в черновики" }));
+    const record = await screen.findByRole("dialog", { name: "Новая запись" });
+    await user.click(await within(record).findByRole("tab", { name: "Текст" }));
+    await user.type(within(record).getByLabelText("Текст записи"), NOTE_RAW);
+    await user.click(within(record).getByRole("button", { name: "Готово" }));
     await waitFor(() => {
-      expect(screen.getAllByText(TEXT_FORMATTED).length).toBeGreaterThan(0);
+      expect(screen.queryByRole("dialog", { name: "Новая запись" })).toBeNull();
+    });
+    const notePreview = await screen.findByText(NOTE_RAW, {
+      selector: ".desk-sheets__text",
+    });
+    await attachCardToChapter(
+      user,
+      notePreview.closest(".desk-sheets__item") as HTMLElement,
+      "Начало",
+    );
+    const fullText = `${VOICE_RAW}\n\n${NOTE_RAW}`;
+    await waitFor(async () => {
+      expect(
+        (await chapterText(f.aliceClient, startChapterId)).chapter.text,
+      ).toBe(fullText);
     });
 
-    // Возврат в главу: оба фрагмента на месте, объём пересчитан.
-    await user.click(screen.getByRole("link", { name: "Открыть главу" }));
-    const fullText = `${VOICE_RAW}\n\n${TEXT_FORMATTED}`;
+    // Оверлей главы показывает оба абзаца и объём.
+    await view.router.navigate(PATHS.chapter(startChapterId));
+    const chapterAgain = await screen.findByRole("dialog", { name: "Начало" });
     await waitFor(() => {
       expect(chapterTextBlock().textContent).toBe(fullText);
     });
-    expect(screen.getByText("Позиция 1 · 6 слов")).toBeInTheDocument();
+    expect(
+      within(chapterAgain).getByText(`${wordsLabel(wordsOf(fullText))} · ${BOOK_TITLE}`),
+    ).toBeInTheDocument();
 
-    // --- Экран «Правка главы»: текстовая инструкция → предпросмотр.
+    // --- ИИ-правка второго абзаца: предпросмотр «До»/«После» и применение.
     f.script.plan = async (input) =>
       buildEditPlan({
         summary: EDIT_SUMMARY,
@@ -283,29 +322,21 @@ describe("e2e TMA: основной путь автора через шесть 
         ],
         chapterText: input.chapterText,
       });
-    await user.click(screen.getByRole("link", { name: "Правка" }));
-    expect(
-      await screen.findByRole("dialog", { name: "Правка главы" }),
-    ).toBeInTheDocument();
-    await user.click(await screen.findByRole("tab", { name: "Текстом" }));
+    await view.router.navigate(PATHS.edit(startChapterId));
+    const aiDialog = await screen.findByRole("dialog", { name: "ИИ-правка" });
+    await user.click(await within(aiDialog).findByRole("tab", { name: AI_EDIT_TAB_TEXT }));
     await user.type(
-      screen.getByRole("textbox", { name: "Что изменить в главе" }),
+      within(aiDialog).getByRole("textbox", { name: AI_EDIT_FIELD_LABEL }),
       EDIT_INSTRUCTION,
     );
-    await user.click(screen.getByRole("button", { name: "Составить план" }));
-
-    // --- Шторка «Правка главы», шаг предпросмотра: подпись результата и «ДО»/«ПОСЛЕ».
-    const previewCaption = `Абзац 2 · ${EDIT_SUMMARY}`;
-    expect(await screen.findByText(previewCaption)).toBeInTheDocument();
-    const preview = screen.getByRole("dialog", { name: "Правка главы" });
-    expect(within(preview).getByText(previewCaption)).toBeInTheDocument();
-    expect(within(preview).getByText("ДО")).toBeInTheDocument();
-    expect(within(preview).getByText(TEXT_FORMATTED)).toBeInTheDocument();
-    expect(within(preview).getByText("ПОСЛЕ")).toBeInTheDocument();
-    expect(within(preview).getByText(EDITED_PARAGRAPH)).toBeInTheDocument();
-
-    // «Применить» меняет текст главы.
-    await user.click(screen.getByRole("button", { name: "Применить" }));
+    await user.click(
+      within(aiDialog).getByRole("button", { name: AI_EDIT_APPLY_LABEL }),
+    );
+    expect(await within(aiDialog).findByText(EDITED_PARAGRAPH)).toBeInTheDocument();
+    expect(within(aiDialog).getByText(NOTE_RAW)).toBeInTheDocument();
+    await user.click(
+      within(aiDialog).getByRole("button", { name: AI_EDIT_APPLY_LABEL }),
+    );
     const afterEdit = `${VOICE_RAW}\n\n${EDITED_PARAGRAPH}`;
     await waitFor(() => {
       expect(view.router.state.location.pathname).toBe(
@@ -316,88 +347,87 @@ describe("e2e TMA: основной путь автора через шесть 
       expect(chapterTextBlock().textContent).toBe(afterEdit);
     });
 
-    // --- «Отменить последнюю правку» восстанавливает `before_text`.
-    const chapterHeading = await screen.findByRole("heading", {
-      level: 2,
-      name: "Начало",
-    });
-    fireEvent.contextMenu(chapterHeading, { button: 2 });
-    const chapterActions = await screen.findByRole("dialog", {
-      name: "Начало",
-    });
+    // «Отменить» в тосте возвращает прежний текст главы.
+    expect(await screen.findByText(AI_EDIT_APPLIED_TOAST)).toBeInTheDocument();
     await user.click(
-      await within(chapterActions).findByRole("button", {
-        name: "Отменить последнюю правку",
-      }),
+      await screen.findByRole("button", { name: AI_EDIT_UNDO_LABEL }),
     );
     await waitFor(() => {
       expect(chapterTextBlock().textContent).toBe(fullText);
     });
+    expect(await screen.findByText(AI_EDIT_UNDO_DONE_TOAST)).toBeInTheDocument();
     expect(
-      screen.getByText(/Правка отменена\. В главе снова 6 слов/u),
-    ).toBeInTheDocument();
+      (await chapterText(f.aliceClient, startChapterId)).chapter.text,
+    ).toBe(fullText);
 
-    // --- Экран «Экспорт»: Markdown отправлен в чат бота, TMA показывает успех.
-    // Дата предпросмотра совпадает с фиксированной датой сервера в harness.
+    // --- Экспорт книги: Markdown и DOCX уходят в чат с именами из предпросмотра.
     stubPreviewDate(EXPORTED_AT);
-    await user.click(screen.getByRole("link", { name: "Экспорт" }));
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Экспорт" }),
-    ).toBeInTheDocument();
-    // Ссылка из главы открывает экспорт с предвыбором книги и главы.
-    expect(await screen.findByRole("radio", { name: "Глава" })).toBeChecked();
-    expect((screen.getByLabelText("Книга") as HTMLSelectElement).value).not.toBe("");
-    const previewName = (): string =>
-      document.querySelector(".export__preview-name")?.textContent ?? "";
-    const receiptName = (): string =>
-      document.querySelector(".export__result-file")?.textContent ?? "";
-    // Экспортируем всю книгу: оба файла — в чат автора.
-    await user.click(screen.getByRole("radio", { name: "Вся книга" }));
-    await user.click(await screen.findByRole("radio", { name: "Markdown" }));
-    // Предпросмотр — серверное имя: слаг, дата UTC и расширение.
-    const markdownPreview = previewName();
-    expect(markdownPreview).toMatch(
-      /^Будет отправлен: roman-o-sofii-\d{4}-\d{2}-\d{2}\.md$/u,
+    await view.router.navigate(
+      `${PATHS.export}?bookId=${bookId}&chapterId=${startChapterId}`,
     );
-    const markdownFilename = markdownPreview.replace("Будет отправлен: ", "");
-    await user.click(screen.getByRole("button", { name: "Отправить файл в чат" }));
-    expect(await screen.findByText("Файл отправлен в чат бота")).toBeInTheDocument();
-    // Квитанция совпадает с предпросмотром и с именем файла в чате.
-    const markdownReceipt = receiptName();
-    expect(markdownReceipt).toBe(markdownFilename);
-    expect(markdownReceipt).toMatch(/^roman-o-sofii-\d{4}-\d{2}-\d{2}\.md$/u);
-
+    let exportDialog = await screen.findByRole("dialog", {
+      name: "Отправить в чат",
+    });
+    await user.click(
+      await within(exportDialog).findByRole("tab", { name: "Вся книга" }),
+    );
+    const markdownPreview = (): string =>
+      exportDialog.querySelector(".export-sheet__preview")?.textContent ?? "";
+    await waitFor(() => {
+      expect(markdownPreview()).toMatch(
+        /^Будет отправлен: roman-o-sofii-\d{4}-\d{2}-\d{2}\.md$/u,
+      );
+    });
+    const markdownFilename = markdownPreview().replace("Будет отправлен: ", "");
+    await user.click(
+      within(exportDialog).getByRole("button", { name: "Отправить файл" }),
+    );
+    expect(
+      await screen.findByText(`Отправлено в чат: ${markdownFilename}`),
+    ).toBeInTheDocument();
     expect(f.messaging.documents).toHaveLength(1);
     const markdown = f.messaging.documents[0];
     expect(markdown?.chatId).toBe(ALICE_TELEGRAM_ID);
     expect(markdown?.document.mimeType).toBe(MARKDOWN_MIME_TYPE);
-    expect(markdown?.document.filename).toBe(markdownReceipt);
+    expect(markdown?.document.filename).toBe(markdownFilename);
     expect(new TextDecoder().decode(markdown?.document.data)).toBe(
       `# ${BOOK_TITLE}\n\n## Начало\n\n${fullText}\n\n## Середина\n\n## Финал\n`,
     );
 
-    // DOCX — второй файл в тот же чат, тоже сверяется с предпросмотром.
-    await user.click(screen.getByRole("radio", { name: "DOCX" }));
-    const docxPreview = previewName();
-    expect(docxPreview).toMatch(
-      /^Будет отправлен: roman-o-sofii-\d{4}-\d{2}-\d{2}\.docx$/u,
+    await view.router.navigate(
+      `${PATHS.export}?bookId=${bookId}&chapterId=${startChapterId}`,
     );
-    const docxFilename = docxPreview.replace("Будет отправлен: ", "");
-    await user.click(screen.getByRole("button", { name: "Отправить файл в чат" }));
+    exportDialog = await screen.findByRole("dialog", { name: "Отправить в чат" });
+    await user.click(
+      await within(exportDialog).findByRole("tab", { name: "Вся книга" }),
+    );
+    await user.click(
+      await within(exportDialog).getByRole("tab", { name: "DOCX" }),
+    );
+    await waitFor(() => {
+      expect(markdownPreview()).toMatch(
+        /^Будет отправлен: roman-o-sofii-\d{4}-\d{2}-\d{2}\.docx$/u,
+      );
+    });
+    const docxFilename = markdownPreview().replace("Будет отправлен: ", "");
+    await user.click(
+      within(exportDialog).getByRole("button", { name: "Отправить файл" }),
+    );
     await waitFor(() => {
       expect(f.messaging.documents).toHaveLength(2);
-      expect(receiptName()).toBe(docxFilename);
     });
-    expect(receiptName()).toMatch(/^roman-o-sofii-\d{4}-\d{2}-\d{2}\.docx$/u);
     const docx = f.messaging.documents[1];
     expect(docx?.chatId).toBe(ALICE_TELEGRAM_ID);
     expect(docx?.document.mimeType).toBe(DOCX_MIME_TYPE);
-    expect(docx?.document.filename).toBe(receiptName());
+    expect(docx?.document.filename).toBe(docxFilename);
     expect(docx?.document.data.byteLength).toBeGreaterThan(0);
 
-    // Пустая книга: файл не создаётся, TMA показывает сообщение.
-    await view.router.navigate(PATHS.books);
-    await user.click(await screen.findByRole("button", { name: "Новая книга" }));
+    // --- Пустая книга: файл не создаётся, показывается сообщение.
+    await view.router.navigate(PATHS.toc);
+    await screen.findByRole("main", { name: "Стол" });
+    await user.click(
+      await screen.findByRole("button", { name: "＋ Новая книга" }),
+    );
     const emptyBookDialog = await screen.findByRole("dialog", {
       name: "Новая книга",
     });
@@ -408,51 +438,60 @@ describe("e2e TMA: основной путь автора через шесть 
     await user.click(
       within(emptyBookDialog).getByRole("button", { name: "Создать" }),
     );
-    expect(await screenMain().findByText(EMPTY_BOOK_TITLE)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(bookCard(EMPTY_BOOK_TITLE)).toBeInTheDocument();
+    });
     await view.router.navigate(PATHS.export);
-    await user.click(await screen.findByRole("radio", { name: "Markdown" }));
-    await user.click(screen.getByRole("button", { name: "Отправить файл в чат" }));
-    expect(await screen.findByText("Экспортировать нечего")).toBeInTheDocument();
-    expect(f.messaging.documents).toHaveLength(2);
-
-    // Переключение активной книги возвращает выбор на «Роман о Софии».
-    await view.router.navigate(PATHS.books);
-    await screen.findByRole("heading", { level: 1, name: "Оглавление" });
-    const firstBookRow = (await screenMain().findByText(BOOK_TITLE)).closest(
-      "li",
-    ) as HTMLElement;
-    await user.click(
-      within(firstBookRow).getByRole("button", { name: /^Выбрать/u }),
-    );
+    exportDialog = await screen.findByRole("dialog", { name: "Отправить в чат" });
     await waitFor(() => {
       expect(
-        firstBookRow.querySelector(".book__head .theme-active-badge"),
-      ).not.toBeNull();
+        within(exportDialog).getByRole("button", { name: "Отправить файл" }),
+      ).toBeEnabled();
     });
-    const booksAfterSwitch = await f.aliceClient.get<BooksResponse>("/api/books");
+    await user.click(
+      within(exportDialog).getByRole("button", { name: "Отправить файл" }),
+    );
     expect(
-      booksAfterSwitch.books.find((book) => book.title === BOOK_TITLE)?.isActive,
-    ).toBe(true);
-    expect(
-      booksAfterSwitch.books.find((book) => book.title === EMPTY_BOOK_TITLE)
-        ?.isActive,
-    ).toBe(false);
+      await within(exportDialog).findByText("Экспортировать нечего"),
+    ).toBeInTheDocument();
+    expect(f.messaging.documents).toHaveLength(2);
 
-    // Временные каталоги: `.part`-файлов нет, файлов экспорта не осталось.
+    // --- Открытие главы первой книги снова делает её книгу активной.
+    await view.router.navigate(PATHS.toc);
+    await screen.findByRole("main", { name: "Стол" });
+    const firstCard = bookCard(BOOK_TITLE);
+    const firstHead = firstCard.querySelector<HTMLElement>(".desk-book__head")!;
+    if (firstHead.getAttribute("aria-expanded") === "false") {
+      await user.click(firstHead);
+    }
+    await user.click(
+      await screen.findByRole("button", { name: "1. Начало" }),
+    );
+    await waitFor(async () => {
+      const switched = await f.aliceClient.get<BooksResponse>("/api/books");
+      expect(
+        switched.books.find((book) => book.id === bookId)?.isActive,
+      ).toBe(true);
+      expect(
+        switched.books.find((book) => book.title === EMPTY_BOOK_TITLE)?.isActive,
+      ).toBe(false);
+    });
+
+    // Временные каталоги: `.part`-файлов и файлов экспорта не осталось.
     expect(await readdir(join(f.audioDir, "incoming"))).toEqual([]);
     expect(await readdir(f.exportDir)).toEqual([]);
 
-    // Логи сервера и сервисов не содержат текста рукописи и данных автора.
     expect(f.logs.entries.length).toBeGreaterThan(0);
     expect(f.server.logs.length).toBeGreaterThan(0);
     const logText = JSON.stringify([...f.logs.entries, ...f.server.logs]);
     for (const marker of [
       BOOK_TITLE,
       EMPTY_BOOK_TITLE,
-      TEXT_FORMATTED,
-      EDITED_PARAGRAPH,
       VOICE_RAW,
-      TEXT_RAW,
+      NOTE_RAW,
+      EDITED_PARAGRAPH,
+      EDIT_SUMMARY,
+      EDIT_INSTRUCTION,
       ALICE_USERNAME,
       ALICE_FIRST_NAME,
       String(ALICE_TELEGRAM_ID),
@@ -472,17 +511,17 @@ describe("e2e TMA: основной путь автора через шесть 
         CHAPTER_TITLES[0],
         CHAPTER_TITLES[1],
         CHAPTER_TITLES[2],
-        TEXT_FORMATTED,
-        EDITED_PARAGRAPH,
         VOICE_RAW,
-        TEXT_RAW,
-        EDIT_INSTRUCTION,
+        NOTE_RAW,
+        EDITED_PARAGRAPH,
         EDIT_SUMMARY,
+        EDIT_INSTRUCTION,
         ALICE_USERNAME,
         ALICE_FIRST_NAME,
         String(ALICE_TELEGRAM_ID),
       ],
       [f.aliceInitData],
     );
+    expect(seedBookWithChapter).toBeTruthy();
   });
 });
