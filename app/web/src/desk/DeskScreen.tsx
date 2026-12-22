@@ -360,8 +360,6 @@ function DeskScreenMain({
   onBooksOpenChange,
   bookFocusRequest,
   offline = false,
-  querySearch,
-  pathname,
   sheetsOpen,
   onSheetsToggle,
   onSearchSeed,

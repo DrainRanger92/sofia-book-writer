@@ -504,6 +504,19 @@ describe("маршруты «Стола» после cutover", () => {
     expect(exportView.server.calls.some((call) => call.includes("not-a-uuid"))).toBe(false);
     cleanup();
 
+    // Невалидные UUID в query экспорта отбрасываются до запросов.
+    const invalidExport = await open(
+      `${PATHS.export}?bookId=not-a-uuid&chapterId=not-a-uuid&sheetId=not-a-uuid`,
+    );
+    expect(
+      await screen.findByRole("dialog", { name: "Отправить в чат" }),
+    ).toBeInTheDocument();
+    expect(
+      invalidExport.server.calls.some((call) => call.includes("not-a-uuid")),
+    ).toBe(false);
+    expect(invalidExport.router.state.location.pathname).toBe("/export");
+    cleanup();
+
     const searchView = await open(`${PATHS.search}?q=${encodeURIComponent("поезд")}`);
     const search = await screen.findByRole("dialog", { name: "Поиск" });
     expect(
@@ -539,11 +552,45 @@ describe("маршруты «Стола» после cutover", () => {
     ).toBeInTheDocument();
     cleanup();
 
+    const invalidDictate = await open("/chapters/not-a-uuid/dictate");
+    await waitFor(() => {
+      expect(invalidDictate.router.state.location.pathname).toBe("/dictation");
+    });
+    expect(
+      await screen.findByRole("dialog", { name: "Новая запись" }),
+    ).toBeInTheDocument();
+    expect(
+      invalidDictate.server.calls.some((call) => call.includes("not-a-uuid")),
+    ).toBe(false);
+    cleanup();
+
     for (const path of ["/edits", "/desk", "/unknown/screen"]) {
       const view = await expectRedirect(path, "/");
       expect(screen.queryByRole("dialog")).toBeNull();
       view.unmount();
     }
+  });
+
+  it("переходы между состояниями «Стола» не размонтируют экран и сохраняют открытые зоны", async () => {
+    const view = await open(PATHS.toc);
+    await waitFor(() => {
+      expect(document.getElementById("booklist")).not.toHaveAttribute("hidden");
+    });
+    const main = view.container.querySelector("main");
+    expect(main).not.toBeNull();
+
+    await view.router.navigate(PATHS.chapter(CHAPTER_ID));
+    expect(
+      await screen.findByRole("dialog", { name: "Первая глава" }),
+    ).toBeInTheDocument();
+    expect(view.container.querySelector("main")).toBe(main);
+
+    await view.router.navigate(PATHS.home);
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(view.container.querySelector("main")).toBe(main);
+    expect(document.getElementById("booklist")).not.toHaveAttribute("hidden");
   });
 
   it("невалидные UUID отсекаются guard-ом до запросов", async () => {
@@ -554,6 +601,16 @@ describe("маршруты «Стола» после cutover", () => {
       "/edits/not-a-uuid",
       "/sheets/not-a-uuid",
       "/sheets/not-a-uuid/edit",
+      "/chapters/not-a-uuid/",
+      "/chapters/not-a-uuid/text/",
+      "/chapters/not-a-uuid/edit/",
+      "/edits/not-a-uuid/",
+      "/sheets/not-a-uuid/",
+      "/sheets/not-a-uuid/edit/",
+      "/Chapters/not-a-uuid",
+      "/CHAPTERS/not-a-uuid/TEXT/",
+      "/Edits/not-a-uuid/",
+      "/Sheets/not-a-uuid/EDIT/",
     ];
     for (const path of paths) {
       const view = await expectRedirect(path, "/");
@@ -561,6 +618,26 @@ describe("маршруты «Стола» после cutover", () => {
         view.server.calls.some((call) => call.includes("not-a-uuid")),
         path,
       ).toBe(false);
+      view.unmount();
+    }
+  });
+
+  it("валидные UUID открывают оверлеи с хвостовым `/` и в другом регистре пути", async () => {
+    rememberEditChapter(EDIT_ID, CHAPTER_ID);
+    for (const [path, dialogName] of [
+      [`/chapters/${CHAPTER_ID}/`, "Первая глава"],
+      [`/Chapters/${CHAPTER_ID}`, "Первая глава"],
+      [`/CHAPTERS/${CHAPTER_ID}/TEXT/`, "Правка текста"],
+      [`/Edits/${EDIT_ID}/`, "ИИ-правка"],
+      [`/sheets/${SHEET_ID}/`, "Поезд"],
+      [`/Sheets/${SHEET_ID}/EDIT/`, "Правка листа"],
+    ] as const) {
+      const view = await open(path);
+      expect(
+        await screen.findByRole("dialog", { name: dialogName }),
+        path,
+      ).toBeInTheDocument();
+      expect(view.router.state.location.pathname, path).toBe(path);
       view.unmount();
     }
   });

@@ -493,6 +493,38 @@ describe("DeskOffline: текстовая заметка, автодосылка
     });
     expect(await storage.list(OWNER_A)).toHaveLength(0);
   });
+
+  it("досылает отложенную очередь при возврате вкладки из фона без ожидания таймера", async () => {
+    window.history.replaceState(null, "", DESK_PATH);
+    const server = new NotesFakeServer();
+    server.notesFailOnce = true;
+    const storage = new InMemoryOutboxStorage();
+    renderOfflineDesk({
+      server,
+      storage,
+      environment: { retryBaseDelayMs: 600_000, retryMaxDelayMs: 600_000 },
+    });
+    await waitDeskReady();
+    const dialog = await openRecordText();
+    await saveTextNote(dialog, "Заметка после возврата из фона.");
+    await waitFor(async () => {
+      expect(await storage.list(OWNER_A)).toHaveLength(1);
+    });
+    const queued = (await storage.list(OWNER_A))[0]!;
+    expect(queued.status).toBe("pending");
+    expect(server.callsTo("/api/dictation/notes", "POST")).toHaveLength(1);
+
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(await screen.findByText(DESK_ONLINE_SENT_TOAST)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(server.callsTo("/api/dictation/notes", "POST")).toHaveLength(2);
+    });
+    const posts = server.callsTo("/api/dictation/notes", "POST");
+    expect(posts[1]!.headers.get("Idempotency-Key")).toBe(queued.idempotencyKey);
+    expect(await storage.list(OWNER_A)).toHaveLength(0);
+  });
 });
 
 describe("DeskOffline: владелец и деградация хранилища", () => {

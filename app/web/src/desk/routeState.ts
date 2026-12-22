@@ -9,6 +9,66 @@
  */
 import { isUuid } from "../lib/uuid";
 
+type DeskUuidPath =
+  | {
+      readonly kind: "chapter";
+      readonly id: string;
+      readonly tail: "text" | "edit" | null;
+    }
+  | { readonly kind: "editPreview"; readonly id: string }
+  | {
+      readonly kind: "sheet";
+      readonly id: string;
+      readonly tail: "edit" | null;
+    };
+
+/** Путь без хвостовых `/`: React Router матчит их и не различает регистр. */
+function normalizeDeskPathname(pathname: string): string {
+  const stripped = pathname.replace(/\/+$/u, "");
+  return stripped === "" ? "/" : stripped;
+}
+
+/**
+ * Общий разбор путей с id «Стола» для guard-а и `parseDeskRoute`:
+ * статические сегменты матчатся регистронезависимо и с хвостовым `/`, как в
+ * React Router, а id сохраняет исходный регистр для запросов.
+ */
+function matchDeskUuidPath(pathname: string): DeskUuidPath | null {
+  const path = normalizeDeskPathname(pathname);
+  const chapter = /^\/chapters\/([^/]+)(?:\/(text|edit))?$/iu.exec(path);
+  if (chapter !== null) {
+    const tail = chapter[2]?.toLowerCase();
+    return {
+      kind: "chapter",
+      id: chapter[1] ?? "",
+      tail: tail === "text" || tail === "edit" ? tail : null,
+    };
+  }
+  const edit = /^\/edits\/([^/]+)$/iu.exec(path);
+  if (edit !== null) {
+    return { kind: "editPreview", id: edit[1] ?? "" };
+  }
+  const sheet = /^\/sheets\/([^/]+)(?:\/(edit))?$/iu.exec(path);
+  if (sheet !== null) {
+    return {
+      kind: "sheet",
+      id: sheet[1] ?? "",
+      tail: sheet[2]?.toLowerCase() === "edit" ? "edit" : null,
+    };
+  }
+  return null;
+}
+
+/**
+ * Невалидный UUID в пути состояния «Стола» (`/chapters/:id[/text|/edit]`,
+ * `/edits/:id`, `/sheets/:id[/edit]`). Проверяется до рендера экрана и
+ * запросов: такой путь ведёт на `/`.
+ */
+export function hasInvalidDeskUuidPath(pathname: string): boolean {
+  const route = matchDeskUuidPath(pathname);
+  return route !== null && !isUuid(route.id);
+}
+
 /** 0-основанный индекс абзаца из `?paragraph=N`; всё прочее — без области. */
 export function parseParagraphIndex(search: string): number | undefined {
   const raw = new URLSearchParams(search).get("paragraph");
@@ -79,68 +139,55 @@ export function parseDeskRoute(
   pathname: string,
   search: string,
 ): DeskRouteState {
-  if (pathname === "/" || pathname === "") {
+  const path = normalizeDeskPathname(pathname);
+  const normalizedPath = path.toLowerCase();
+  if (normalizedPath === "/") {
     return { kind: "home" };
   }
-  if (pathname === "/toc") {
+  if (normalizedPath === "/toc") {
     return { kind: "toc" };
   }
-  if (pathname === "/drafts") {
+  if (normalizedPath === "/drafts") {
     return { kind: "drafts" };
   }
-  if (pathname === "/dictation") {
+  if (normalizedPath === "/dictation") {
     return { kind: "dictation" };
   }
-  if (pathname === "/export") {
+  if (normalizedPath === "/export") {
     return { kind: "export" };
   }
-  if (pathname === "/search") {
+  if (normalizedPath === "/search") {
     return { kind: "search" };
   }
 
-  const chapterMatch = /^\/chapters\/([^/]+)(?:\/(text|edit))?$/u.exec(pathname);
-  if (chapterMatch !== null) {
-    const chapterId = chapterMatch[1] ?? "";
-    const tail = chapterMatch[2];
-    if (!isUuid(chapterId)) {
-      return { kind: "home" };
-    }
-    if (tail === "text") {
-      return {
-        kind: "chapterText",
-        chapterId,
-        paragraphIndex: parseParagraphIndex(search),
-      };
-    }
-    if (tail === "edit") {
-      return {
-        kind: "chapterEdit",
-        chapterId,
-        paragraphIndex: parseParagraphIndex(search),
-      };
-    }
-    return { kind: "chapter", chapterId };
-  }
-
-  const editPreviewMatch = /^\/edits\/([^/]+)$/u.exec(pathname);
-  if (editPreviewMatch !== null) {
-    const editId = editPreviewMatch[1] ?? "";
-    if (isUuid(editId)) {
-      return { kind: "editPreview", editId };
-    }
+  const route = matchDeskUuidPath(path);
+  if (route === null) {
     return { kind: "home" };
   }
-
-  const sheetMatch = /^\/sheets\/([^/]+)(?:\/(edit))?$/u.exec(pathname);
-  if (sheetMatch !== null) {
-    const textId = sheetMatch[1] ?? "";
-    if (!isUuid(textId)) {
-      return { kind: "home" };
-    }
-    return sheetMatch[2] === "edit"
-      ? { kind: "sheetEdit", textId }
-      : { kind: "sheet", textId };
+  if (!isUuid(route.id)) {
+    return { kind: "home" };
   }
-
-  return { kind: "home" };
+  if (route.kind === "chapter") {
+    if (route.tail === "text") {
+      return {
+        kind: "chapterText",
+        chapterId: route.id,
+        paragraphIndex: parseParagraphIndex(search),
+      };
+    }
+    if (route.tail === "edit") {
+      return {
+        kind: "chapterEdit",
+        chapterId: route.id,
+        paragraphIndex: parseParagraphIndex(search),
+      };
+    }
+    return { kind: "chapter", chapterId: route.id };
+  }
+  if (route.kind === "editPreview") {
+    return { kind: "editPreview", editId: route.id };
+  }
+  return route.tail === "edit"
+    ? { kind: "sheetEdit", textId: route.id }
+    : { kind: "sheet", textId: route.id };
 }

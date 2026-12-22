@@ -495,6 +495,9 @@ function SheetWithHiddenHarness(): ReactNode {
         <div hidden>
           <button type="button">Скрытое действие</button>
         </div>
+        <div aria-hidden="true">
+          <button type="button">Скрытое aria действие</button>
+        </div>
       </BottomSheet>
     </div>
   );
@@ -655,10 +658,17 @@ describe("переиспользуемые компоненты", () => {
     );
     const close = screen.getByRole("button", { name: "Закрыть" });
     const visible = screen.getByRole("button", { name: "Видимое действие" });
+    expect(
+      screen.getByRole("button", {
+        name: "Скрытое aria действие",
+        hidden: true,
+      }),
+    ).toBeInTheDocument();
     expect(close).toHaveFocus();
 
-    // Скрытая кнопка в конце DOM не должна становиться последней точкой
-    // фокус-ловушки: Shift+Tab с первой кнопки ведёт на видимое действие.
+    // Скрытые кнопки (`hidden` и `aria-hidden`) в конце DOM не должны
+    // становиться последней точкой фокус-ловушки: Shift+Tab с первой кнопки
+    // ведёт на видимое действие.
     fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
     expect(visible).toHaveFocus();
 

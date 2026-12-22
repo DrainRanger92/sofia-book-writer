@@ -480,6 +480,15 @@ describe("e2e «Стол»: запись чанками, правка, опер�
     expect(beforeFinish.status).toBe(200);
     expect((beforeFinish.body as { items: unknown[] }).items).toEqual([]);
 
+    // Свыше 3600 с часть не закрывается: 400 part_too_long без потери чанков.
+    const tooLong = await request(
+      "POST",
+      `/api/dictation/recordings/${sessionId}/parts/1/finish`,
+      { body: { durationSec: 3601 }, key: randomUUID() },
+    );
+    expect(tooLong.status).toBe(400);
+    expect(errorCode(tooLong.body)).toBe("part_too_long");
+
     // Часть 3600 закрывается с заголовком «Запись · часть 1», начинается часть 2.
     const finishPart = await request(
       "POST",

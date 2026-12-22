@@ -540,14 +540,27 @@ describe("DeskScreen: оверлей листа и ручная правка", (
 
 describe("DeskScreen: маршрут, мобильные классы и приватность", () => {
   it("открывается основным маршрутом / без старой оболочки", async () => {
-    expect(routes.some((route) => route.path === "/")).toBe(true);
-    expect(routes.some((route) => route.path === "/desk")).toBe(true);
-    expect(routes.some((route) => route.path === "/toc")).toBe(true);
-    expect(routes.some((route) => route.path === "/drafts")).toBe(true);
-    const oldLayout = routes.find((route) =>
+    const routePaths = routes.flatMap(function paths(
+      route: (typeof routes)[number],
+    ): string[] {
+      return [
+        ...(route.path === undefined ? [] : [route.path]),
+        ...(route.children ?? []).flatMap(paths),
+      ];
+    });
+    for (const path of ["/", "/desk", "/toc", "/drafts"]) {
+      expect(routePaths).toContain(path);
+    }
+    const layout = routes.find((route) =>
       route.children?.some((child) => child.path === "/"),
     );
-    expect(oldLayout).toBeUndefined();
+    expect(layout).toBeDefined();
+    const layoutChildren = (
+      layout?.element as
+        | { readonly props?: { readonly children?: unknown } }
+        | undefined
+    )?.props?.children as { readonly type?: unknown } | undefined;
+    expect(layoutChildren?.type).toBe(DeskScreen);
 
     const { client } = makeTestClient();
     const router = createMemoryRouter(routes, { initialEntries: ["/"] });

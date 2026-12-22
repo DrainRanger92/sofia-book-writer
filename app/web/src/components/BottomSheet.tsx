@@ -31,7 +31,11 @@ const FOCUSABLE_SELECTOR = [
 function focusableWithin(container: HTMLElement): HTMLElement[] {
   return Array.from(
     container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-  ).filter((element) => element.closest("[hidden]") === null);
+  ).filter(
+    (element) =>
+      element.closest("[hidden]") === null &&
+      element.closest('[aria-hidden="true"]') === null,
+  );
 }
 
 /**

@@ -94,7 +94,7 @@ const SCREENS: readonly ScreenGate[] = [
       "показывает Loading, затем список с счётчиком",
       "показывает ошибку списка русским текстом с повтором",
       "группирует по датам",
-      "показывает статусы",
+      "показывает статусы «форматируется…»",
       "опрос обновляет статусы без перезагрузки",
     ],
   },
@@ -261,7 +261,39 @@ const SCREENS: readonly ScreenGate[] = [
       "действия главы доступны в шторке",
     ],
   },
+  {
+    name: "Конфликт офлайн-очереди",
+    components: [
+      { module: "desk/OutboxConflictBar.tsx", component: "DeskOutboxConflictBar" },
+    ],
+    tests: ["desk/OutboxConflictBar.test.tsx"],
+    states: [
+      "показывает первый конфликт с действиями",
+      "«Скопировать текст» передаёт текст записи",
+      "ошибка буфера показывает русский текст",
+      "«Повторить» снова получает 409",
+    ],
+  },
 ];
+
+/** Полный перечень зон/оверлеев/шторок «Стола» после cutover (T-033, T-034). */
+const SCREEN_NAMES = [
+  "Стол (зоны)",
+  "Книги и главы",
+  "Лента «Листы»",
+  "Шторка записи",
+  "Оверлей листа",
+  "Ручная правка листа",
+  "Оверлей главы",
+  "Ручная правка главы и абзаца",
+  "ИИ-правка главы",
+  "Экспорт",
+  "Шторка действий и перенос главы",
+  "Прикрепление листа",
+  "Поиск",
+  "Офлайн и drag-альтернативы",
+  "Конфликт офлайн-очереди",
+] as const;
 
 const TEST_TITLE = /^\s*(?:it|test)\(\s*"((?:[^"\\]|\\.)*)"/gmu;
 
@@ -287,7 +319,7 @@ function testTitles(path: string): string[] {
 
 describe("зоны и оверлеи «Стола»: компонентные тесты и состояния", () => {
   it("каждый оверлей/зона объявлен и покрыт компонентным тестом", () => {
-    expect(SCREENS.length).toBeGreaterThanOrEqual(14);
+    expect(SCREENS.map((screen) => screen.name)).toEqual([...SCREEN_NAMES]);
     for (const screen of SCREENS) {
       for (const component of screen.components) {
         expect(readSource(component.module), component.module).toContain(
@@ -353,6 +385,7 @@ const BOOK = {
   title: "Тихая книга",
   isActive: true,
   createdAt: "2026-02-14T10:00:00.000Z",
+  ownerId: OWNER_MARKER,
 } as const;
 
 const SECOND_BOOK = {
@@ -360,6 +393,7 @@ const SECOND_BOOK = {
   title: "Вторая книга",
   isActive: false,
   createdAt: "2026-02-14T11:00:00.000Z",
+  ownerId: OWNER_MARKER,
 } as const;
 
 const STRUCTURE = {
@@ -387,8 +421,10 @@ const CHAPTER_RESPONSE = {
     text: "Первый абзац.\n\nВторой абзац.",
     wordCount: 4,
     updatedAt: "2026-02-14T10:00:00.000Z",
+    ownerId: OWNER_MARKER,
   },
   activeChapterId: CHAPTER_ID,
+  ownerId: OWNER_MARKER,
 } as const;
 
 const DRAFT_TARGET = {
@@ -408,6 +444,7 @@ const DRAFT_ITEM = {
   target: DRAFT_TARGET,
   createdAt: "2026-02-14T10:00:00.000Z",
   updatedAt: "2026-02-14T10:00:00.000Z",
+  ownerId: OWNER_MARKER,
 } as const;
 
 const DRAFT_DETAIL = {
@@ -423,7 +460,7 @@ const EDIT_PREVIEW = {
   fragment: { paragraphIndex: 0, before: "Первый абзац.", after: "Первый." },
 } as const;
 
-type GateScenario = "full" | "empty" | "loading" | "error";
+type GateScenario = "full" | "empty" | "loading" | "error" | "pending";
 
 function gateFetch(scenario: GateScenario = "full"): typeof fetch {
   const impl = (async (
@@ -475,6 +512,18 @@ function gateFetch(scenario: GateScenario = "full"): typeof fetch {
       if (scenario === "empty") {
         return jsonResponse({ items: [] });
       }
+      if (scenario === "pending") {
+        return jsonResponse({
+          items: [
+            {
+              ...DRAFT_ITEM,
+              formatStatus: "queued",
+              hasFormatted: false,
+              preview: "Расшифровка ещё в работе.",
+            },
+          ],
+        });
+      }
       return jsonResponse({ items: [DRAFT_ITEM] });
     }
     if (method === "GET" && path === `/api/dictation/texts/${DRAFT_ID}`) {
@@ -501,6 +550,7 @@ function gateFetch(scenario: GateScenario = "full"): typeof fetch {
                 bookTitle: "Тихая книга",
                 chapterId: CHAPTER_ID,
                 chapterTitle: "Первая глава",
+                ownerId: OWNER_MARKER,
               },
             },
           ],
@@ -517,7 +567,11 @@ function gateFetch(scenario: GateScenario = "full"): typeof fetch {
       : scenario === "loading"
         ? {}
         : {};
-  return withTestSession(impl, sessionOverrides);
+  // Маркер владельца в ответе сессии: UI не должен вывести его в DOM/консоль.
+  return withTestSession(impl, {
+    ...sessionOverrides,
+    ownerId: OWNER_MARKER,
+  } as unknown as Parameters<typeof withTestSession>[1]);
 }
 
 function renderGate(
@@ -625,6 +679,24 @@ describe("initData и ownerId не утекают в DOM и консоль на 
     fireEvent.click(within(chapterDialog).getByRole("button", { name: "ИИ-правка" }));
     await screen.findByRole("dialog", { name: "ИИ-правка" });
     assertClean("ИИ-правка");
+
+    renderGate(
+      `/export?bookId=${BOOK_ID}&chapterId=${CHAPTER_ID}`,
+    );
+    await screen.findByRole("dialog", { name: "Отправить в чат" });
+    assertClean("экспорт");
+
+    renderGate("/toc");
+    fireEvent.contextMenu(
+      await screen.findByRole("button", { name: "1. Первая глава" }),
+      { button: 2 },
+    );
+    await screen.findByRole("dialog", { name: "Название и действия" });
+    assertClean("действия");
+
+    renderGate(`/sheets/${DRAFT_ID}/edit`);
+    await screen.findByRole("dialog", { name: "Правка листа" });
+    assertClean("ручная правка листа");
     for (const spy of consoleSpies) {
       for (const call of spy.mock.calls) {
         expect(call.map(String).join(" ")).not.toContain(INIT_DATA_MARKER);
@@ -876,6 +948,24 @@ describe("состав «Стола» и оверлеев по макету и d
     expect(within(ai).getByRole("button", { name: "Отмена" })).toBeInTheDocument();
     expect(within(ai).getByRole("button", { name: "Применить" })).toBeInTheDocument();
     expect(ai.textContent).not.toMatch(/10 минут|До лимита|демо:/u);
+  });
+
+  it("pending-статус ленты «Листы» показывает «форматируется…» без демо и лишних элементов", async () => {
+    renderGate("/drafts", "pending");
+    await waitFor(() => {
+      expect(document.getElementById("sheets")).not.toHaveAttribute("hidden");
+    });
+    const pendingMeta = await waitFor(() => {
+      const node = document.querySelector(".desk-sheets__meta");
+      if (node === null) {
+        throw new Error("мета статуса ещё не появилась");
+      }
+      return node;
+    });
+    expect(pendingMeta).toHaveTextContent("форматируется…");
+    expect(document.querySelector(".desk-sheets__card")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Повторить" })).toBeNull();
+    expectNoForbidden();
   });
 
   it("экспорт: «Что отправить»/«Формат», имя файла и «Отправить файл» без лишних элементов", async () => {

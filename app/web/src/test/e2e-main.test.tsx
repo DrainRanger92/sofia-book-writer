@@ -385,6 +385,10 @@ describe("e2e TMA: основной путь автора через «Стол�
     expect(
       await screen.findByText(`Отправлено в чат: ${markdownFilename}`),
     ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Отправить в чат" })).toBeNull();
+      expect(view.router.state.location.pathname).toBe(PATHS.home);
+    });
     expect(f.messaging.documents).toHaveLength(1);
     const markdown = f.messaging.documents[0];
     expect(markdown?.chatId).toBe(ALICE_TELEGRAM_ID);
@@ -415,6 +419,10 @@ describe("e2e TMA: основной путь автора через «Стол�
     );
     await waitFor(() => {
       expect(f.messaging.documents).toHaveLength(2);
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Отправить в чат" })).toBeNull();
+      expect(view.router.state.location.pathname).toBe(PATHS.home);
     });
     const docx = f.messaging.documents[1];
     expect(docx?.chatId).toBe(ALICE_TELEGRAM_ID);

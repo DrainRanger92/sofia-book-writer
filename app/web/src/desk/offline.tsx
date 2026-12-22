@@ -57,7 +57,6 @@ import {
   createOutboxSync,
   OUTBOX_CONFLICT_MESSAGE,
   OUTBOX_RETRY_BASE_DELAY_MS,
-  OUTBOX_RETRY_MAX_DELAY_MS,
   type OutboxActionOutcome,
   type OutboxClipboard,
   type OutboxSync,
@@ -200,13 +199,6 @@ function resolveRetryDelay(env: DeskOfflineEnvironment): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0
     ? Math.floor(value)
     : OUTBOX_RETRY_BASE_DELAY_MS;
-}
-
-function resolveRetryMaxDelay(env: DeskOfflineEnvironment): number {
-  const value = env.retryMaxDelayMs;
-  return typeof value === "number" && Number.isFinite(value) && value > 0
-    ? Math.floor(value)
-    : OUTBOX_RETRY_MAX_DELAY_MS;
 }
 
 function hasConfiguredStorage(env: DeskOfflineEnvironment): boolean {
@@ -536,8 +528,26 @@ export function DeskOfflineProvider({
     const onDomOnline = (): void => {
       handleOnlineSignal();
     };
+    // Возврат во вкладку/из свёрнутого TMA: досылаем отложенную очередь
+    // сразу, не дожидаясь таймера экспоненциального повтора. Конфликтные
+    // записи по-прежнему ждут явного «Повторить» (sync их не отправляет).
+    const visibilityDocument =
+      typeof document === "undefined" ? null : document;
+    const onVisibilityChange = (): void => {
+      if (visibilityDocument?.visibilityState === "hidden") {
+        return;
+      }
+      const sync = syncRef.current;
+      if (sync !== null && sync.isOnline) {
+        void sync.sync({ force: true });
+      }
+    };
     target?.addEventListener("offline", onDomOffline);
     target?.addEventListener("online", onDomOnline);
+    visibilityDocument?.addEventListener(
+      "visibilitychange",
+      onVisibilityChange,
+    );
 
     void queueP
       .then((queue) => {
@@ -592,6 +602,10 @@ export function DeskOfflineProvider({
       disposedRef.current = true;
       target?.removeEventListener("offline", onDomOffline);
       target?.removeEventListener("online", onDomOnline);
+      visibilityDocument?.removeEventListener(
+        "visibilitychange",
+        onVisibilityChange,
+      );
       const sync = syncRef.current;
       syncRef.current = null;
       sync?.dispose();

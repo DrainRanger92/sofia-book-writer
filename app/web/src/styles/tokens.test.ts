@@ -3263,6 +3263,31 @@ describe("слой темы «Рукопись»", () => {
     expect(ruleBody(COMPONENTS, ".desk-pill:focus-visible")).toMatch(
       /outline:\s*var\(--focus-ring\)/u,
     );
+    for (const [selector, minHeight] of [
+      [".desk-book__head", "--tap-row"],
+      [".desk-book__chapter", "--tap-row"],
+      [".desk-tray__button", "--tap-min"],
+      [".desk-sheets__open", "--tap-min"],
+      [".desk-search__chip", "--tap-chip"],
+      [".desk-search__card", "--tap-min"],
+      [".desk-move-book__row", "--tap-min"],
+      [".desk-action-sheet__row > .desk-button", "--tap-min"],
+    ] as const) {
+      expect(ruleBody(COMPONENTS, selector), `${selector}: min-height`).toMatch(
+        new RegExp(`min-height:\\s*var\\(${minHeight}\\)`, "u"),
+      );
+    }
+    for (const selector of [
+      ".sheet-overlay__retry",
+      ".desk-sheets__retry",
+      ".desk-booklist__collapse",
+      ".desk-move-book__retry",
+      ".attach-picker__retry",
+    ]) {
+      expect(ruleBody(COMPONENTS, selector), `${selector}: min-width`).toMatch(
+        /min-width:\s*var\(--tap-min\)/u,
+      );
+    }
   });
 
   it("рисует волну записи из 14 полос: wave 700–1200 ms alternate, пауза и покой", () => {
@@ -3386,6 +3411,67 @@ describe("слой темы «Рукопись»", () => {
     );
     expect(ruleBody(COMPONENTS, ".desk-sheets__card")).toMatch(
       /border:\s*1px solid var\(--line\)/u,
+    );
+  });
+
+  it("оформляет шторку действий, перенос главы, прикрепление и конфликт очереди на токенах §3–§5", () => {
+    expect(ruleBody(COMPONENTS, ".desk-action-sheet")).toMatch(/min-width:\s*0/u);
+    const actionRow = ruleBody(COMPONENTS, ".desk-action-sheet__row");
+    expect(actionRow).toMatch(/flex-wrap:\s*wrap/u);
+    expect(actionRow).toMatch(/min-width:\s*0/u);
+    expect(
+      ruleBody(COMPONENTS, ".desk-action-sheet__row > .desk-button"),
+    ).toMatch(/min-height:\s*var\(--tap-min\)/u);
+    expect(
+      ruleBody(COMPONENTS, ".desk-action-sheet__to-sheet"),
+    ).toMatch(/min-height:\s*var\(--tap-min\)/u);
+    expect(ruleBody(COMPONENTS, ".desk-action-sheet__input")).toMatch(
+      /min-height:\s*var\(--tap-min\)/u,
+    );
+
+    const moveRow = ruleBody(COMPONENTS, ".desk-move-book__row");
+    expect(moveRow).toMatch(/min-height:\s*var\(--tap-min\)/u);
+    expect(moveRow).toMatch(/border:\s*1px solid var\(--line\)/u);
+    expect(moveRow).toMatch(/background-color:\s*var\(--surface-2\)/u);
+    expect(moveRow).toMatch(/color:\s*var\(--ink\)/u);
+    expect(ruleBody(COMPONENTS, ".desk-move-book__row:focus-visible")).toMatch(
+      /outline:\s*var\(--focus-ring\)/u,
+    );
+    expect(ruleBody(COMPONENTS, ".desk-move-book__meta")).toMatch(
+      /color:\s*var\(--muted\)/u,
+    );
+    expect(ruleBody(COMPONENTS, ".desk-move-book__empty")).toMatch(
+      /color:\s*var\(--muted\)/u,
+    );
+    expect(ruleBody(COMPONENTS, ".desk-move-book__error")).toMatch(
+      /border:\s*1px solid var\(--line-strong\)/u,
+    );
+
+    expect(ruleBody(COMPONENTS, ".attach-picker__row:focus-visible")).toMatch(
+      /outline:\s*var\(--focus-ring\)/u,
+    );
+    expect(ruleBody(COMPONENTS, ".attach-picker__row--add")).toMatch(
+      /color:\s*var\(--accent\)/u,
+    );
+    expect(ruleBody(COMPONENTS, ".attach-picker__row")).toMatch(
+      /min-height:\s*var\(--tap-row\)/u,
+    );
+
+    const conflict = ruleBody(COMPONENTS, ".desk-outbox-conflict");
+    expect(conflict).toMatch(/z-index:\s*calc\(var\(--z-sheet\) \+ 2\)/u);
+    expect(conflict).toMatch(/gap:\s*var\(--space-2\)/u);
+    expect(ruleBody(COMPONENTS, ".desk-outbox-conflict__hint")).toMatch(
+      /color:\s*var\(--muted\)/u,
+    );
+    expect(ruleBody(COMPONENTS, ".desk-outbox-conflict__error")).toMatch(
+      /color:\s*var\(--danger\)/u,
+    );
+
+    expect(ruleBody(COMPONENTS, ".desk-search__group-title")).toMatch(
+      /font-size:\s*var\(--font-size-label\)/u,
+    );
+    expect(ruleBody(COMPONENTS, ".desk-search__group-title")).toMatch(
+      /text-transform:\s*uppercase/u,
     );
   });
 

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
-import { Navigate, useParams, type RouteObject } from "react-router-dom";
+import { Navigate, useLocation, type RouteObject } from "react-router-dom";
 import { DeskScreen } from "./desk/DeskScreen";
-import { isUuid } from "./lib/uuid";
+import { hasInvalidDeskUuidPath } from "./desk/routeState";
 import { LEGACY_PATHS, PATHS } from "./paths";
 
 /**
@@ -15,94 +15,50 @@ import { LEGACY_PATHS, PATHS } from "./paths";
  * - `/chapters/:chapterId/dictate` → `/dictation`;
  * - `/edits`, `/desk` и неизвестные пути → `/`;
  * - id из URL проверяется guard-ом до запросов: невалидный UUID ведёт на `/`.
+ *
+ * Все состояния «Стола» живут под одним layout-маршрутом без пути: переход
+ * между ними не размонтирует `DeskScreen`, поэтому стек оверлеев, открытые
+ * зоны, фокус и тосты сохраняются. Guard невалидного UUID стоит в layout-е до
+ * рендера «Стола», поэтому лишних запросов нет.
  */
 export { FALLBACK_PATH, PATHS } from "./paths";
 
-interface GuardProps {
-  children: ReactNode;
-}
-
-function RequireUuid({
-  value,
-  fallback = PATHS.home,
-  children,
-}: GuardProps & { value: string | undefined; fallback?: string }): ReactNode {
-  if (!isUuid(value)) {
-    return <Navigate to={fallback} replace />;
+/** Guard невалидного UUID из URL: отсекает путь до рендера «Стола». */
+function DeskLayout({ children }: { readonly children: ReactNode }): ReactNode {
+  const location = useLocation();
+  if (hasInvalidDeskUuidPath(location.pathname)) {
+    return <Navigate to={PATHS.home} replace />;
   }
   return children;
 }
 
-function RequireChapterId({ children }: GuardProps): ReactNode {
-  const { chapterId } = useParams<{ chapterId: string }>();
-  return <RequireUuid value={chapterId}>{children}</RequireUuid>;
-}
+/** Канонические пути состояний «Стола» (общий layout). */
+const DESK_PATHS = [
+  PATHS.home,
+  PATHS.toc,
+  PATHS.drafts,
+  PATHS.dictation,
+  PATHS.export,
+  PATHS.search,
+  "/chapters/:chapterId",
+  "/chapters/:chapterId/text",
+  "/chapters/:chapterId/edit",
+  "/edits/:editId",
+  "/sheets/:textId",
+  "/sheets/:textId/edit",
+] as const;
 
-function RequireEditId({ children }: GuardProps): ReactNode {
-  const { editId } = useParams<{ editId: string }>();
-  return <RequireUuid value={editId}>{children}</RequireUuid>;
-}
-
-function RequireSheetId({ children }: GuardProps): ReactNode {
-  const { textId } = useParams<{ textId: string }>();
-  return <RequireUuid value={textId}>{children}</RequireUuid>;
-}
+const deskLayout: RouteObject = {
+  element: (
+    <DeskLayout>
+      <DeskScreen />
+    </DeskLayout>
+  ),
+  children: DESK_PATHS.map((path) => ({ path, element: null })),
+};
 
 export const routes: RouteObject[] = [
-  { path: PATHS.home, element: <DeskScreen /> },
-  { path: PATHS.toc, element: <DeskScreen /> },
-  { path: PATHS.drafts, element: <DeskScreen /> },
-  { path: PATHS.dictation, element: <DeskScreen /> },
-  { path: PATHS.export, element: <DeskScreen /> },
-  { path: PATHS.search, element: <DeskScreen /> },
-  {
-    path: "/chapters/:chapterId",
-    element: (
-      <RequireChapterId>
-        <DeskScreen />
-      </RequireChapterId>
-    ),
-  },
-  {
-    path: "/chapters/:chapterId/text",
-    element: (
-      <RequireChapterId>
-        <DeskScreen />
-      </RequireChapterId>
-    ),
-  },
-  {
-    path: "/chapters/:chapterId/edit",
-    element: (
-      <RequireChapterId>
-        <DeskScreen />
-      </RequireChapterId>
-    ),
-  },
-  {
-    path: "/edits/:editId",
-    element: (
-      <RequireEditId>
-        <DeskScreen />
-      </RequireEditId>
-    ),
-  },
-  {
-    path: "/sheets/:textId",
-    element: (
-      <RequireSheetId>
-        <DeskScreen />
-      </RequireSheetId>
-    ),
-  },
-  {
-    path: "/sheets/:textId/edit",
-    element: (
-      <RequireSheetId>
-        <DeskScreen />
-      </RequireSheetId>
-    ),
-  },
+  deskLayout,
   // Прежние адреса «Книг» и «Глав» объединены в «Оглавление» «Стола».
   {
     path: LEGACY_PATHS.books,
