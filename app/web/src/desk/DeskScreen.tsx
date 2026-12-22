@@ -1,20 +1,36 @@
-import { useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useCallback, useRef, useState, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { DictationTextsListResponse } from "@contracts";
 import { useDictationTextsApi, useSessionApi } from "../api/context";
-import { dictationTextsListQueryKey } from "../api/dictation-texts";
+import {
+  dictationTextsListQueryKey,
+  dictationTextsQueryKey,
+} from "../api/dictation-texts";
 import { queryKeys } from "../api/query";
 import { ConfirmBar, type ConfirmBarTone } from "../components/ConfirmBar";
 import { Icon } from "../components/Icon";
 import { OfflineBanner } from "../components/OfflineBanner";
-import { EmptyState, ErrorState, Loading } from "../components/States";
+import { ErrorState, Loading } from "../components/States";
 import { ToastHost, type ToastMessage } from "../components/ToastHost";
 import { describeError } from "../lib/errors";
 import { useLampMode } from "../theme/context";
+import { DeskBooks } from "./DeskBooks";
 import {
   DeskOverlayStack,
   useDeskOverlays,
   type DeskOverlayEntry,
 } from "./DeskOverlayStack";
+import {
+  RecordSheet,
+  type RecordSheetFinishResult,
+  type RecordSheetProps,
+} from "./RecordSheet";
+import { putFinishedSheets } from "./sheetCache";
+import { SheetsRibbon } from "./SheetsRibbon";
+
+export { DESK_TRAY_EMPTY, DESK_TRAY_LABEL } from "./SheetsRibbon";
+
+export { DESK_CLOUD_LABEL } from "./BookCloud";
 
 /**
  * Каркас экрана «Стол» (specs/011-sofia-desk/plan.md §2.3, §3.1, T-017).
@@ -56,6 +72,10 @@ export interface DeskScreenProps {
   /** Текущий тост (T-015/T-032); таймер и очистку ведёт `ToastHost`. */
   readonly toast?: ToastMessage | null | undefined;
   readonly onToastDismiss?: ((id: string) => void) | undefined;
+  /** Инъекция портов шторки записи (тесты/e2e): тот же `RecordSheet`. */
+  readonly recordSheetProps?:
+    | Omit<RecordSheetProps, "onFinished">
+    | undefined;
 }
 
 /** Дословные подсказки пустого стола (design-system.md §2). */
@@ -72,43 +92,38 @@ export const DESK_HINTS_WITH_RECORDS = [
   "Потяните главу на «Листы» — вернётся листом.",
 ] as const;
 
-export const DESK_CLOUD_LABEL = "книги и главы ▾";
-export const DESK_TRAY_LABEL = "Листы";
-export const DESK_TRAY_EMPTY = "Листов нет — нажмите микрофон.";
 export const DESK_RECORD_TITLE = "Новая запись";
 export const DESK_SEARCH_TITLE = "Поиск";
 export const DESK_LOAD_ERROR = "Не удалось загрузить стол";
 
+/** Дословные тосты «Готово» (design-system.md §6.3, T-021). */
+export const DESK_RECORD_FIRST_SHEET_TOAST =
+  "Первый лист готов — он в «Листах». Потяните его на «＋ Книга», если хотите собрать книгу";
+export const DESK_RECORD_NEXT_SHEET_TOAST =
+  "Лист в «Листах» — потяните на главу или оставьте как есть";
+
 /**
- * Заголовки будущих оверлеев. Содержимое поиска/записи появится в T-020 и
- * T-028; каркас уже открывает и закрывает слой со всеми правилами стека.
+ * Тело шторки записи внутри стека оверлеев: после «Готово» сообщает о
+ * созданных листах и закрывает верхний слой. Верх («✕» и «Новая запись»)
+ * рисует `DeskOverlayStack`.
  */
-function renderDeskOverlay(entry: DeskOverlayEntry): ReactNode {
-  switch (entry.id) {
-    case "search":
-      return (
-        <div
-          className="desk-overlay__body"
-          data-overlay-content="search"
-          aria-label={DESK_SEARCH_TITLE}
-        />
-      );
-    case "record":
-      return (
-        <div
-          className="desk-overlay__body"
-          data-overlay-content="record"
-          aria-label={DESK_RECORD_TITLE}
-        />
-      );
-    default:
-      return (
-        <div
-          className="desk-overlay__body"
-          data-overlay-content={entry.id}
-        />
-      );
-  }
+function DeskRecordOverlay({
+  onFinished,
+  sheetProps,
+}: {
+  readonly onFinished: (result: RecordSheetFinishResult) => void;
+  readonly sheetProps?: Omit<RecordSheetProps, "onFinished"> | undefined;
+}): ReactNode {
+  const overlays = useDeskOverlays();
+  return (
+    <RecordSheet
+      {...sheetProps}
+      onFinished={(result) => {
+        onFinished(result);
+        overlays.closeTop();
+      }}
+    />
+  );
 }
 
 function DeskLampButton(): ReactNode {
@@ -127,20 +142,25 @@ function DeskLampButton(): ReactNode {
   );
 }
 
+interface DeskScreenContentProps extends DeskScreenProps {
+  readonly sheetsOpen: boolean;
+  readonly onSheetsToggle: () => void;
+}
+
 function DeskScreenContent({
   confirm,
   dragging = false,
   initialBooksOpen = false,
-  initialSheetsOpen = false,
   offline = false,
+  sheetsOpen,
+  onSheetsToggle,
   toast,
   onToastDismiss,
-}: DeskScreenProps): ReactNode {
+}: DeskScreenContentProps): ReactNode {
   const sessionApi = useSessionApi();
   const dictationTextsApi = useDictationTextsApi();
   const overlays = useDeskOverlays();
   const [booksOpen, setBooksOpen] = useState(initialBooksOpen);
-  const [sheetsOpen, setSheetsOpen] = useState(initialSheetsOpen);
 
   const sessionQuery = useQuery({
     queryKey: queryKeys.session,
@@ -165,12 +185,8 @@ function DeskScreenContent({
     void sheetsQuery.refetch();
   };
 
-  const activeBook = sessionQuery.data?.activeBook ?? null;
-  const cloudTitle = activeBook?.title ?? "Книга";
   const toolsHidden = booksOpen || dragging;
   const midhintHidden = booksOpen || sheetsOpen;
-  const sheetCount = sheetsQuery.isSuccess ? items.length : 0;
-
   const screenClasses = [
     "desk",
     "desk-screen",
@@ -203,57 +219,6 @@ function DeskScreenContent({
     ));
   }
 
-  let bookListContent: ReactNode;
-  if (sessionQuery.isError) {
-    bookListContent = (
-      <ErrorState
-        title={DESK_LOAD_ERROR}
-        message={describeError(sessionQuery.error, DESK_LOAD_ERROR)}
-        onRetry={() => {
-          void sessionQuery.refetch();
-        }}
-      />
-    );
-  } else if (sessionQuery.isPending) {
-    bookListContent = <Loading label="Загрузка книг…" />;
-  } else if (!activeBook) {
-    bookListContent = (
-      <EmptyState title="Книг пока нет" description="＋ создать книгу" />
-    );
-  } else {
-    bookListContent = (
-      <p className="desk-booklist__active">{activeBook.title}</p>
-    );
-  }
-
-  let sheetsContent: ReactNode;
-  if (sheetsQuery.isError) {
-    sheetsContent = (
-      <ErrorState
-        message={describeError(sheetsQuery.error, DESK_LOAD_ERROR)}
-        onRetry={() => {
-          void sheetsQuery.refetch();
-        }}
-      />
-    );
-  } else if (sheetsQuery.isPending) {
-    sheetsContent = <Loading label="Загрузка листов…" />;
-  } else if (items.length === 0) {
-    sheetsContent = <EmptyState title={DESK_TRAY_EMPTY} />;
-  } else {
-    sheetsContent = (
-      <ul className="desk-sheets-preview" aria-label={DESK_TRAY_LABEL}>
-        {items.map((item) => (
-          <li key={item.id} className="desk-sheets-preview__item">
-            <span className="desk-sheets-preview__title">
-              {item.title ?? "Новая запись"}
-            </span>
-          </li>
-        ))}
-      </ul>
-    );
-  }
-
   return (
     <main
       className={screenClasses}
@@ -267,53 +232,19 @@ function DeskScreenContent({
 
       <div className="desk-screen__top">
         <div className="desk-bookzone">
-          <button
-            type="button"
-            className={
-              activeBook ? "desk-cloud" : "desk-cloud desk-cloud--empty"
-            }
-            aria-label="Книги и главы"
-            aria-expanded={booksOpen}
-            aria-controls="booklist"
-            data-drop="cloud"
-            onClick={() => {
+          <DeskBooks
+            booksOpen={booksOpen}
+            sessionActiveBook={sessionQuery.data?.activeBook ?? null}
+            onToggleBooks={() => {
               setBooksOpen((open) => !open);
             }}
-          >
-            <span className="desk-cloud__papers" aria-hidden="true">
-              <span className="desk-cloud__paper desk-cloud__paper--back" />
-              <span className="desk-cloud__paper desk-cloud__paper--mid" />
-            </span>
-            <span className="desk-cloud__face desk-cloud__paper desk-cloud__paper--front">
-              <span className="desk-cloud__title">{cloudTitle}</span>
-              {!activeBook ? (
-                <span className="desk-cloud__meta">
-                  необязательно — если захотите собрать книгу
-                </span>
-              ) : null}
-            </span>
-            <span className="desk-cloud__more">{DESK_CLOUD_LABEL}</span>
-          </button>
-          <div
-            id="booklist"
-            className="desk-booklist"
-            hidden={!booksOpen}
-            aria-label="Книги и главы"
-          >
-            <div className="desk-booklist__head">
-              <span className="desk-booklist__title">Книги и главы</span>
-              <button
-                type="button"
-                className="desk-booklist__collapse"
-                onClick={() => {
-                  setBooksOpen(false);
-                }}
-              >
-                свернуть ▴
-              </button>
-            </div>
-            {bookListContent}
-          </div>
+            onOpenBooks={() => {
+              setBooksOpen(true);
+            }}
+            onCloseBooks={() => {
+              setBooksOpen(false);
+            }}
+          />
         </div>
 
         <div className="desk-screen__tools" hidden={toolsHidden}>
@@ -340,37 +271,7 @@ function DeskScreenContent({
       </div>
 
       <div className="desk-screen__bottom">
-        <div
-          id="tray"
-          className={sheetsOpen ? "desk-tray desk-tray--open" : "desk-tray"}
-          data-drop="drafts"
-        >
-          <div
-            id="sheets"
-            className="desk-tray__panel"
-            hidden={!sheetsOpen}
-            aria-label={DESK_TRAY_LABEL}
-          >
-            {sheetsContent}
-          </div>
-          <button
-            type="button"
-            className="desk-tray__button"
-            aria-expanded={sheetsOpen}
-            aria-controls="sheets"
-            onClick={() => {
-              setSheetsOpen((open) => !open);
-            }}
-          >
-            <span className="desk-tray__label">{DESK_TRAY_LABEL}</span>
-            {sheetCount > 0 ? (
-              <span className="desk-tray__count">{sheetCount}</span>
-            ) : null}
-            <span className="desk-tray__chev" aria-hidden="true">
-              ▴
-            </span>
-          </button>
-        </div>
+        <SheetsRibbon open={sheetsOpen} onToggle={onSheetsToggle} />
 
         <button
           type="button"
@@ -388,13 +289,13 @@ function DeskScreenContent({
         </button>
       </div>
 
-      <div className="desk-slot" data-slot="offline">
+      <div className="desk-slot" data-slot="offline" id="offlineBar">
         <OfflineBanner visible={offline} />
       </div>
-      <div className="desk-slot" data-slot="toast">
+      <div className="desk-slot" data-slot="toast" id="toast">
         <ToastHost toast={toast} onDismiss={onToastDismiss} />
       </div>
-      <div className="desk-slot" data-slot="confirm">
+      <div className="desk-slot" data-slot="confirm" id="confirm">
         {confirm ? (
           <ConfirmBar
             message={confirm.message}
@@ -412,9 +313,101 @@ function DeskScreenContent({
 }
 
 export function DeskScreen(props: DeskScreenProps): ReactNode {
+  const queryClient = useQueryClient();
+  const [sheetsOpen, setSheetsOpen] = useState(
+    props.initialSheetsOpen ?? false,
+  );
+  const [internalToast, setInternalToast] = useState<ToastMessage | null>(null);
+  const toastSeqRef = useRef(0);
+
+  const showToast = useCallback((text: string): void => {
+    toastSeqRef.current += 1;
+    setInternalToast({
+      id: `desk-toast-${String(toastSeqRef.current)}`,
+      text,
+    });
+  }, []);
+
+  const handleRecordFinished = useCallback(
+    (result: RecordSheetFinishResult): void => {
+      const cached = queryClient.getQueryData<DictationTextsListResponse>(
+        dictationTextsListQueryKey(""),
+      );
+      const isFirst = (cached?.items.length ?? 0) === 0;
+      putFinishedSheets(queryClient, result.sheets);
+      void queryClient.invalidateQueries({
+        queryKey: dictationTextsQueryKey,
+      });
+      setSheetsOpen(true);
+      showToast(
+        isFirst
+          ? DESK_RECORD_FIRST_SHEET_TOAST
+          : DESK_RECORD_NEXT_SHEET_TOAST,
+      );
+    },
+    [queryClient, showToast],
+  );
+
+  const renderOverlay = useCallback(
+    (entry: DeskOverlayEntry): ReactNode => {
+      if (entry.id.startsWith("sheet:")) {
+        return (
+          <div
+            className="desk-overlay__body"
+            data-overlay-content="sheet"
+            data-sheet-id={entry.id.slice("sheet:".length)}
+          />
+        );
+      }
+      switch (entry.id) {
+        case "search":
+          return (
+            <div
+              className="desk-overlay__body"
+              data-overlay-content="search"
+              aria-label={DESK_SEARCH_TITLE}
+            />
+          );
+        case "record":
+          return (
+            <DeskRecordOverlay
+              onFinished={handleRecordFinished}
+              sheetProps={props.recordSheetProps}
+            />
+          );
+        default:
+          return (
+            <div
+              className="desk-overlay__body"
+              data-overlay-content={entry.id}
+            />
+          );
+      }
+    },
+    [handleRecordFinished, props.recordSheetProps],
+  );
+
+  const handleToastDismiss = useCallback(
+    (id: string): void => {
+      if (props.toast?.id === id) {
+        props.onToastDismiss?.(id);
+      }
+      setInternalToast((current) => (current?.id === id ? null : current));
+    },
+    [props.onToastDismiss, props.toast],
+  );
+
   return (
-    <DeskOverlayStack renderOverlay={renderDeskOverlay}>
-      <DeskScreenContent {...props} />
+    <DeskOverlayStack renderOverlay={renderOverlay}>
+      <DeskScreenContent
+        {...props}
+        sheetsOpen={sheetsOpen}
+        onSheetsToggle={() => {
+          setSheetsOpen((open) => !open);
+        }}
+        toast={props.toast ?? internalToast}
+        onToastDismiss={handleToastDismiss}
+      />
     </DeskOverlayStack>
   );
 }

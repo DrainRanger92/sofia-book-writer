@@ -221,3 +221,19 @@ description: Как подготовить рабочую копию к ревь
   циклов подряд: `git add -N app/` в том же шаге, что `write`/`cat >`, до
   любых гейтов; в отчёте dev — поимённый список новых файлов и «diffstat после
   `git add -N`» (факты `210`, `217`).
+- Цикл 52 (011 T-017…T-021, T-036) — **частичный `git add -N`**: T-018
+  добавила свои 5 файлов (`BookCloud.tsx` 87, `BookList.tsx` 338,
+  `DeskBooks.tsx` 948, `bookCache.ts` 285, `DeskBookList.test.tsx` 1 796 —
+  3 454 строки) и они попали в diffstat; T-019, T-020 и T-021 новые файлы
+  не добавили — **13 untracked / 6 876 строк (~61% вставок приложения)**
+  скрыты (`SheetsRibbon*` 1 322, `sheetCache.ts` 127, `RecordSheet*` 3 425,
+  `record-uploads.ts` 343, `record-session.ts` 116, `segments*` 516,
+  `api/recordings*` 356, `test/record-fakes.tsx` 671), в диффе 12 файлов
+  `app/web` / +4 427/−213. Ревьюер `015f636a…` снова нашёл их через
+  `git status --short` + `ls`/`wc -l` + 19 `read`, но раунд стоил **16,97M /
+  86 шагов / 130 инструментов / 111 `bash`** и 0 прогонов (`EACCES` на
+  `node_modules/.vite-temp`); `APPROVE` + 3 замечания (факт `221`).
+  Правило: `git add -N` — **после каждой задачи батча**, а не один раз на
+  батч; перед отчётом сверяй `git status --porcelain=v1 --untracked-files=all`
+  с `git diff --stat`, отдельно перечисляй `app` и `specs`, а ревьюер
+  фиксирует «скрыто N untracked / M строк» в отчёте.

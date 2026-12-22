@@ -121,7 +121,7 @@ function focusableWithin(container: HTMLElement): HTMLElement[] {
   ).filter(
     (element) =>
       element.closest("[hidden]") === null &&
-      element.getAttribute("aria-hidden") !== "true",
+      element.closest('[aria-hidden="true"]') === null,
   );
 }
 
@@ -297,7 +297,10 @@ export function DeskOverlayStack({
     applyStack(next);
     if (typeof window !== "undefined") {
       const currentDepth = readHistoryDepth(window.history.state);
-      if (currentDepth >= closed.depth) {
+      // Один `back` на закрытие: если предыдущий переход истории ещё не
+      // завершился (`currentDepth > current.length`), лишние записи доберёт
+      // `popstate`, а не второй параллельный `back` (иначе можно выйти со стола).
+      if (currentDepth === closed.depth) {
         try {
           window.history.back();
         } catch {
@@ -312,8 +315,9 @@ export function DeskOverlayStack({
     if (current.length === 0) {
       return;
     }
-    const closed = current[current.length - 1]!;
-    focusIntentRef.current = { kind: "restore", entry: closed };
+    // Возврат фокуса — на триггер нижнего слоя: он живёт на экране, а триггеры
+    // верхних слоёв исчезают вместе с закрытыми диалогами.
+    focusIntentRef.current = { kind: "restore", entry: current[0]! };
     applyStack([]);
     if (typeof window !== "undefined") {
       const currentDepth = readHistoryDepth(window.history.state);
@@ -350,8 +354,8 @@ export function DeskOverlayStack({
   const top = contextValue.top;
 
   // Синхронизация с кнопкой «назад» браузера: popstate уменьшает стек до
-  // глубины из history.state; при закрытии через UI popstate приходит уже
-  // после уменьшения стека и ничего не меняет повторно.
+  // глубины из history.state, а записи, оставшиеся впереди стека после закрытий
+  // через UI, добирает обратными переходами (без повторного открытия слоёв).
   useEffect(() => {
     if (typeof window === "undefined") {
       return;
@@ -359,13 +363,23 @@ export function DeskOverlayStack({
     const handlePopState = (event: PopStateEvent): void => {
       const targetDepth = readHistoryDepth(event.state);
       const current = stackRef.current;
-      if (targetDepth >= current.length) {
+      if (targetDepth > current.length) {
+        // История впереди стека (например, после двух быстрых закрытий через
+        // UI): убираем лишние записи слоёв, не открывая их заново.
+        try {
+          window.history.go(-(targetDepth - current.length));
+        } catch {
+          // История недоступна — стек уже соответствует UI.
+        }
+        return;
+      }
+      if (targetDepth === current.length) {
         return;
       }
       const closed = current.slice(targetDepth);
-      const topmostClosed = closed[closed.length - 1];
-      if (topmostClosed) {
-        focusIntentRef.current = { kind: "restore", entry: topmostClosed };
+      const lowestClosed = closed[0];
+      if (lowestClosed) {
+        focusIntentRef.current = { kind: "restore", entry: lowestClosed };
       }
       applyStack(current.slice(0, targetDepth));
     };

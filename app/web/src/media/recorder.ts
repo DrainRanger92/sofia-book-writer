@@ -4,21 +4,25 @@
  * `MediaRecorder` — браузерный API, а не сетевой адаптер: здесь живёт выбор
  * MIME по фактической поддержке (`audio/webm;codecs=opus` → `audio/webm` →
  * `audio/mp4`), битрейт 32 кбит/с и моно (ограничение `channelCount` у
- * `getUserMedia`). Настройки совпадают с лимитами сервера: 600 с и 20 МБ,
- * поэтому запись 10 минут при 32 кбит/с укладывается в лимит с запасом.
+ * `getUserMedia`). У порта нет жёсткого лимита длительности и автостопа:
+ * «Стол» режет запись на самостоятельные сегменты ~25 с и продолжает до
+ * «Готово» (потолок части 3600 с — в `RecordSheet`/`segments`).
  *
  * Экран получает порт `VoiceRecorder`, а конструктор `MediaRecorder`, поток и
  * `isTypeSupported` инъектируются: компонентный тест подменяет их фейками и
  * не требует браузера, микрофона и разрешений.
  */
 
-/** Жёсткий лимит записи: те же 600 с, что у сервера и голосового в боте. */
+/**
+ * @deprecated Только совместимость старых экранов (удаляются в T-033).
+ * «Стол» и сегментная запись лимит 600 с не используют.
+ */
 export const MAX_RECORDING_SEC = 600;
 
-/** Предупреждение за 30 с до лимита. */
+/** @deprecated Только совместимость старых экранов (удаляются в T-033). */
 export const WARNING_RECORDING_SEC = 570;
 
-/** Битрейт записи: 32 кбит/с — голос разборчив, 10 минут ≈ 2,4 МБ. */
+/** Битрейт записи: 32 кбит/с — голос разборчив, чанк ~25 с ≈ 100 КБ. */
 export const AUDIO_BITS_PER_SECOND = 32_000;
 
 /**
@@ -33,6 +37,8 @@ export const AUDIO_MIME_CANDIDATES = [
 
 export type AudioMimeType = (typeof AUDIO_MIME_CANDIDATES)[number];
 
+export const MICROPHONE_ACCESS_MESSAGE =
+  "Не удалось получить доступ к микрофону. Разрешите доступ в Telegram и попробуйте снова.";
 export const RECORDER_UNSUPPORTED_MESSAGE =
   "Запись голоса недоступна: этот браузер не поддерживает MediaRecorder.";
 export const MICROPHONE_UNAVAILABLE_MESSAGE =
@@ -142,7 +148,7 @@ export function pickAudioMimeType(
   return null;
 }
 
-/** `мм:сс` по числу секунд: 0 → `00:00`, 600 → `10:00`. */
+/** `мм:сс` по числу секунд: 0 → `00:00`, 3600 → `60:00`. */
 export function formatRecordingTime(totalSec: number): string {
   const safe = Number.isFinite(totalSec) ? Math.max(0, Math.floor(totalSec)) : 0;
   const minutes = Math.floor(safe / 60);

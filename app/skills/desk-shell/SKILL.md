@@ -1,0 +1,149 @@
+---
+name: desk-shell
+description: Каркас «Стола» и его оверлеи — DeskScreen в переходном /desk, DeskOverlayStack (история/BackButton/фокус), кэши книг/листов и интеграция шторок до cutover T-033; паттерн повторился в T-017, T-036, T-018, T-019, T-020, T-021 и нужен T-022…T-034.
+---
+
+# Каркас «Стола»: оверлеи, кэши и шторки до cutover
+
+## Когда применять
+
+- Задачи спеки 011, добавляющие экран/зону/оверлей/шторку «Стола»:
+  `DeskScreen`, `DeskOverlayStack`, `BookCloud`/`BookList`/`DeskBooks`,
+  `SheetsRibbon`, `RecordSheet`, будущие `SearchOverlay`, `SheetOverlay`,
+  `ChapterOverlay`, `ActionSheet`, `ExportSheet` (T-022…T-034).
+- Нужно открыть/закрыть шторку поверх «Стола», синхронизировать её с
+  историей/Telegram BackButton, обновить кэши `bookCache`/`sheetCache` или
+  встроить свою шторку в общий стек.
+- До cutover T-033 `/` и старые экраны (`TocScreen`, `DraftsScreen`,
+  `ChapterScreen`, `ExportScreen`, `EditSheet`) не трогаются; `/desk` —
+  переходный маршрут.
+
+## Состав слоя (T-017, T-036, T-018, T-019, T-020, T-021)
+
+1. **`web/src/desk/DeskScreen.tsx`** — постоянные зоны: облачко книги,
+   подпись «книги и главы ▾», лупа и лампа 46×46 (лампа левее), лента
+   «Листы» с кнопкой/шевроном, микрофон 86×86, `#midhint`, слоты
+   `#offlineBar`/`#toast`/`#confirm`; flex-раскладка с нижней зоной у
+   safe-area; при открытых книгах/`dragging` лупа/лампа скрываются
+   (`data-dragging`/`.desk-screen--dragging`). Лампа — `useLampMode` (без
+   сервера); системной строки статуса макета нет; `innerHTML` нет.
+2. **`DeskOverlayStack.tsx`** — контекст/хуки `useDeskOverlays`/
+   `useDeskOverlayStack`; `DeskOverlays`: `stack`, `top`, `open`, `replace`,
+   `closeTop`, `closeAll`, `isOpen`; запись слоя: `id`, `title`,
+   `closeKind: "close" | "back" | "both"`, `depth`, внутренние
+   `trigger`/`fallback`. Глубина — `history.state[DESK_OVERLAY_HISTORY_KEY]`
+   (`sofiaDeskOverlayDepth`), без затирания полей роутера: `open` —
+   `pushState`, `replace` — `replaceState` без новой записи, `closeTop`/
+   `closeAll` — `back`/`go` только в пределах глубины; `popstate`
+   синхронизирует стек; Telegram BackButton перехватывается только при
+   непустом стеке. Диалог: `role="dialog"`, `aria-modal`, `aria-labelledby`,
+   `aria-hidden` фона, фокус-ловушка с фильтром `[hidden]`/`aria-hidden`,
+   возврат фокуса на триггер → `fallbackFocus` → первый доступный элемент
+   `main`/заголовок; Escape/фон/«✕»/«‹» закрывают только верхний слой.
+3. **Книги/главы:** `BookCloud.tsx` (87) и `BookList.tsx` (338) —
+   презентационные; `DeskBooks.tsx` (948) — контейнер с существующими
+   `BooksApi`/`ChaptersApi`, валидацией 1…200, `Idempotency-Key`, русскими
+   ошибками, подтверждением удаления и `ActionSheet`; `useLongPress` 520 ms /
+   8 px, контекстное меню/правая кнопка/Shift+F10/клавиатура открывают ту же
+   шторку, короткий тап сохраняет основное действие. `bookCache.ts` (285) —
+   единая точка обновления ключей `session`/`books`/`structure`/`chapter`
+   (`applyStructure`, `applyBookSelection`, `applyCreatedBook`,
+   `applyRenamedBook`, `refreshAfterBookDelete`, `refreshAfterChapterDelete`,
+   `removeChapterCache`); пока дублирует логику старых экранов до T-033.
+4. **Листы:** `SheetsRibbon.tsx` (429) читает `GET /api/dictation/texts`
+   через ключ `["dictation-texts", ""]`, группирует даты локально
+   («Сегодня»/«Вчера»/дата), показывает статусы/время, опрашивает с
+   `refetchInterval` 1 с только при `queued`/`running`, повторяет
+   `POST /api/dictation/texts/:id/format` новым `Idempotency-Key` с блокировкой
+   кнопки и `sheetCache` (`putFinishedSheets`, `applySheetUpdate`,
+   `invalidateSheets`, `finishedSheetListItem`), открывает оверлей листа
+   через `useDeskOverlays`. Серверная фильтрация/валидация не дублируется.
+5. **Запись:** `RecordSheet.tsx` (1 738) — вкладки «Голос»/«Текст»;
+   `media/segments.ts` (333) — один `getUserMedia`/поток, перезапуск
+   `MediaRecorder` на сегменты ~25 с (1…120 с), `SegmentRecorder`;
+   `api/recordings.ts` (191) — записи/чанки/retry/part-finish/finish/notes с
+   `Idempotency-Key` и заголовками `X-Recording-Part`/`X-Chunk-Index`/
+   `X-Chunk-Duration-Sec`; `record-uploads.ts` (343) — чанк сначала в
+   `OutboxQueue` (`audioChunk`), `flushRecordingChunks` с порядком
+   `part→chunk`, повтором того же ключа и `serverChunk` для retry ASR;
+   `record-session.ts` (116) — `sessionStorage` `sofia.desk.recording` только
+   `{ownerScope, recordingId}` (без текста/`initData`); правила 20 минут/3600 с,
+   тосты «Готово», ошибка микрофона с «Повторить», восстановление через
+   `GET /api/dictation/recordings/:id`.
+
+## Шаги
+
+1. **Сначала прочитай** `specs/011-sofia-desk/plan.md` §2.3/§2.5 и
+   `design-system.md` §2/§6, затем — только нужные файлы `web/src/desk/*` и
+   `web/src/api/query.ts`; не переписывай старые экраны и `routes.tsx` шире
+   `/desk` до T-033.
+2. **Новый оверлей** добавляй в `DeskOverlayStack` (`open(id, { title,
+   closeKind, returnFocus, fallbackFocus })`), а не создавай свой
+   dialog/историю; шторку рисуй через `Sheet`/`Overlay` или существующий
+   `BottomSheet` (ADR-103), презентационные части — в `components/*`, контейнер
+   с API — в `desk/*`. Закрытие — `closeTop`/`closeAll`, замена — `replace`.
+3. **Кэши** меняй только через `bookCache`/`sheetCache`/`queryKeys`: после
+   мутации обновляй `session`/`books`/`structure`/`chapter` или
+   `["dictation-texts"]` и инвалидируй по префиксу; не дублируй серверные
+   правила; проверяй, что старый экран видит те же данные.
+4. **Запись/офлайн:** сегмент — `SegmentRecorder`, затем `enqueueAudioChunk`
+   и `flushRecordingChunks`; ключ идемпотентности создаётся один раз на
+   сегмент/логическую попытку; ошибка сети/ASR не теряет Blob; `serverChunk`
+   ведёт на `retry`, а не на повторную загрузку; `record-session` не хранит
+   текст; `visibilitychange`/`pagehide` пытаются дослать сегмент.
+5. **Доступность/движение:** `role="dialog"`, `aria-modal`, `aria-labelledby`,
+   `aria-hidden` фона, focus-trap/возврат фокуса, тач-цели ≥44 px, 320–430 px
+   без горизонтальной прокрутки, safe-area, `prefers-reduced-motion`
+   (статичная волна), только токены «Рукописи», без внешних URL/шрифтов/
+   `innerHTML`/`dangerouslySetInnerHTML`; `initData`/`ownerId`/текст не в
+   DOM/консоли/логах.
+6. **Тесты:** фейковые API/QueryClient, фейковые таймеры, фейковые
+   `MediaRecorder`/микрофон/офлайн-хранилище (`web/src/test/record-fakes.tsx`),
+   проверяй поведение (открытие/закрытие/замену/`closeAll`, историю/попап/
+   BackButton, фокус/aria, статусы/повтор/опрос, сегменты/очередь/восстановление,
+   ошибки/409/503/сеть, отсутствие утечек и `innerHTML`). Тесты >800 строк —
+   дроби; `DeskBookList.test.tsx` 1 796 и `RecordSheet.tsx` 1 738 — уже за
+   порогом, новые правки в них оценивай как крупный класс.
+7. **`git add -N` после КАЖДОЙ задачи/нового файла** в том же шаге, что
+   `write`/`cat >`: T-018 добавила свои 5 файлов, T-019/T-020/T-021 забыли —
+   13 untracked / 6 876 строк (~61% вставок) скрылись из diffstat (факт `221`).
+   Перед отчётом сверь `git status --porcelain=v1 --untracked-files=all` с
+   `git diff --stat` и перечисли файлы/строки/гейты.
+
+## Красные флаги (из цикла 52)
+
+- **Два больших файла в одной шторке:** `RecordSheet.tsx` 1 738 + тесты
+  901/786 — T-020 43,33M, T-021 37,70M; не добавляй третью порцию правил в
+  тот же файл без дроби или явного «Ожидаемого объёма».
+- **Шторка, обновляющая кэш только инвалидацией:** после `finish`/`format`
+  клади ответ в кэш (`sheetCache`) до `invalidateQueries`, иначе карточка
+  мигает; при этом не логируй тексты.
+- **`history.state` без маркера:** не заменяй состояние роутера целиком —
+  копируй `history.state` и правь только `sofiaDeskOverlayDepth`; `closeAll`
+  должен возвращать фокус на триггер нижнего слоя.
+- **Повторная задача на WIP-коммите:** если после сбоя код уже в дереве,
+  сначала ANALYZE-разбор границ (T-017 → T-017 + T-036), иначе dev не меняет
+  файлы и цикл падает впустую (потеряно 15,75M — факт `219`).
+- **`innerHTML`/демо-ссылки/старые лимиты:** в «Столе» не должно быть
+  «демо: 7-я минута», «До 10 минут», автостопа 600 с в новом UI; старые
+  константы `recorder.ts` — только deprecated до T-033 (факт `221`).
+
+## Бюджет
+
+- **Каркас** (`DeskScreen`): 6–7M dev / 40–45 шагов; **стек оверлеев**
+  (`DeskOverlayStack`): 2,5–3,5M / 20–25 шагов (T-017 6,26M, T-036 2,58M).
+- **Список книг/глав 1:1 с CRUD:** 19–21M dev / 75–85 шагов (T-018 19,30M);
+  **лента «Листы»:** 12–14M / 65–75 шагов (T-019 13,02M).
+- **Шторка записи с сегментами/офлайн-очередью:** 40–45M dev / 120–130 шагов
+  (T-020 43,33M); **доработка правил поверх >1 500-строчной шторки:** 35–40M
+  (T-021 37,70M) — дробить на медиа/API/очередь и UI/правила.
+- **Ревью большого UI-батча** (25 файлов / 11k строк, untracked, 0 прогонов
+  из-за `EACCES`): 16–18M / 85–90 шагов (цикл 52 — 16,97M / 86); при `ISSUES`
+  + 8–12M фикс и 10–12M повторное ревью; один фикс-раунд — только по
+  блокерам.
+
+## Связано
+
+Факты `208`–`221`, ADR-101…ADR-106; скилы `offline-outbox`, `mockup-parity`,
+`tma-screen`, `presentational-boundary`, `css-contract-gates`, `review-scope`,
+`readonly-review`, `spec-planning`, `edit-batching`, `intake`.

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryRouter, RouterProvider } from "react-router-dom";
+import { MemoryRouter, createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiClient } from "../api/client";
 import { ApiClientProvider } from "../api/context";
@@ -38,6 +38,25 @@ const SESSION_BODY = {
 };
 
 const TEXT_ID = "33333333-3333-4333-8333-333333333333";
+
+const SESSION_BOOKS_BODY = {
+  books: [
+    {
+      id: SESSION_BODY.activeBook.id,
+      title: SESSION_TITLE,
+      isActive: true,
+      createdAt: "2026-03-12T10:00:00.000Z",
+    },
+  ],
+  activeBookId: SESSION_BODY.activeBook.id,
+};
+
+const SESSION_STRUCTURE_BODY = {
+  book: SESSION_BOOKS_BODY.books[0],
+  activeChapterId: null,
+  chapters: [],
+  totalWords: 0,
+};
 
 function makeTextItem(overrides: Record<string, unknown> = {}) {
   return {
@@ -77,6 +96,12 @@ function makeTestClient(options: TestClientOptions = {}) {
           ? options.texts()
           : jsonResponse({ items: [] });
       }
+      if (url === "/api/books") {
+        return jsonResponse(SESSION_BOOKS_BODY);
+      }
+      if (url === `/api/books/${SESSION_BODY.activeBook.id}/chapters`) {
+        return jsonResponse(SESSION_STRUCTURE_BODY);
+      }
       throw new Error(`Неожиданный запрос: ${url}`);
     },
   });
@@ -96,7 +121,9 @@ function renderDesk(options: {
       <TelegramProvider context={telegram}>
         <ApiClientProvider client={client}>
           <QueryClientProvider client={queryClient}>
-            <DeskScreen {...options.props} />
+            <MemoryRouter initialEntries={[DESK_PATH]}>
+              <DeskScreen {...options.props} />
+            </MemoryRouter>
           </QueryClientProvider>
         </ApiClientProvider>
       </TelegramProvider>
@@ -158,8 +185,14 @@ describe("DeskScreen: зоны, подсказки и тема", () => {
       expect(within(midhint!).getByText(hint)).toBeInTheDocument();
     }
 
-    for (const slot of ["offline", "toast", "confirm"]) {
-      expect(document.querySelector(`[data-slot="${slot}"]`)).not.toBeNull();
+    for (const [slot, id] of [
+      ["offline", "offlineBar"],
+      ["toast", "toast"],
+      ["confirm", "confirm"],
+    ] as const) {
+      const slotElement = document.getElementById(id);
+      expect(slotElement, id).not.toBeNull();
+      expect(slotElement).toHaveAttribute("data-slot", slot);
     }
     expect(screen.queryByText("12:00")).toBeNull();
     expect(screen.queryByText("5G ▮")).toBeNull();
@@ -485,6 +518,8 @@ describe("DeskScreen: маршрут, мобильные классы и при�
     };
 
     const screenRule = body(".desk-screen");
+    expect(screenRule).toMatch(/display:\s*flex/u);
+    expect(screenRule).toMatch(/flex-direction:\s*column/u);
     for (const edge of ["top", "right", "bottom", "left"]) {
       expect(screenRule).toContain(`var(--safe-${edge})`);
     }
@@ -518,6 +553,12 @@ describe("DeskScreen: маршрут, мобильные классы и при�
 
     const reducedStart = css.indexOf("@media (prefers-reduced-motion: reduce)");
     expect(reducedStart).toBeGreaterThan(-1);
+    expect(body(".desk-screen[data-dragging=\"true\"] .desk-mic")).toMatch(
+      /opacity:\s*0\.25/u,
+    );
+    expect(css).toMatch(
+      /\.desk-screen\[data-dragging="true"\]\s+\.desk-screen__tools[\s\S]*?display:\s*none/u,
+    );
     const reduced = css.slice(reducedStart);
     for (const selector of [
       ".desk-screen",

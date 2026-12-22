@@ -110,6 +110,36 @@ description: Клиентская офлайн-очередь «Стола» б�
   только `second.sent`; учитывай, что отправитель по умолчанию передаёт
   `AbortSignal` в опции вызова.
 
+## Интеграция с записью «Стола» (T-020, T-021)
+
+- **`record-uploads.ts`** (343 строки): `enqueueAudioChunk(queue, input)`
+  кладёт завершённый сегмент в `OutboxQueue` как `kind: "audioChunk"` с
+  новым `Idempotency-Key` **на сегмент** (ключ переиспользуется при сетевых
+  повторах), `Blob` и payload `{ recordingId, partIndex, chunkIndex,
+  durationSec (clamp 1…120), contentType? }`. `flushRecordingChunks`
+  сортирует `partIndex → chunkIndex`, отправляет через переданные
+  `uploadChunk`/`retryChunk`; при `transcription_failed` ставит
+  `serverChunk: true` и идёт на `.../chunks/:chunk/retry` без повторной
+  загрузки аудио; `summarizeQueuedRecordingChunks` возвращает число записей и
+  максимальные `chunkIndex` по частям. Ошибка `queue.list/remove/update`
+  возвращает русское сообщение, но не роняет экран.
+- **Порядок сохранения:** сначала `enqueueAudioChunk` (очередь), затем
+  `flushRecordingChunks`; ошибка сети/ASR оставляет Blob и запись для
+  «Повторить», успех удаляет запись. `record-session.ts` в `sessionStorage`
+  (`sofia.desk.recording`) хранит только `{ ownerScope, recordingId }`;
+  текст, `initData` и токены не сохраняются, недоступное хранилище
+  деградирует в память, смена владельца не восстанавливает чужую сессию.
+- **Тесты:** `web/src/test/record-fakes.tsx` (671 строка) — фейковые
+  `MediaRecorder`/`mediaDevices`/загрузчик/очередь/таймеры; проверяй
+  сегментацию ~25 с, паузу/продолжение, восстановление через `GET`,
+  повторы с тем же ключом, `retry` ASR, ошибки очереди, отсутствие текста/
+  секретов. `write`/`edit` + `git add -N` на каждый новый файл — в цикле 52
+  T-019…T-021 забыли, 13 untracked / 6 876 строк (~61% вставок) скрыты
+  (факт `221`).
+- **Наблюдение T-021:** 37 python-правок и 0 `write`/`edit` при 43 командах
+  гейтов на `RecordSheet.tsx` (1 738 строк) — стоимость 37,70M; новые
+  правила в огромной шторке выделяй в отдельную задачу или дроби файл/тесты.
+
 ## Бюджет
 
 - **Хранилище/очередь (T-014):** 4,5–5,5M dev / 30–35 шагов + 1,0–1,5M ревью /

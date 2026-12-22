@@ -359,6 +359,79 @@ describe("DeskOverlayStack: стек, история и фокус", () => {
     expect(goSpy).toHaveBeenCalled();
   });
 
+  it("закрывает все слои и возвращает фокус на триггер нижнего слоя", async () => {
+    vi.spyOn(window.history, "back").mockImplementation(() => undefined);
+    const goSpy = vi
+      .spyOn(window.history, "go")
+      .mockImplementation(() => undefined);
+    renderStack((entry) => (
+      <>
+        <p data-top={entry.id}>Содержимое {entry.id}</p>
+        <OverlayControls />
+      </>
+    ));
+    const trigger = screen.getByRole("button", { name: "Открыть первый" });
+    trigger.focus();
+    fireEvent.click(trigger);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Открыть второй" }),
+    );
+    expect(
+      await screen.findByRole("dialog", { name: "Второй" }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("stack")).toHaveTextContent("first,second");
+
+    fireEvent.click(screen.getByRole("button", { name: "Закрыть все" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByTestId("stack")).toHaveTextContent("");
+    expect(trigger).toHaveFocus();
+    expect(goSpy).toHaveBeenCalledWith(-2);
+  });
+
+  it("не делает второй history.back при быстром закрытии и добирает запись по popstate", async () => {
+    const backSpy = vi
+      .spyOn(window.history, "back")
+      .mockImplementation(() => undefined);
+    const goSpy = vi
+      .spyOn(window.history, "go")
+      .mockImplementation(() => undefined);
+    renderStack((entry) => (
+      <>
+        <p data-top={entry.id}>Содержимое {entry.id}</p>
+        <OverlayControls />
+      </>
+    ));
+    const trigger = screen.getByRole("button", { name: "Открыть первый" });
+    fireEvent.click(trigger);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Открыть второй" }),
+    );
+    expect(
+      await screen.findByRole("dialog", { name: "Второй" }),
+    ).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByTestId("stack")).toHaveTextContent("first");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByTestId("stack")).toHaveTextContent("");
+    expect(backSpy).toHaveBeenCalledTimes(1);
+    expect(trigger).toHaveFocus();
+
+    act(() => {
+      window.dispatchEvent(
+        new PopStateEvent("popstate", {
+          state: { [DESK_OVERLAY_HISTORY_KEY]: 1 },
+        }),
+      );
+    });
+    expect(goSpy).toHaveBeenCalledWith(-1);
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+    });
+    expect(goSpy).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("stack")).toHaveTextContent("");
+  });
+
   it("не перехватывает BackButton старого экрана, пока стек оверлеев пуст", () => {
     const telegram = fakeTelegramWithBack("test-init-data");
     const oldHandler = vi.fn();
