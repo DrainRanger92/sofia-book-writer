@@ -101,8 +101,44 @@ description: Перетаскивание и drop-действия «Стола�
   тестов/фейков, `write`/`edit` vs `python`/`cat >`, полные `npm test`,
   браузерные ветки и пути отказа (`409`/`503`/сеть/сбой отката/пустая цель).
 
+## Touch-путь (цикл 56, 012 T-002/T-003; факты `232`–`233`, ADR-111)
+
+- В `web/src/lib/use-long-press.ts` — отдельная ветка для `pointerType ===
+  "touch"`: короткое удержание **`TOUCH_DRAG_HOLD_MS = 200`** (150–250 мс,
+  ниже long-press меню 520 мс) и порог смещения >8 px. До удержания смещение
+  >8 px — прокрутка: drag не стартует, `preventDefault` не вызывается,
+  long-press отменяется. После удержания + смещения запускается существующий
+  `DeskDragProvider`; на время касания регистрируется `window`-слушатель
+  `touchmove` с `{ passive: false }`, `preventDefault` — **только** при
+  активном touch-drag. `touchend`/`touchcancel`/`pointercancel`/потеря
+  указателя/Escape/blur/скрытие вкладки/размонтирование очищают состояние и
+  слушатели; мышь/десктоп, long-press 520 мс, контекстное меню, клавиатура и
+  второй указатель не меняются. CSS: `touch-action: none` на прокручиваемых
+  drag-источниках (`BookList`, `SheetsRibbon`, лента, карточки) **не
+  добавлять** — сохранять `manipulation`/безопасные значения, иначе ломается
+  прокрутка; допустимы точечные правила только для активного drag.
+- Источники (`desk/BookList.tsx`, `desk/SheetsRibbon.tsx`) подключают touch-путь
+  через `useDeskDrag`/`useLongPress`; доступные без drag альтернативы
+  сохраняются. Сценарии тача проверяются общим хелпером
+  `web/src/test/desk-touch-helpers.ts` (245: `pointer*` с
+  `pointerType: "touch"` + `TouchEvent`, удержание/движение/отпускание, быстрый
+  свайп, ghost/зоны) и двумя сценарными тестами: `TouchDragSheets.test.tsx`
+  (566) — лист на главу/книгу/новую книгу/облачко/корзину/«в чат», свайп не
+  запускает drag, CSS-контракт; `TouchDragChapters.test.tsx` (616) — глава в
+  `ins-before`/`ins-after`, другая книга, лента «Листы», корзина, long-press
+  520 мс, тап/Enter/Space, быстрый свайп. `useDeskDragTouch.test.tsx` (728,
+  12 `it`) проверяет саму механику, отмены, мышь/второй указатель и
+  non-passive `touchmove`.
+- Цена: механика touch-drag — **7–8M dev / 45–55 шагов** (T-002 7,56M: 1
+  продукт + новый тест 728 строк, 18 `edit` + 1 `write`, 6 `vitest`, 1 полный
+  `npm test`); интеграция/сценарные touch-тесты на все источники — **11–13M /
+  55–65 шагов** (T-003 12,07M: 0 `edit`, 3 `write`, 2 теста 1 182 + хелпер 245,
+  8 `vitest`, 1 полный `npm test`; ярлык `S` — мимо). Дробить >1 200 строк
+  новых тестов/хелперов по источнику; после `write` — `git add -N` в том же
+  шаге (сработало в T-002/T-003).
+
 ## Связано
 
-Факты `225`–`227`, ADR-108; скилы `desk-shell`, `readonly-review`,
-`review-scope`, `review-rounds`, `spec-planning`, `test-gates`,
-`context-budget`, `edit-batching`.
+Факты `225`–`227`, `232`–`233`, ADR-108, ADR-111; скилы `desk-shell`,
+`readonly-review`, `review-scope`, `review-rounds`, `spec-planning`,
+`test-gates`, `context-budget`, `edit-batching`.

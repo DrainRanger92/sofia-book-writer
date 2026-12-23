@@ -6,15 +6,16 @@
  * Внутри — сегмент «Голос»/«Текст»:
  * - «Голос» до старта: таймер `00:00`, волна из 14 полос, пустое окно с
  *   подсказкой и кнопка «Начать запись»; служебных демо-ссылок нет;
- * - запись: `MediaRecorder` пишет самостоятельные сегменты ~25 с (1…120 с)
- *   на одном потоке; закрытый сегмент сразу попадает в локальную офлайн-очередь
- *   и уходит на `POST /api/dictation/recordings/:id/chunks` с порядковыми
- *   `X-Recording-Part`/`X-Chunk-Index`/`X-Chunk-Duration-Sec` и
- *   `Idempotency-Key`; распознанный текст части показывается в окне `rec-live`,
- *   которое прокручивается вниз; ошибка сети/ASR сохраняет сегмент и даёт
- *   «Повторить» (ASR-ошибка повторяется через `.../chunks/:chunk/retry` без
- *   повторной загрузки); `visibilitychange`/`pagehide` по возможности досылают
- *   текущий сегмент;
+ * - запись: `MediaRecorder` пишет самостоятельные сегменты: первый чанк части
+ *   закрывается через 3–5 с (цель 4 с), последующие — через 15–25 с
+ *   (цель 20 с), на одном потоке; закрытый сегмент сразу попадает в локальную
+ *   офлайн-очередь и уходит на `POST /api/dictation/recordings/:id/chunks` с
+ *   порядковыми `X-Recording-Part`/`X-Chunk-Index`/`X-Chunk-Duration-Sec` и
+ *   `Idempotency-Key`; распознанный текст части показывается в окне `rec-live`
+ *   сразу по готовности чанка, не дожидаясь паузы/«Готово», и прокручивается
+ *   вниз; ошибка сети/ASR сохраняет сегмент и даёт «Повторить» (ASR-ошибка
+ *   повторяется через `.../chunks/:chunk/retry` без повторной загрузки);
+ *   `visibilitychange`/`pagehide` по возможности досылают текущий сегмент;
  * - «Пауза» останавливает волну, закрывает сегмент и сохраняет таймер и текст;
  *   «Продолжить» начинает новый сегмент; «Готово» вызывает
  *   `parts/:part/finish` и `finish`;
@@ -83,9 +84,9 @@ import {
   type RecordedClip,
 } from "../media/recorder";
 import {
-  SEGMENT_DURATION_SEC,
   clampSegmentDuration,
   createSegmentRecorder,
+  segmentDurationSecForChunk,
   type SegmentRecorder,
 } from "../media/segments";
 import { createOutboxQueue, type OutboxQueue } from "../offline/outbox-queue";
@@ -1409,7 +1410,10 @@ function RecordSheetView({
         void scheduleOp(autoSplitPartOp).catch(() => undefined);
         return;
       }
-      if (runtime.segmentElapsedSec >= SEGMENT_DURATION_SEC) {
+      if (
+        runtime.segmentElapsedSec >=
+        segmentDurationSecForChunk(runtime.nextChunkIndex)
+      ) {
         rotationPendingRef.current = true;
         void scheduleOp(rotateSegmentOp).catch(() => undefined);
       }

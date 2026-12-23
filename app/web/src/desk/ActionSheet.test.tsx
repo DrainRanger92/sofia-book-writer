@@ -2,12 +2,12 @@
  * Контракт шторки «Название и действия» «Стола» (specs/011-sofia-desk,
  * design-system.md §6.9, T-027).
  *
- * Проверяются состав и тексты для книги/главы/листа, «Вернуть в листы» как
- * доступная альтернатива drag, переименование с валидацией/ошибками и
- * сохранением ввода, «Выше»/«Ниже» с краями и тостами, удаление с одним
- * подтверждением и ошибками/404/503, возврат листом с отменой и конфликтом,
- * «Отправить в чат» с выбранной целью, фокус/Escape/фон/клавиатура, длинные
- * названия, зоны ≥44 px и отсутствие innerHTML/утечек.
+ * Проверяются состав и тексты для книги/главы/листа (у главы нет лишней
+ * кнопки возврата листом — она живёт в шторке переноса), переименование с
+ * валидацией/ошибками и сохранением ввода, «Выше»/«Ниже» с краями и тостами,
+ * удаление с одним подтверждением и ошибками/404/503, «Отправить в чат» с
+ * выбранной целью, фокус/Escape/фон/клавиатура, длинные названия, зоны
+ * ≥44 px и отсутствие innerHTML/утечек.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -34,9 +34,7 @@ import {
   CHAPTER_TITLE_TOO_LONG_MESSAGE,
   BOOK_TITLE_REQUIRED_MESSAGE,
   BOOK_TITLE_TOO_LONG_MESSAGE,
-  CHAPTER_TO_SHEET_EMPTY_MESSAGE,
   DICTATION_TITLE_TOO_LONG_MESSAGE,
-  UNDO_OPERATION_CONFLICT_MESSAGE,
 } from "../../../src/api/contracts.js";
 import { ApiClient, IDEMPOTENCY_HEADER } from "../api/client";
 import { ApiClientProvider, useBooksApi, useSessionApi } from "../api/context";
@@ -45,7 +43,7 @@ import {
   dictationTextQueryKey,
   dictationTextsListQueryKey,
 } from "../api/dictation-texts";
-import { ToastHost, TOAST_ACTION_DURATION_MS, type ToastMessage } from "../components/ToastHost";
+import { ToastHost, type ToastMessage } from "../components/ToastHost";
 import { DESK_PATH } from "./paths";
 import { DeskScreen } from "./DeskScreen";
 import { TelegramProvider } from "../telegram/context";
@@ -79,14 +77,14 @@ import {
   ACTION_SHEET_SAVED_TOAST,
   ACTION_SHEET_SHARE_LABEL,
   ACTION_SHEET_TITLE,
-  ACTION_SHEET_TO_SHEET_LABEL,
-  ACTION_SHEET_TO_SHEET_TOAST,
-  ACTION_SHEET_TO_SHEET_UNDO_DONE_TOAST,
-  ACTION_SHEET_TO_SHEET_UNDO_LABEL,
   ActionSheet,
   actionDeleteConfirmMessage,
   type DeskActionTarget,
 } from "./ActionSheet";
+import {
+  ACTION_SHEET_TO_SHEET_LABEL,
+  MOVE_BOOK_SHEET_TITLE,
+} from "./MoveBookSheet";
 import { DESK_SHEET_FALLBACK_TITLE } from "./SheetsRibbon";
 import { LampProvider } from "../theme/context";
 
@@ -398,10 +396,28 @@ describe("ActionSheet: состав и тексты", () => {
     const server = makeServer();
     const { dialog } = renderActionSheet(server, BOOK_TARGET);
     expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(dialog).toHaveClass("desk-overlay__panel");
+    expect(dialog).not.toHaveClass("sheet__panel");
+    expect(dialog).not.toHaveClass("theme-menu");
+    expect(dialog.parentElement).toHaveClass("desk-overlay");
+    expect(
+      dialog.parentElement?.querySelector(".desk-overlay__backdrop"),
+    ).not.toBeNull();
+    expect(dialog.querySelector(".desk-overlay__header")).not.toBeNull();
+    expect(dialog.querySelector(".desk-overlay__title")).toHaveTextContent(
+      ACTION_SHEET_TITLE,
+    );
+    expect(dialog.querySelector(".desk-overlay__content")).not.toBeNull();
+    expect(document.querySelector(".sheet__panel")).toBeNull();
+    expect(document.querySelector(".theme-menu")).toBeNull();
     const heading = document.getElementById(
       dialog.getAttribute("aria-labelledby") ?? "",
     );
     expect(heading).toHaveTextContent(ACTION_SHEET_TITLE);
+    expect(heading).toHaveClass("desk-overlay__title");
+    expect(
+      within(dialog).getByRole("button", { name: "Закрыть" }),
+    ).toHaveClass("desk-overlay__close");
     const input = within(dialog).getByLabelText(ACTION_SHEET_PLACEHOLDER);
     expect(input).toHaveValue("Тихая книга");
     expect(input).toHaveAttribute("placeholder", ACTION_SHEET_PLACEHOLDER);
@@ -433,7 +449,7 @@ describe("ActionSheet: состав и тексты", () => {
     expect(within(dialog).getAllByRole("button")).toHaveLength(4);
   });
 
-  it("для главы: ряд «Выше»/«Ниже»/«В книгу…» и доступная без drag кнопка «Вернуть в листы»", () => {
+  it("для главы: ряд «Выше»/«Ниже»/«В книгу…» без лишней кнопки возврата листом", () => {
     const server = makeServer();
     const { dialog } = renderActionSheet(server, CHAPTER_TARGET);
     expect(within(dialog).getByLabelText(ACTION_SHEET_PLACEHOLDER)).toHaveValue(
@@ -443,7 +459,6 @@ describe("ActionSheet: состав и тексты", () => {
       ACTION_SHEET_MOVE_UP_LABEL,
       ACTION_SHEET_MOVE_DOWN_LABEL,
       ACTION_SHEET_MOVE_BOOK_LABEL,
-      ACTION_SHEET_TO_SHEET_LABEL,
     ]) {
       const button = within(dialog).getByRole("button", { name: label });
       expect(button).toBeEnabled();
@@ -462,13 +477,33 @@ describe("ActionSheet: состав и тексты", () => {
       }),
     ).toBeInTheDocument();
     expect(
-      within(dialog)
-        .getByRole("button", { name: ACTION_SHEET_TO_SHEET_LABEL })
-        .closest(".desk-action-sheet__move-row"),
+      within(dialog).queryByRole("button", { name: ACTION_SHEET_TO_SHEET_LABEL }),
     ).toBeNull();
+    expect(dialog.querySelector(".desk-action-sheet__to-sheet")).toBeNull();
     expect(
       within(dialog).getByRole("button", { name: ACTION_SHEET_DELETE_LABEL }),
     ).toHaveClass("desk-button--danger-ghost");
+    expect(within(dialog).getAllByRole("button")).toHaveLength(7);
+  });
+
+  it("«В книгу…» открывает шторку «Перенести главу в книгу» с возвратом листом внизу", async () => {
+    const user = userEvent.setup();
+    const server = makeServer();
+    const { dialog } = renderActionSheet(server, CHAPTER_TARGET);
+    await user.click(
+      within(dialog).getByRole("button", { name: ACTION_SHEET_MOVE_BOOK_LABEL }),
+    );
+    const moveDialog = await screen.findByRole("dialog", {
+      name: MOVE_BOOK_SHEET_TITLE,
+    });
+    expect(
+      await within(moveDialog).findByRole("button", { name: /Вторая книга/u }),
+    ).toBeInTheDocument();
+    expect(
+      within(moveDialog).getByRole("button", {
+        name: ACTION_SHEET_TO_SHEET_LABEL,
+      }),
+    ).toBeInTheDocument();
   });
 
   it("для листа без названия: поле пустое с placeholder, «Сохранить» без правки шлёт title: null, нет ряда перемещения, подтверждение с «Удалить лист «…»?»", async () => {
@@ -522,6 +557,7 @@ describe("ActionSheet: состав и тексты", () => {
   it("фокус удерживается, Escape/фон/«✕» закрывают и возвращают фокус на триггер", () => {
     const server = makeServer();
     const { trigger, dialog } = renderActionSheet(server, CHAPTER_TARGET);
+    expect(document.body.style.overflow).toBe("hidden");
     const buttons = within(dialog).getAllByRole("button");
     const last = buttons[buttons.length - 1] as HTMLElement;
     last.focus();
@@ -532,14 +568,19 @@ describe("ActionSheet: состав и тексты", () => {
 
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.body.style.overflow).toBe("");
     expect(trigger).toHaveFocus();
 
     fireEvent.click(trigger);
     expect(
       screen.getByRole("dialog", { name: ACTION_SHEET_TITLE }),
     ).toBeInTheDocument();
-    fireEvent.click(document.querySelector(".sheet__backdrop") as Element);
+    expect(document.body.style.overflow).toBe("hidden");
+    fireEvent.click(
+      document.querySelector(".desk-overlay__backdrop") as Element,
+    );
     expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.body.style.overflow).toBe("");
     expect(trigger).toHaveFocus();
 
     fireEvent.click(trigger);
@@ -1185,176 +1226,6 @@ describe("ActionSheet: удаление с подтверждением", () => 
   });
 });
 
-describe("ActionSheet: «Вернуть в листы» и отмена", () => {
-  it("вызывает to-sheet с removeChapter: true и Idempotency-Key, обновляет ленту и отменяет через операцию", async () => {
-    const user = userEvent.setup();
-    const server = makeServer();
-    const { dialog, queryClient } = renderActionSheet(server, CHAPTER_TARGET);
-    await user.click(
-      within(dialog).getByRole("button", {
-        name: ACTION_SHEET_TO_SHEET_LABEL,
-      }),
-    );
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).toBeNull();
-    });
-    const toSheetCalls = server.callsToPath(
-      `/api/chapters/${ACTION_CHAPTER_A1}/to-sheet`,
-      "POST",
-    );
-    expect(toSheetCalls).toHaveLength(1);
-    expect(callBody(toSheetCalls[0]!)).toEqual({ removeChapter: true });
-    expect(toSheetCalls[0]?.headers.get(IDEMPOTENCY_HEADER)).toMatch(UUID_PATTERN);
-    const operationId = server.lastOperationId ?? "";
-    expect(operationId).toMatch(UUID_PATTERN);
-
-    expect(toastInfo()).toMatchObject({
-      text: ACTION_SHEET_TO_SHEET_TOAST,
-      actionLabel: ACTION_SHEET_TO_SHEET_UNDO_LABEL,
-      durationMs: String(TOAST_ACTION_DURATION_MS),
-    });
-    expect(TOAST_ACTION_DURATION_MS).toBe(6500);
-    const actionButton = await screen.findByRole("button", {
-      name: ACTION_SHEET_TO_SHEET_UNDO_LABEL,
-    });
-    expect(actionButton).toBeInTheDocument();
-
-    const structure = queryClient.getQueryData<{
-      activeChapterId: string | null;
-      chapters: { id: string; position: number }[];
-    }>(queryKeys.structure(ACTION_BOOK_A));
-    expect(structure?.chapters).toHaveLength(1);
-    expect(structure?.chapters[0]?.id).toBe(ACTION_CHAPTER_A2);
-    expect(structure?.chapters[0]?.position).toBe(0);
-    expect(structure?.activeChapterId).toBeNull();
-    expect(queryClient.getQueryData(queryKeys.chapter(ACTION_CHAPTER_A1))).toBeUndefined();
-    const list = queryClient.getQueryData<{
-      items: { id: string; title: string | null; preview: string }[];
-    }>(dictationTextsListQueryKey(""));
-    expect(list?.items[0]?.title).toBe("Первая глава");
-    expect(list?.items[0]?.preview).toContain("Текст первой главы.");
-    expect(
-      queryClient.getQueryData<{ activeChapter: { id: string } | null }>(
-        queryKeys.session,
-      )?.activeChapter,
-    ).toBeNull();
-
-    await user.click(actionButton);
-    await waitFor(() => {
-      expect(toastInfo().text).toBe(ACTION_SHEET_TO_SHEET_UNDO_DONE_TOAST);
-    });
-    const undoCall = server.callsToPath(
-      `/api/operations/${operationId}/undo`,
-      "POST",
-    );
-    expect(undoCall).toHaveLength(1);
-    expect(undoCall[0]?.headers.get(IDEMPOTENCY_HEADER)).toMatch(UUID_PATTERN);
-    const restored = queryClient.getQueryData<{
-      activeChapterId: string | null;
-      chapters: { id: string; position: number }[];
-    }>(queryKeys.structure(ACTION_BOOK_A));
-    expect(restored?.chapters.map((chapter) => chapter.id)).toEqual([
-      ACTION_CHAPTER_A1,
-      ACTION_CHAPTER_A2,
-    ]);
-    expect(restored?.activeChapterId).toBe(ACTION_CHAPTER_A1);
-    expect(
-      queryClient.getQueryData<{ activeChapter: { id: string } | null }>(
-        queryKeys.session,
-      )?.activeChapter?.id,
-    ).toBe(ACTION_CHAPTER_A1);
-    const chapterCache = queryClient.getQueryData<{
-      chapter: { id: string; text: string };
-    }>(queryKeys.chapter(ACTION_CHAPTER_A1));
-    expect(chapterCache?.chapter.text).toBe("Текст первой главы.");
-    const listAfterUndo = queryClient.getQueryData<{
-      items: { id: string }[];
-    }>(dictationTextsListQueryKey(""));
-    expect(listAfterUndo?.items.some((item) => item.id === list?.items[0]?.id)).toBe(false);
-  });
-
-  it("409/ошибка to-sheet показывает сообщение, сохраняет ввод и повторяет с тем же ключом", async () => {
-    const user = userEvent.setup();
-    const server = makeServer();
-    const { dialog } = renderActionSheet(server, CHAPTER_TARGET);
-    let fail = true;
-    server.override = (call) => {
-      if (
-        call.method === "POST" &&
-        call.path === `/api/chapters/${ACTION_CHAPTER_A1}/to-sheet` &&
-        fail
-      ) {
-        fail = false;
-        return apiError(409, "chapter_empty", CHAPTER_TO_SHEET_EMPTY_MESSAGE);
-      }
-      return undefined;
-    };
-    const button = within(dialog).getByRole("button", {
-      name: ACTION_SHEET_TO_SHEET_LABEL,
-    });
-    await user.click(button);
-    await waitFor(() => {
-      expect(alertDialog(dialog)).toHaveTextContent(
-        CHAPTER_TO_SHEET_EMPTY_MESSAGE,
-      );
-    });
-    expect(
-      within(dialog).getByLabelText(ACTION_SHEET_PLACEHOLDER),
-    ).toHaveValue("Первая глава");
-    expect(screen.getByRole("dialog", { name: ACTION_SHEET_TITLE })).toBeInTheDocument();
-    await user.click(button);
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).toBeNull();
-    });
-    const calls = server.callsToPath(
-      `/api/chapters/${ACTION_CHAPTER_A1}/to-sheet`,
-      "POST",
-    );
-    expect(calls).toHaveLength(2);
-    expect(calls[0]?.headers.get(IDEMPOTENCY_HEADER)).toBe(
-      calls[1]?.headers.get(IDEMPOTENCY_HEADER),
-    );
-  });
-
-  it("конфликт при отмене возврата показывает понятную ошибку и не теряет данные", async () => {
-    const user = userEvent.setup();
-    const server = makeServer();
-    const { dialog, queryClient } = renderActionSheet(server, CHAPTER_TARGET);
-    await user.click(
-      within(dialog).getByRole("button", {
-        name: ACTION_SHEET_TO_SHEET_LABEL,
-      }),
-    );
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).toBeNull();
-    });
-    const operationId = server.lastOperationId ?? "";
-    const operation = server.operations.get(operationId);
-    expect(operation).toBeDefined();
-    if (operation) {
-      operation.conflict = true;
-    }
-    const undoButton = await screen.findByRole("button", {
-      name: ACTION_SHEET_TO_SHEET_UNDO_LABEL,
-    });
-    await user.click(undoButton);
-    await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent(
-        UNDO_OPERATION_CONFLICT_MESSAGE,
-      );
-    });
-    const structure = queryClient.getQueryData<{
-      chapters: { id: string }[];
-    }>(queryKeys.structure(ACTION_BOOK_A));
-    expect(structure?.chapters.some((chapter) => chapter.id === ACTION_CHAPTER_A1)).toBe(false);
-    expect(
-      queryClient.getQueryData<{ items: { title: string | null }[] }>(
-        dictationTextsListQueryKey(""),
-      )?.items[0]?.title,
-    ).toBe("Первая глава");
-  });
-});
-
 describe("ActionSheet: длинные названия, доступность и гигиена", () => {
   it("CSS: danger-ghost, зоны ≥44 px, перенос длинных названий и токены без магических значений", () => {
     expect(cssRule(".desk-button--danger-ghost")).toMatch(
@@ -1372,9 +1243,7 @@ describe("ActionSheet: длинные названия, доступность �
     expect(cssRule(".desk-action-sheet__row > .desk-button")).toMatch(
       /min-height:\s*var\(--tap-min\)/u,
     );
-    expect(cssRule(".desk-action-sheet__to-sheet")).toMatch(
-      /min-height:\s*var\(--tap-min\)/u,
-    );
+    expect(CSS).not.toContain(".desk-action-sheet__to-sheet");
     expect(cssRule(".desk-action-sheet__delete")).toMatch(
       /min-height:\s*var\(--tap-min\)/u,
     );
@@ -1413,7 +1282,12 @@ describe("ActionSheet: длинные названия, доступность �
     expect(within(dialog).getByLabelText(ACTION_SHEET_PLACEHOLDER)).toHaveValue(
       longName,
     );
-    expect(document.querySelector(".sheet__panel")).toHaveClass("sheet__panel");
+    expect(dialog).toHaveClass("desk-overlay__panel");
+    expect(dialog).not.toHaveClass("sheet__panel");
+    expect(dialog.parentElement).toHaveClass("desk-overlay");
+    expect(document.querySelector(".sheet__panel")).toBeNull();
+    expect(document.querySelector(".sheet__backdrop")).toBeNull();
+    expect(document.querySelector(".theme-menu")).toBeNull();
   });
 
   it("клавиатура: все пункты — кнопки, Enter сохраняет, без innerHTML и утечек initData/ownerId", async () => {
@@ -1428,13 +1302,15 @@ describe("ActionSheet: длинные названия, доступность �
       ACTION_SHEET_MOVE_UP_LABEL,
       ACTION_SHEET_MOVE_DOWN_LABEL,
       ACTION_SHEET_MOVE_BOOK_LABEL,
-      ACTION_SHEET_TO_SHEET_LABEL,
       ACTION_SHEET_DELETE_LABEL,
     ]) {
       const button = within(dialog).getByRole("button", { name: label });
       expect(button.tagName).toBe("BUTTON");
       expect(button).toBeEnabled();
     }
+    expect(
+      within(dialog).queryByRole("button", { name: ACTION_SHEET_TO_SHEET_LABEL }),
+    ).toBeNull();
     const html = document.documentElement.outerHTML;
     expect(html).not.toContain(TEST_INIT_DATA);
     expect(html).not.toContain(OWNER_SECRET);
@@ -1448,6 +1324,8 @@ describe("ActionSheet: длинные названия, доступность �
     for (const file of [
       "ActionSheet.tsx",
       "MoveBookSheet.tsx",
+      "DeskBooks.tsx",
+      "DeskSheet.tsx",
       "actionCache.ts",
       "useReturnFocus.ts",
       "useDeskToast.tsx",
@@ -1455,6 +1333,15 @@ describe("ActionSheet: длинные названия, доступность �
       const source = readFileSync(join(import.meta.dirname, file), "utf8");
       expect(source, file).not.toMatch(
         /innerHTML|dangerouslySetInnerHTML|outerHTML/u,
+      );
+    }
+    for (const file of ["ActionSheet.tsx", "MoveBookSheet.tsx", "DeskBooks.tsx"]) {
+      const source = readFileSync(join(import.meta.dirname, file), "utf8");
+      expect(source, `${file}: legacy BottomSheet`).not.toMatch(
+        /from\s+["'][^"']*BottomSheet["']/u,
+      );
+      expect(source, `${file}: legacy-классы/токены`).not.toMatch(
+        /sheet__panel|theme-menu|theme-paper-input|--menu-bg|--paper-ink/u,
       );
     }
   });

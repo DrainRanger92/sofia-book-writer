@@ -42,6 +42,7 @@ export {
 export type { DragLayerProps } from "./DragLayer";
 export { useDeskDrag } from "./useDeskDrag";
 export type { UseDeskDragOptions, UseDeskDragResult } from "./useDeskDrag";
+export { TOUCH_DRAG_HOLD_MS } from "../../lib/use-long-press";
 export type {
   DeskDragController,
   DeskDragState,

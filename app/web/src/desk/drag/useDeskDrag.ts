@@ -32,8 +32,12 @@ export interface UseDeskDragResult {
  * Жест строки «Стола»: long-press 520 мс без смещения открывает шторку
  * действий, смещение >8 px переводит в drag через менеджер
  * `DeskDragProvider`, короткий тап сохраняет основное действие, следующий
- * `click` после drag/long-press подавляется. Вне провайдера (изолированные
- * компонентные тесты) остаётся прежнее поведение long-press без drag.
+ * `click` после drag/long-press подавляется. Для тач-указателя drag стартует
+ * после короткого удержания 150–250 мс (`TOUCH_DRAG_HOLD_MS`) и смещения
+ * >8 px, чтобы быстрый свайп оставался нативной прокруткой; при активном
+ * touch-drag прокрутка подавляется non-passive `touchmove`. Вне провайдера
+ * (изолированные компонентные тесты) остаётся прежнее поведение long-press
+ * без drag.
  */
 export function useDeskDrag(options: UseDeskDragOptions): UseDeskDragResult {
   const controller = useDeskDragController();

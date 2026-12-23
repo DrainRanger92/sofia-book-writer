@@ -1023,13 +1023,19 @@ describe("состав «Стола» и оверлеев по макету и d
     fireEvent.contextMenu(chapterRow, { button: 2 });
     const actions = await screen.findByRole("dialog", { name: "Название и действия" });
     expect(within(actions).getByLabelText("Название")).toHaveValue("Первая глава");
-    for (const label of ["Сохранить", "Отправить в чат", "Выше", "Ниже", "В книгу…", "Вернуть в листы", "Удалить"]) {
+    for (const label of ["Сохранить", "Отправить в чат", "Выше", "Ниже", "В книгу…", "Удалить"]) {
       expect(within(actions).getByRole("button", { name: label })).toBeInTheDocument();
     }
+    expect(
+      within(actions).queryByRole("button", { name: "Вернуть в листы" }),
+    ).toBeNull();
     fireEvent.click(within(actions).getByRole("button", { name: "В книгу…" }));
     const move = await screen.findByRole("dialog", { name: "Перенести главу в книгу" });
     expect(await within(move).findByText("Вторая книга")).toBeInTheDocument();
     expect(within(move).getByText("пока без глав")).toBeInTheDocument();
+    const toSheet = within(move).getByRole("button", { name: "Вернуть в листы" });
+    expect(toSheet).toBeEnabled();
+    expect(toSheet).toHaveClass("desk-button", "desk-button--ghost");
     expectNoForbidden(move);
 
     cleanup();

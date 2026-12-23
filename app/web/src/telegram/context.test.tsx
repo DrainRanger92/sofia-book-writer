@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Header } from "../components/Header";
 import { createTelegramContext, type TelegramContext } from "./adapter";
 import { TelegramProvider, useTelegram } from "./context";
@@ -13,6 +13,11 @@ const fakeContext = (overrides: Partial<TelegramContext> = {}): TelegramContext 
   safeArea: { top: 1, right: 2, bottom: 3, left: 4 },
   ready: () => undefined,
   expand: () => undefined,
+  requestFullscreen: () => false,
+  isVersionAtLeast: () => false,
+  onEvent: () => () => undefined,
+  disableVerticalSwipes: () => undefined,
+  enableVerticalSwipes: () => undefined,
   showBackButton: () => undefined,
   onBackButton: () => () => undefined,
   openBot: () => undefined,
@@ -126,6 +131,71 @@ describe("TelegramProvider: тема не управляет режимом и s
       </TelegramProvider>,
     );
     expect(screen.getByTestId("safe-area")).toHaveTextContent("47/0/34/0");
+  });
+
+  it("обновляет safe-area в контексте и CSS-переменные по событиям и отписывается при размонтировании", () => {
+    const handlers = new Map<string, () => void>();
+    const offEvent = vi.fn();
+    const webApp: {
+      initData: string;
+      safeAreaInset: {
+        top?: number;
+        right?: number;
+        bottom?: number;
+        left?: number;
+      };
+      onEvent: (event: string, handler: () => void) => void;
+      offEvent: typeof offEvent;
+    } = {
+      initData: "test-init-data",
+      safeAreaInset: { top: 10 },
+      onEvent: (event: string, handler: () => void) => {
+        handlers.set(event, handler);
+      },
+      offEvent,
+    };
+    const context = createTelegramContext({
+      Telegram: { WebApp: webApp },
+    });
+
+    function SafeAreaProbe(): ReactNode {
+      const telegram = useTelegram();
+      return (
+        <span data-testid="safe-area-dynamic">
+          {`${telegram.safeArea.top}/${telegram.safeArea.right}/${telegram.safeArea.bottom}/${telegram.safeArea.left}`}
+        </span>
+      );
+    }
+
+    const view = render(
+      <TelegramProvider context={context}>
+        <SafeAreaProbe />
+      </TelegramProvider>,
+    );
+    expect(screen.getByTestId("safe-area-dynamic")).toHaveTextContent("10/0/0/0");
+    expect(
+      document.documentElement.style.getPropertyValue("--safe-top"),
+    ).toBe("10px");
+    expect(offEvent).not.toHaveBeenCalled();
+
+    webApp.safeAreaInset = { top: 47, bottom: 34 };
+    act(() => {
+      handlers.get("safeAreaChanged")?.();
+    });
+    expect(screen.getByTestId("safe-area-dynamic")).toHaveTextContent("47/0/34/0");
+    expect(
+      document.documentElement.style.getPropertyValue("--safe-top"),
+    ).toBe("47px");
+    expect(
+      document.documentElement.style.getPropertyValue("--safe-bottom"),
+    ).toBe("34px");
+
+    view.unmount();
+    expect(offEvent).toHaveBeenCalledTimes(3);
+    document.documentElement.style.removeProperty("--safe-top");
+    document.documentElement.style.removeProperty("--safe-right");
+    document.documentElement.style.removeProperty("--safe-bottom");
+    document.documentElement.style.removeProperty("--safe-left");
   });
 });
 

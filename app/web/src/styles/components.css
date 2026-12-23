@@ -5022,6 +5022,20 @@ input[type="search"].lamp-shadow-card::placeholder {
   min-width: 0;
 }
 
+/* Поле и ошибка формы новой книги/главы — на токенах «Рукописи»: поверхность
+   и чернила шторки, без кремовой бумаги вечером (specs/012, T-005). */
+.desk-booklist__input {
+  width: 100%;
+  min-width: 0;
+}
+
+.desk-booklist__error {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
 .desk-screen__tools {
   display: flex;
   align-items: center;
@@ -6628,7 +6642,6 @@ input[type="search"].lamp-shadow-card::placeholder {
   padding-inline: var(--space-2);
 }
 
-.desk-action-sheet__to-sheet,
 .desk-action-sheet__delete {
   width: 100%;
   min-width: 0;
@@ -6793,6 +6806,12 @@ input[type="search"].lamp-shadow-card::placeholder {
   cursor: default;
   opacity: 0.6;
   text-decoration: none;
+}
+
+.desk-move-book__to-sheet {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--tap-min);
 }
 
 /* Оверлей поиска «Стола» (specs/011-sofia-desk/spec.md FR-12,

@@ -55,12 +55,6 @@ import {
   DeskActionFakeServer,
   actionFakeBooks,
 } from "../test/desk-actions-fakes";
-import {
-  ActionSheet,
-  ACTION_SHEET_TO_SHEET_LABEL,
-  ACTION_SHEET_TO_SHEET_UNDO_LABEL,
-  ACTION_SHEET_TITLE,
-} from "./ActionSheet";
 import { AttachPicker, ATTACH_PICKER_TITLE } from "./AttachPicker";
 import { DeskOverlayStack, useDeskOverlays } from "./DeskOverlayStack";
 import {
@@ -75,7 +69,12 @@ import {
   MANUAL_SHEET_TITLE,
   ManualSheetEdit,
 } from "./ManualSheetEdit";
-import { MoveBookSheet } from "./MoveBookSheet";
+import {
+  ACTION_SHEET_TO_SHEET_LABEL,
+  ACTION_SHEET_TO_SHEET_UNDO_LABEL,
+  MOVE_BOOK_SHEET_TITLE,
+  MoveBookSheet,
+} from "./MoveBookSheet";
 import {
   DESK_LOCAL_SAVED_TOAST,
   DESK_OFFLINE_TOAST,
@@ -924,21 +923,15 @@ describe("DeskOffline: прикрепление и действия главы",
       readonly onToast: (toast: Omit<ToastMessage, "id">) => void;
     }): ReactNode {
       const [open, setOpen] = useState(true);
-      const triggerRef = useRef<HTMLButtonElement | null>(null);
       return (
         <DeskOverlayStack renderOverlay={() => null}>
-          <ActionSheet
+          <MoveBookSheet
             open={open}
-            target={{
-              kind: "chapter",
-              bookId: ACTION_BOOK_A,
-              chapterId: ACTION_CHAPTER_A1,
-              title: "Первая глава",
-            }}
+            chapterId={ACTION_CHAPTER_A1}
+            currentBookId={ACTION_BOOK_A}
             onClose={() => {
               setOpen(false);
             }}
-            returnFocusRef={triggerRef}
             onToast={onToast}
           />
         </DeskOverlayStack>
@@ -962,7 +955,7 @@ describe("DeskOffline: прикрепление и действия главы",
     expect(await screen.findByText(DESK_LOCAL_SAVED_TOAST)).toBeInTheDocument();
     await waitFor(() => {
       expect(
-        screen.queryByRole("dialog", { name: ACTION_SHEET_TITLE }),
+        screen.queryByRole("dialog", { name: MOVE_BOOK_SHEET_TITLE }),
       ).toBeNull();
     });
 
@@ -1003,21 +996,15 @@ describe("DeskOffline: прикрепление и действия главы",
       readonly onToast: (toast: Omit<ToastMessage, "id">) => void;
     }): ReactNode {
       const [open, setOpen] = useState(true);
-      const triggerRef = useRef<HTMLButtonElement | null>(null);
       return (
         <DeskOverlayStack renderOverlay={() => null}>
-          <ActionSheet
+          <MoveBookSheet
             open={open}
-            target={{
-              kind: "chapter",
-              bookId: ACTION_BOOK_A,
-              chapterId: ACTION_CHAPTER_A1,
-              title: "Первая глава",
-            }}
+            chapterId={ACTION_CHAPTER_A1}
+            currentBookId={ACTION_BOOK_A}
             onClose={() => {
               setOpen(false);
             }}
-            returnFocusRef={triggerRef}
             onToast={onToast}
           />
         </DeskOverlayStack>
@@ -1037,7 +1024,7 @@ describe("DeskOffline: прикрепление и действия главы",
     );
     await waitFor(() => {
       expect(
-        screen.queryByRole("dialog", { name: ACTION_SHEET_TITLE }),
+        screen.queryByRole("dialog", { name: MOVE_BOOK_SHEET_TITLE }),
       ).toBeNull();
     });
     const operationId = server.lastOperationId ?? "";

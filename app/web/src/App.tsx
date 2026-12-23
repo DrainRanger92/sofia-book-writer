@@ -36,7 +36,9 @@ export function App({ telegram, client }: AppProps): ReactNode {
 
   useEffect(() => {
     adapter.ready();
-    adapter.expand();
+    // На поддерживаемом клиенте — полный экран, иначе адаптер сам делает
+    // безопасный fallback на expand().
+    adapter.requestFullscreen();
   }, [adapter]);
 
   useEffect(

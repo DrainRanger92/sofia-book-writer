@@ -932,8 +932,20 @@ describe("DeskBookList: раскрытие, действия и активаци
     await advanceFakeTimers(1);
     const dialog = screen.getByRole("dialog", { name: "Название и действия" });
     expect(dialog).toHaveAttribute("aria-modal", "true");
-    expect(dialog).toHaveClass("sheet__panel", "theme-menu");
-    expect(dialog.parentElement).toHaveClass("sheet");
+    expect(dialog).toHaveClass("desk-overlay__panel");
+    expect(dialog).not.toHaveClass("sheet__panel");
+    expect(dialog).not.toHaveClass("theme-menu");
+    expect(dialog.parentElement).toHaveClass("desk-overlay");
+    expect(
+      dialog.parentElement?.querySelector(".desk-overlay__backdrop"),
+    ).not.toBeNull();
+    expect(dialog.querySelector(".desk-overlay__header")).not.toBeNull();
+    expect(dialog.querySelector(".desk-overlay__title")).toHaveTextContent(
+      "Название и действия",
+    );
+    expect(dialog.querySelector(".desk-overlay__content")).not.toBeNull();
+    expect(document.querySelector(".sheet__panel")).toBeNull();
+    expect(document.querySelector(".theme-menu")).toBeNull();
     expect(dialog.contains(document.activeElement)).toBe(true);
     expect(
       within(dialog).getByLabelText("Название"),
@@ -1049,10 +1061,10 @@ describe("DeskBookList: раскрытие, действия и активаци
       within(dialog).getByRole("button", { name: "В книгу…" }),
     ).toBeEnabled();
     expect(
-      within(dialog).getByRole("button", { name: "Вернуть в листы" }),
-    ).toBeEnabled();
-    expect(within(dialog).getAllByRole("button")).toHaveLength(8);
-    for (const forbidden of ["Сделать активной", "Открыть", "Главы"]) {
+      within(dialog).queryByRole("button", { name: "Вернуть в листы" }),
+    ).toBeNull();
+    expect(within(dialog).getAllByRole("button")).toHaveLength(7);
+    for (const forbidden of ["Сделать активной", "Открыть", "Главы", "Вернуть в листы"]) {
       expect(within(dialog).queryByRole("button", { name: forbidden })).toBeNull();
     }
     fireEvent.click(within(dialog).getByRole("button", { name: "Выше" }));
@@ -1237,10 +1249,44 @@ describe("DeskBookList: CRUD книг и глав", () => {
     addBook.focus();
     fireEvent.click(addBook);
     let dialog = await screen.findByRole("dialog", { name: "Новая книга" });
+    expect(dialog).toHaveClass("desk-overlay__panel");
+    expect(dialog).not.toHaveClass("sheet__panel");
+    expect(dialog).not.toHaveClass("theme-menu");
+    expect(dialog.parentElement).toHaveClass("desk-overlay");
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    const formHeading = document.getElementById(
+      dialog.getAttribute("aria-labelledby") ?? "",
+    );
+    expect(formHeading).toHaveTextContent("Новая книга");
+    expect(formHeading).toHaveClass("desk-overlay__title");
+    expect(dialog.querySelector(".desk-overlay__header")).not.toBeNull();
+    expect(dialog.querySelector(".desk-overlay__content")).not.toBeNull();
+    expect(
+      within(dialog).getByRole("button", { name: "Закрыть" }),
+    ).toHaveClass("desk-overlay__close");
+    expect(document.querySelector(".sheet__panel")).toBeNull();
+    expect(document.querySelector(".theme-menu")).toBeNull();
     const input = within(dialog).getByLabelText("Название книги");
+    expect(input).toHaveClass("desk-field__control", "desk-booklist__input");
+    expect(input).not.toHaveClass("theme-paper-input");
     expect(input).toHaveFocus();
+    expect(document.body.style.overflow).toBe("hidden");
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.body.style.overflow).toBe("");
+    expect(addBook).toHaveFocus();
+
+    fireEvent.click(addBook);
+    const backdropDialog = await screen.findByRole("dialog", {
+      name: "Новая книга",
+    });
+    fireEvent.click(
+      backdropDialog.parentElement?.querySelector(
+        ".desk-overlay__backdrop",
+      ) as Element,
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.body.style.overflow).toBe("");
     expect(addBook).toHaveFocus();
 
     fireEvent.click(addBook);
@@ -1397,7 +1443,17 @@ describe("DeskBookList: CRUD книг и глав", () => {
       within(card).getByRole("button", { name: DESK_BOOK_ADD_CHAPTER }),
     );
     const dialog = await screen.findByRole("dialog", { name: "Добавить главу" });
+    expect(dialog).toHaveClass("desk-overlay__panel");
+    expect(dialog).not.toHaveClass("sheet__panel");
+    expect(dialog).not.toHaveClass("theme-menu");
+    expect(dialog.parentElement).toHaveClass("desk-overlay");
+    expect(dialog.querySelector(".desk-overlay__title")).toHaveTextContent(
+      "Добавить главу",
+    );
+    expect(document.querySelector(".sheet__panel")).toBeNull();
     const input = within(dialog).getByLabelText("Название главы");
+    expect(input).toHaveClass("desk-field__control", "desk-booklist__input");
+    expect(input).not.toHaveClass("theme-paper-input");
     expect(input).toHaveFocus();
     const submit = within(dialog).getByRole("button", { name: "Добавить главу" });
 
@@ -1812,15 +1868,41 @@ describe("DeskBookList: мобильные контракты, приватно�
     expect(body(".desk-book__chapter")).toMatch(/min-height:\s*var\(--tap-row\)/u);
     expect(body(".desk-booklist__form-actions")).toMatch(/flex-wrap:\s*wrap/u);
     expect(css).not.toMatch(/\.desk-book[^,{]*\{[^}]*white-space:\s*nowrap/su);
+    for (const selector of [
+      ".desk-booklist__form",
+      ".desk-booklist__form-actions",
+      ".desk-booklist__input",
+      ".desk-booklist__error",
+    ]) {
+      expect(body(selector), `${selector}: min-width`).toMatch(
+        /min-width:\s*0/u,
+      );
+      expect(body(selector), `${selector}: paper`).not.toMatch(
+        /--paper|--menu-bg|#[0-9a-f]{3,8}\b/iu,
+      );
+    }
   });
 
   it("не использует innerHTML/dangerouslySetInnerHTML и не выводит initData/ownerId/секреты в DOM и консоль", async () => {
-    for (const file of ["BookCloud.tsx", "BookList.tsx", "DeskBooks.tsx", "bookCache.ts"]) {
+    for (const file of ["BookCloud.tsx", "BookList.tsx", "DeskBooks.tsx", "DeskSheet.tsx", "bookCache.ts"]) {
       const source = readFileSync(join(import.meta.dirname, file), "utf8");
       expect(source, file).not.toMatch(
         /innerHTML|dangerouslySetInnerHTML|outerHTML/u,
       );
     }
+    const deskBooksSource = readFileSync(
+      join(import.meta.dirname, "DeskBooks.tsx"),
+      "utf8",
+    );
+    expect(deskBooksSource, "DeskBooks.tsx: legacy BottomSheet").not.toMatch(
+      /from\s+["'][^"']*BottomSheet["']/u,
+    );
+    expect(deskBooksSource, "DeskBooks.tsx: legacy-классы").not.toMatch(
+      /sheet__panel|theme-menu|theme-paper-input/u,
+    );
+    expect(deskBooksSource, "DeskBooks.tsx: стили «Стола»").toContain(
+      "DeskSheet",
+    );
     const consoleSpies = (["log", "warn", "info", "debug"] as const).map(
       (method) => vi.spyOn(console, method).mockImplementation(() => undefined),
     );

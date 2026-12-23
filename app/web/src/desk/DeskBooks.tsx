@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -20,11 +21,12 @@ import type {
 } from "@contracts";
 import { useBooksApi, useChaptersApi } from "../api/context";
 import { queryKeys } from "../api/query";
-import { BottomSheet, Button, Field, Toast } from "../components";
+import { Button, Toast } from "../components";
 import { describeError, isNotFound } from "../lib/errors";
 import { newIdempotencyKey } from "../lib/uuid";
 import { chaptersLabel, wordsLabel } from "../lib/words";
 import { chapterOverlayId } from "./ChapterOverlay";
+import { DeskSheet } from "./DeskSheet";
 import type { BookFocusRequest } from "./DeskScreen";
 import { BookCloud } from "./BookCloud";
 import { useDeskOverlays } from "./DeskOverlayStack";
@@ -139,6 +141,8 @@ export function DeskBooks({
   const queryClient = useQueryClient();
   const overlays = useDeskOverlays();
   const sheetInputRef = useRef<HTMLInputElement | null>(null);
+  const sheetFieldId = useId();
+  const sheetErrorId = `${sheetFieldId}-error`;
 
   const [expandedBookIds, setExpandedBookIds] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -546,7 +550,7 @@ export function DeskBooks({
         />
       </div>
 
-      <BottomSheet
+      <DeskSheet
         open={sheet !== null}
         title={sheet ? sheetTitle(sheet) : ""}
         onClose={closeSheet}
@@ -559,16 +563,35 @@ export function DeskBooks({
             noValidate
             aria-label={sheetTitle(sheet)}
           >
-            <Field
-              label={sheetFieldLabel(sheet)}
-              name="title"
-              value={sheetValue}
-              onChange={handleSheetValueChange}
-              placeholder={sheetPlaceholder(sheet)}
-              error={sheetError}
-              disabled={sheetPending}
-              inputRef={sheetInputRef}
-            />
+            <div className="field">
+              <label className="desk-field__label" htmlFor={sheetFieldId}>
+                {sheetFieldLabel(sheet)}
+              </label>
+              <input
+                id={sheetFieldId}
+                ref={sheetInputRef}
+                type="text"
+                name="title"
+                className="desk-field__control desk-booklist__input"
+                value={sheetValue}
+                onChange={(event) => {
+                  handleSheetValueChange(event.target.value);
+                }}
+                placeholder={sheetPlaceholder(sheet)}
+                disabled={sheetPending}
+                aria-invalid={sheetError ? true : undefined}
+                aria-describedby={sheetError ? sheetErrorId : undefined}
+              />
+              {sheetError ? (
+                <p
+                  className="field__error desk-booklist__error"
+                  id={sheetErrorId}
+                  role="alert"
+                >
+                  {sheetError}
+                </p>
+              ) : null}
+            </div>
             <div className="desk-booklist__form-actions">
               <Button type="submit" loading={sheetPending} disabled={busy}>
                 {sheetSubmitLabel(sheet)}
@@ -583,7 +606,7 @@ export function DeskBooks({
             </div>
           </form>
         ) : null}
-      </BottomSheet>
+      </DeskSheet>
 
       <Toast
         tone="error"

@@ -199,11 +199,14 @@ describe("e2e TMA: список книг и глав «Стола»", () => {
 
     // Переименование главы через шторку действий.
     bookActions = openChapterActions(1, "Начало");
-    for (const label of ["Выше", "Ниже", "В книгу…", "Вернуть в листы", "Удалить"]) {
+    for (const label of ["Выше", "Ниже", "В книгу…", "Удалить"]) {
       expect(
         within(bookActions).getByRole("button", { name: label }),
       ).toBeInTheDocument();
     }
+    expect(
+      within(bookActions).queryByRole("button", { name: "Вернуть в листы" }),
+    ).toBeNull();
     const chapterTitleInput = within(bookActions).getByLabelText("Название");
     expect(chapterTitleInput).toHaveValue("Начало");
     await user.clear(chapterTitleInput);

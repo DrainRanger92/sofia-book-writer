@@ -3,10 +3,11 @@
  *
  * Один запрос `getUserMedia` на всю запись, а `MediaRecorder` перезапускается
  * на том же потоке: каждый сегмент — самостоятельный контейнер (webm/mp4) для
- * `POST /api/dictation/recordings/:id/chunks`. Цель сегмента — 25 с
- * (`SEGMENT_DURATION_SEC`), сервер принимает чанки 1…120 с; жёсткого лимита
- * 10 минут здесь нет. Пауза закрывает текущий сегмент, не отпуская поток (если
- * он уже получен), «Продолжить» начинает новый сегмент на том же потоке.
+ * `POST /api/dictation/recordings/:id/chunks`. Первый сегмент части короткий —
+ * 4 с (3–5 с), чтобы расшифровка появилась на лету; последующие — 20 с
+ * (15–25 с, `SEGMENT_DURATION_SEC`); сервер принимает чанки 1…120 с; жёсткого
+ * лимита 10 минут здесь нет. Пауза закрывает текущий сегмент, не отпуская поток
+ * (если он уже получен), «Продолжить» начинает новый сегмент на том же потоке.
  *
  * Браузерные зависимости (`MediaRecorder`, `navigator.mediaDevices`)
  * инъектируются, поэтому модуль проверяется в jsdom с фейками без микрофона и
@@ -30,12 +31,32 @@ import {
   type VoiceRecorderOptions,
 } from "./recorder";
 
-/** Целевая длительность одного сегмента: ~25 с (20–30 с по макету). */
-export const SEGMENT_DURATION_SEC = 25;
+/**
+ * Порог первого чанка части: 4 с (целевое значение в границах 3–5 с), чтобы
+ * ASR вернул первый текст ещё во время продолжающейся записи.
+ */
+export const FIRST_SEGMENT_MIN_DURATION_SEC = 3;
+export const FIRST_SEGMENT_MAX_DURATION_SEC = 5;
+export const FIRST_SEGMENT_DURATION_SEC = 4;
+
+/** Порог последующих чанков части: 20 с (целевое значение в границах 15–25 с). */
+export const SEGMENT_TARGET_MIN_DURATION_SEC = 15;
+export const SEGMENT_TARGET_MAX_DURATION_SEC = 25;
+export const SEGMENT_DURATION_SEC = 20;
 
 /** Допустимый сервером диапазон длительности чанка. */
 export const SEGMENT_MIN_DURATION_SEC = 1;
 export const SEGMENT_MAX_DURATION_SEC = 120;
+
+/**
+ * Порог длительности для чанка части по его индексу: первый чанк (индекс 0)
+ * закрывается через 3–5 с, все последующие — через 15–25 с.
+ */
+export function segmentDurationSecForChunk(chunkIndex: number): number {
+  return Number.isFinite(chunkIndex) && Math.trunc(chunkIndex) > 0
+    ? SEGMENT_DURATION_SEC
+    : FIRST_SEGMENT_DURATION_SEC;
+}
 
 /**
  * Длительность сегмента в целых секундах для `X-Chunk-Duration-Sec`:

@@ -48,11 +48,13 @@ import {
   ACTION_SHEET_MOVE_UP_LABEL,
   ACTION_SHEET_NOT_FOUND_MESSAGE,
   ACTION_SHEET_TITLE,
+} from "./ActionSheet";
+import {
   ACTION_SHEET_TO_SHEET_LABEL,
   ACTION_SHEET_TO_SHEET_TOAST,
   ACTION_SHEET_TO_SHEET_UNDO_DONE_TOAST,
   ACTION_SHEET_TO_SHEET_UNDO_LABEL,
-} from "./ActionSheet";
+} from "./MoveBookSheet";
 import {
   CHAPTER_DROP_RETRY_LABEL,
   chapterDeleteConfirmMessage,
@@ -520,13 +522,17 @@ describe("Drop главы: доступность без drag и границы"
       ACTION_SHEET_MOVE_UP_LABEL,
       ACTION_SHEET_MOVE_DOWN_LABEL,
       ACTION_SHEET_MOVE_BOOK_LABEL,
-      ACTION_SHEET_TO_SHEET_LABEL,
       ACTION_SHEET_DELETE_LABEL,
     ]) {
       const button = within(dialog).getByRole("button", { name: label });
       expect(button.tagName).toBe("BUTTON");
       expect(button).toBeEnabled();
     }
+    expect(
+      within(dialog).queryByRole("button", {
+        name: ACTION_SHEET_TO_SHEET_LABEL,
+      }),
+    ).toBeNull();
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(source).toHaveFocus();

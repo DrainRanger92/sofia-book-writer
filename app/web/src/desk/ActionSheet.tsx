@@ -3,11 +3,12 @@
  * design-system.md §6.9, §6.12, T-027).
  *
  * Открывается из долгого нажатия/контекстного меню книги, главы или листа.
- * Верх и «✕» даёт `BottomSheet`; внутри — поле названия, primary «Сохранить»
+ * Верх и «✕» даёт `DeskSheet` (`.desk-overlay__*` на токенах «Рукописи»);
+ * внутри — поле названия, primary «Сохранить»
  * и ghost «Отправить в чат». Для главы дополнительно ряд «Выше»/«Ниже»/
- * «В книгу…» и доступная без перетаскивания кнопка «Вернуть в листы»
- * (альтернатива drag, WCAG 2.5.7); внизу — danger-ghost «Удалить». Для
- * книги/листа ряда перемещения нет.
+ * «В книгу…»; внизу — danger-ghost «Удалить». Для книги/листа ряда
+ * перемещения нет. Возврат главы листом живёт в шторке `MoveBookSheet`
+ * (открывается по «В книгу…»), чтобы основная шторка совпадала с §6.9.
  *
  * - «Сохранить» вызывает существующие `PATCH /api/books/:id`,
  *   `PATCH /api/chapters/:id` или `PATCH /api/dictation/texts/:id` с прежней
@@ -15,11 +16,8 @@
  * - «Выше»/«Ниже» используют существующий `POST /api/chapters/:id/move`; на
  *   краю показывают тосты «Выше некуда»/«Ниже некуда», после успеха —
  *   «Глава поднята выше»/«Глава опущена ниже» и обновляют структуру.
- * - «В книгу…» открывает `MoveBookSheet` со списком других книг.
- * - «Вернуть в листы» вызывает `POST /api/chapters/:id/to-sheet` с
- *   `removeChapter: true` и обязательным `Idempotency-Key`, закрывает шторку,
- *   обновляет ленту и показывает тост с «Отменить» на 6,5 с; отмена вызывает
- *   `POST /api/operations/:operationId/undo`.
+ * - «В книгу…» открывает `MoveBookSheet` со списком других книг и возвратом
+ *   главы листом внизу шторки.
  * - «Удалить» открывает одну нижнюю панель подтверждения
  *   «Удалить «…»?»/«Отмена»/«Удалить» (без undo); ошибки/404/503 сохраняют
  *   ввод и дают повтор.
@@ -38,29 +36,17 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type {
-  ChapterStructureResponse,
-  ChapterToSheetResponse,
-} from "@contracts";
+import type { ChapterStructureResponse } from "@contracts";
 import {
-  useAttachmentsApi,
   useBooksApi,
   useChaptersApi,
   useDictationTextsApi,
 } from "../api/context";
 import { queryKeys } from "../api/query";
-import { BottomSheet } from "../components/BottomSheet";
 import { ConfirmBar } from "../components/ConfirmBar";
-import {
-  TOAST_ACTION_DURATION_MS,
-  type ToastMessage,
-} from "../components/ToastHost";
+import { type ToastMessage } from "../components/ToastHost";
 import { describeError, isNotFound } from "../lib/errors";
 import { newIdempotencyKey } from "../lib/uuid";
-import {
-  applyChapterToSheetSuccess,
-  applyChapterToSheetUndo,
-} from "./actionCache";
 import {
   applyRenamedBook,
   applyStructure,
@@ -71,8 +57,8 @@ import {
   EXPORT_OVERLAY_TITLE,
   exportChapterOverlayId,
 } from "./ChapterOverlay";
+import { DeskSheet } from "./DeskSheet";
 import { useDeskOverlays } from "./DeskOverlayStack";
-import { runOperationUndo } from "./attachFlow";
 import { DESK_LOCAL_SAVED_TOAST, useDeskOffline } from "./offline";
 import {
   exportBookOverlayId,
@@ -95,7 +81,6 @@ export const ACTION_SHEET_SHARE_LABEL = "Отправить в чат";
 export const ACTION_SHEET_MOVE_UP_LABEL = "Выше";
 export const ACTION_SHEET_MOVE_DOWN_LABEL = "Ниже";
 export const ACTION_SHEET_MOVE_BOOK_LABEL = "В книгу…";
-export const ACTION_SHEET_TO_SHEET_LABEL = "Вернуть в листы";
 export const ACTION_SHEET_DELETE_LABEL = "Удалить";
 export const ACTION_SHEET_CANCEL_LABEL = "Отмена";
 export const ACTION_SHEET_SAVED_TOAST = "Сохранено";
@@ -104,14 +89,6 @@ export const ACTION_SHEET_MOVE_UP_TOAST = "Глава поднята выше";
 export const ACTION_SHEET_MOVE_DOWN_TOAST = "Глава опущена ниже";
 export const ACTION_SHEET_MOVE_UP_EDGE_TOAST = "Выше некуда";
 export const ACTION_SHEET_MOVE_DOWN_EDGE_TOAST = "Ниже некуда";
-export const ACTION_SHEET_TO_SHEET_TOAST = "Глава вернулась в листы";
-export const ACTION_SHEET_TO_SHEET_UNDO_DONE_TOAST =
-  "Глава возвращена в книгу";
-export const ACTION_SHEET_TO_SHEET_UNDO_LABEL = "Отменить";
-export const ACTION_SHEET_TO_SHEET_UNDO_FAILED_MESSAGE =
-  "Не удалось вернуть главу. Попробуйте ещё раз.";
-export const ACTION_SHEET_TO_SHEET_FAILED_MESSAGE =
-  "Не удалось вернуть главу листом. Попробуйте ещё раз.";
 export const ACTION_SHEET_MOVE_FAILED_MESSAGE =
   "Не удалось переставить главу. Попробуйте ещё раз.";
 export const ACTION_SHEET_RENAME_BOOK_FAILED_MESSAGE =
@@ -219,7 +196,6 @@ export function ActionSheet({
   const booksApi = useBooksApi();
   const chaptersApi = useChaptersApi();
   const dictationTextsApi = useDictationTextsApi();
-  const attachmentsApi = useAttachmentsApi();
   const queryClient = useQueryClient();
   const overlays = useDeskOverlays();
   const { pushToast, toastElement } = useDeskToast(onToast);
@@ -231,7 +207,6 @@ export function ActionSheet({
   const offline = useDeskOffline();
   const offlineRef = useRef(offline);
   offlineRef.current = offline;
-  const [toSheetPending, setToSheetPending] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [moveBookOpen, setMoveBookOpen] = useState(false);
@@ -240,11 +215,8 @@ export function ActionSheet({
   const confirmRef = useRef<HTMLDivElement | null>(null);
   const savingRef = useRef(false);
   const movingRef = useRef(false);
-  const toSheetRef = useRef(false);
   const deletingRef = useRef(false);
-  const undoingRef = useRef(false);
   const mountedRef = useRef(true);
-  const toSheetKeyRef = useRef<string | null>(null);
   const targetRef = useRef<DeskActionTarget | null>(target);
   targetRef.current = target;
 
@@ -271,13 +243,10 @@ export function ActionSheet({
       setError(null);
       setSaving(false);
       setMoving(null);
-      setToSheetPending(false);
       setDeleting(false);
       savingRef.current = false;
       movingRef.current = false;
-      toSheetRef.current = false;
       deletingRef.current = false;
-      toSheetKeyRef.current = null;
       return;
     }
     setName(initialActionName(current));
@@ -286,13 +255,10 @@ export function ActionSheet({
     setMoveBookOpen(false);
     setSaving(false);
     setMoving(null);
-    setToSheetPending(false);
     setDeleting(false);
     savingRef.current = false;
     movingRef.current = false;
-    toSheetRef.current = false;
     deletingRef.current = false;
-    toSheetKeyRef.current = null;
   }, [open, currentTargetKey]);
 
   useReturnFocus(open, returnFocusRef);
@@ -306,7 +272,7 @@ export function ActionSheet({
   });
 
   const busy =
-    saving || moving !== null || toSheetPending || deleting || savingRef.current || movingRef.current || toSheetRef.current;
+    saving || moving !== null || deleting || savingRef.current || movingRef.current;
 
   // Подтверждение удаления — нижняя панель: фокус на «Отмена», Escape отменяет.
   useEffect(() => {
@@ -567,109 +533,6 @@ export function ActionSheet({
     setMoveBookOpen(true);
   };
 
-  const handleToSheet = (): void => {
-    const current = targetRef.current;
-    if (current?.kind !== "chapter" || toSheetRef.current || busy) {
-      return;
-    }
-    toSheetRef.current = true;
-    setToSheetPending(true);
-    setError(null);
-    let key = toSheetKeyRef.current;
-    if (key === null) {
-      key = newIdempotencyKey();
-      toSheetKeyRef.current = key;
-    }
-    const requestKey = key;
-    const chapterId = current.chapterId;
-    void (async () => {
-      try {
-        let response: ChapterToSheetResponse;
-        const controller = offlineRef.current;
-        if (controller === null) {
-          response = await chaptersApi.toSheet(chapterId, true, requestKey);
-        } else {
-          const outcome = await controller.run<ChapterToSheetResponse>({
-            kind: "chapterToSheet",
-            payload: { chapterId, removeChapter: true },
-            idempotencyKey: requestKey,
-            run: () => chaptersApi.toSheet(chapterId, true, requestKey),
-          });
-          if (outcome.status === "queued") {
-            toSheetKeyRef.current = null;
-            if (outcome.announced !== true) {
-              pushToastRef.current({ text: DESK_LOCAL_SAVED_TOAST });
-            }
-            onCloseRef.current();
-            return;
-          }
-          if (outcome.status === "failed") {
-            throw outcome.error;
-          }
-          response = outcome.value;
-        }
-        toSheetKeyRef.current = null;
-        applyChapterToSheetSuccess(queryClient, response, chapterId);
-        const toast = pushToastRef.current;
-        toast({
-          text: ACTION_SHEET_TO_SHEET_TOAST,
-          actionLabel: ACTION_SHEET_TO_SHEET_UNDO_LABEL,
-          durationMs: TOAST_ACTION_DURATION_MS,
-          onAction: () => {
-            if (undoingRef.current) {
-              return;
-            }
-            undoingRef.current = true;
-            void (async () => {
-              try {
-                const outcome = await runOperationUndo(
-                  offlineRef.current,
-                  attachmentsApi,
-                  response.operationId,
-                  newIdempotencyKey(),
-                );
-                if (outcome.status === "queued") {
-                  if (outcome.announced !== true) {
-                    toast({ text: DESK_LOCAL_SAVED_TOAST });
-                  }
-                  return;
-                }
-                applyChapterToSheetUndo(
-                  queryClient,
-                  outcome.response,
-                  response.text.id,
-                );
-                toast({ text: ACTION_SHEET_TO_SHEET_UNDO_DONE_TOAST });
-              } catch (failure) {
-                toast({
-                  tone: "error",
-                  text: describeError(
-                    failure,
-                    ACTION_SHEET_TO_SHEET_UNDO_FAILED_MESSAGE,
-                  ),
-                });
-              } finally {
-                undoingRef.current = false;
-              }
-            })();
-          },
-        });
-        onCloseRef.current();
-      } catch (failure) {
-        if (mountedRef.current) {
-          setError(
-            describeError(failure, ACTION_SHEET_TO_SHEET_FAILED_MESSAGE),
-          );
-        }
-      } finally {
-        toSheetRef.current = false;
-        if (mountedRef.current) {
-          setToSheetPending(false);
-        }
-      }
-    })();
-  };
-
   const beginDelete = (): void => {
     if (targetRef.current === null || busy || deletingRef.current) {
       return;
@@ -797,11 +660,11 @@ export function ActionSheet({
     );
   }
 
-  const pending = saving || moving !== null || toSheetPending;
+  const pending = saving || moving !== null;
 
   return (
     <>
-      <BottomSheet
+      <DeskSheet
         open
         title={ACTION_SHEET_TITLE}
         onClose={() => {
@@ -854,49 +717,38 @@ export function ActionSheet({
             </button>
           </div>
           {target.kind === "chapter" ? (
-            <>
-              <div className="desk-action-sheet__row desk-action-sheet__move-row">
-                <button
-                  type="button"
-                  className="desk-button desk-button--ghost desk-action-sheet__move-up"
-                  disabled={pending}
-                  aria-busy={moving === "up" ? "true" : undefined}
-                  onClick={() => {
-                    handleMove("up");
-                  }}
-                >
-                  {ACTION_SHEET_MOVE_UP_LABEL}
-                </button>
-                <button
-                  type="button"
-                  className="desk-button desk-button--ghost desk-action-sheet__move-down"
-                  disabled={pending}
-                  aria-busy={moving === "down" ? "true" : undefined}
-                  onClick={() => {
-                    handleMove("down");
-                  }}
-                >
-                  {ACTION_SHEET_MOVE_DOWN_LABEL}
-                </button>
-                <button
-                  type="button"
-                  className="desk-button desk-button--ghost desk-action-sheet__move-book"
-                  disabled={pending}
-                  onClick={openMoveBook}
-                >
-                  {ACTION_SHEET_MOVE_BOOK_LABEL}
-                </button>
-              </div>
+            <div className="desk-action-sheet__row desk-action-sheet__move-row">
               <button
                 type="button"
-                className="desk-button desk-button--ghost desk-action-sheet__to-sheet"
+                className="desk-button desk-button--ghost desk-action-sheet__move-up"
                 disabled={pending}
-                aria-busy={toSheetPending ? "true" : undefined}
-                onClick={handleToSheet}
+                aria-busy={moving === "up" ? "true" : undefined}
+                onClick={() => {
+                  handleMove("up");
+                }}
               >
-                {ACTION_SHEET_TO_SHEET_LABEL}
+                {ACTION_SHEET_MOVE_UP_LABEL}
               </button>
-            </>
+              <button
+                type="button"
+                className="desk-button desk-button--ghost desk-action-sheet__move-down"
+                disabled={pending}
+                aria-busy={moving === "down" ? "true" : undefined}
+                onClick={() => {
+                  handleMove("down");
+                }}
+              >
+                {ACTION_SHEET_MOVE_DOWN_LABEL}
+              </button>
+              <button
+                type="button"
+                className="desk-button desk-button--ghost desk-action-sheet__move-book"
+                disabled={pending}
+                onClick={openMoveBook}
+              >
+                {ACTION_SHEET_MOVE_BOOK_LABEL}
+              </button>
+            </div>
           ) : null}
           <button
             type="button"
@@ -907,7 +759,7 @@ export function ActionSheet({
             {ACTION_SHEET_DELETE_LABEL}
           </button>
         </form>
-      </BottomSheet>
+      </DeskSheet>
       {toastElement}
     </>
   );

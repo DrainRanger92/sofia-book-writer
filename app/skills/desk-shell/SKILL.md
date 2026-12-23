@@ -231,9 +231,46 @@ description: Каркас «Стола» и его оверлеи — DeskScreen
   раунд + фикс 6–8M, при втором `ISSUES` ещё 10–12M + 3–4M (факты `225`–`227`,
   ADR-108).
 
+## `DeskSheet` и живые шторки (цикл 56, 012 T-004/T-005; факты `232`–`233`, ADR-111)
+
+- Для нижних шторок «Стола» есть общий презентационный
+  `web/src/desk/DeskSheet.tsx` (191 строка): `.desk-overlay` / `__panel` /
+  `__header` / `__title` / `__close` / `__content` на токенах «Рукописи»
+  (`--surface` `#FBF6EA`/`#221B15`, `--ink`, `--line`, `--scrim`,
+  `--radius-sheet` 24 px, `--font-size-sheet-title` 18 px), `role="dialog"`,
+  `aria-modal`, `aria-labelledby`, focus-trap, `initialFocusRef`, возврат
+  фокуса, Escape/фон/кнопка, скролл-лок и safe-area. Три живые шторки —
+  `desk/ActionSheet.tsx`, `desk/MoveBookSheet.tsx`, `desk/DeskBooks.tsx` —
+  переведены с legacy `components/BottomSheet` (`.sheet__panel`,
+  `.theme-menu`, `--menu-bg: var(--paper)`) на `DeskSheet`; поле формы
+  `DeskBooks` — `.desk-field__control`/`.desk-field__label`. Legacy-файлы
+  `components/BottomSheet.tsx`/`components/ActionSheet.tsx`, их экспорты и
+  CSS-правила не трогать до `T-007` (бэклог 012).
+- Состав шторки действий главы — §6.9: название, «Сохранить», «Отправить в
+  чат», ряд «Выше»/«Ниже»/«В книгу…», внизу «Удалить»; «Вернуть в листы» из
+  неё убрана и живёт ghost-кнопкой `.desk-move-book__to-sheet` внизу
+  `MoveBookSheet` (всегда, включая пустой список/загрузку/ошибку; блокируется
+  на время переноса/отправки). Контракт прежний:
+  `POST /api/chapters/:chapterId/to-sheet` с `{ removeChapter: true }` и
+  `Idempotency-Key`, офлайн-очередь `chapterToSheet`, обновление кэшей, тост
+  «Глава вернулась в листы» + «Отменить» 6,5 с → `/api/operations/:id/undo`,
+  русские ошибки и повтор тем же ключом; экспорты `ACTION_SHEET_TO_SHEET_*`
+  из `MoveBookSheet`. Перенос/переименование действия обновляет 8–11
+  тестовых файлов/e2e (`ActionSheet`, `MoveBookSheet`, `DeskBookList`,
+  `DeskOfflineActions`, `ChapterDropSheetTrash`, `e2e-*`, `ui-gates`,
+  `tokens.test`) — включать их в «Ожидаемый объём».
+- Цена: `DeskSheet` + перевод 3 шторок + tokens-тест — **10–12M dev / 50–60
+  шагов** (T-005 10,90M: 30 `edit` + 1 `write` в 9 файлах, `tokens.test`
+  +132/−1); перенос действия — **9–11M / 55–65 шагов** (T-004 10,47M: 0
+  `edit`/`write` + 12 python, `MoveBookSheet.test` +492/−8; ярлык `S` мимо);
+  в `tokens.test.ts` проверять `--surface`/`--ink`/`--line`/`--scrim`/
+  `--radius-sheet`/`--font-size-sheet-title` и `.desk-overlay__*` в обеих
+  темах. После T-006 адаптер TMA отдаёт `--safe-*` по событиям — шторки не
+  перекрывают системные области.
+
 ## Связано
 
-Факты `208`–`227`, ADR-101…ADR-108; скилы `desk-drag-drop`, `offline-outbox`,
-`mockup-parity`, `tma-screen`, `presentational-boundary`,
-`css-contract-gates`, `review-scope`, `readonly-review`, `spec-planning`,
-`edit-batching`, `intake`.
+Факты `208`–`227`, `232`–`233`, ADR-101…ADR-108, ADR-111; скилы
+`desk-drag-drop`, `offline-outbox`, `mockup-parity`, `tma-screen`,
+`presentational-boundary`, `css-contract-gates`, `review-scope`,
+`readonly-review`, `spec-planning`, `edit-batching`, `intake`.

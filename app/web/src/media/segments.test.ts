@@ -8,11 +8,17 @@ import {
   type MediaRecorderConstructorLike,
 } from "./recorder";
 import {
+  FIRST_SEGMENT_DURATION_SEC,
+  FIRST_SEGMENT_MAX_DURATION_SEC,
+  FIRST_SEGMENT_MIN_DURATION_SEC,
   SEGMENT_DURATION_SEC,
   SEGMENT_MAX_DURATION_SEC,
   SEGMENT_MIN_DURATION_SEC,
+  SEGMENT_TARGET_MAX_DURATION_SEC,
+  SEGMENT_TARGET_MIN_DURATION_SEC,
   clampSegmentDuration,
   createSegmentRecorder,
+  segmentDurationSecForChunk,
   type SegmentRecorder,
 } from "./segments";
 import {
@@ -68,13 +74,38 @@ beforeEach(() => {
 });
 
 describe("сегментная запись: MIME, поток и границы", () => {
-  it("держит цель 25 с и допустимый диапазон 1…120 с", () => {
-    expect(SEGMENT_DURATION_SEC).toBe(25);
+  it("держит пороги первого/последующих чанков и допустимый диапазон 1…120 с", () => {
+    expect(FIRST_SEGMENT_MIN_DURATION_SEC).toBe(3);
+    expect(FIRST_SEGMENT_MAX_DURATION_SEC).toBe(5);
+    expect(FIRST_SEGMENT_DURATION_SEC).toBeGreaterThanOrEqual(
+      FIRST_SEGMENT_MIN_DURATION_SEC,
+    );
+    expect(FIRST_SEGMENT_DURATION_SEC).toBeLessThanOrEqual(
+      FIRST_SEGMENT_MAX_DURATION_SEC,
+    );
+    expect(SEGMENT_TARGET_MIN_DURATION_SEC).toBe(15);
+    expect(SEGMENT_TARGET_MAX_DURATION_SEC).toBe(25);
+    expect(SEGMENT_DURATION_SEC).toBeGreaterThanOrEqual(
+      SEGMENT_TARGET_MIN_DURATION_SEC,
+    );
+    expect(SEGMENT_DURATION_SEC).toBeLessThanOrEqual(
+      SEGMENT_TARGET_MAX_DURATION_SEC,
+    );
+    expect(segmentDurationSecForChunk(0)).toBe(FIRST_SEGMENT_DURATION_SEC);
+    expect(segmentDurationSecForChunk(0)).toBeGreaterThanOrEqual(3);
+    expect(segmentDurationSecForChunk(0)).toBeLessThanOrEqual(5);
+    expect(segmentDurationSecForChunk(1)).toBe(SEGMENT_DURATION_SEC);
+    expect(segmentDurationSecForChunk(2)).toBe(SEGMENT_DURATION_SEC);
+    expect(segmentDurationSecForChunk(7)).toBe(SEGMENT_DURATION_SEC);
+    expect(segmentDurationSecForChunk(1)).toBeGreaterThanOrEqual(15);
+    expect(segmentDurationSecForChunk(1)).toBeLessThanOrEqual(25);
     expect(SEGMENT_MIN_DURATION_SEC).toBe(1);
     expect(SEGMENT_MAX_DURATION_SEC).toBe(120);
     expect(clampSegmentDuration(0)).toBe(1);
     expect(clampSegmentDuration(-5)).toBe(1);
     expect(clampSegmentDuration(0.9)).toBe(1);
+    expect(clampSegmentDuration(4)).toBe(4);
+    expect(clampSegmentDuration(20)).toBe(20);
     expect(clampSegmentDuration(25)).toBe(25);
     expect(clampSegmentDuration(120)).toBe(120);
     expect(clampSegmentDuration(121)).toBe(120);

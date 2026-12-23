@@ -427,15 +427,15 @@ describe("правила записи: «Готово» и тосты в «Ст�
     expect(screen.getByRole("dialog", { name: DESK_RECORD_TITLE })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: RECORD_START_LABEL }));
     await settle();
-    await advance(4_000);
+    await advance(3_000);
     fireEvent.click(screen.getByRole("button", { name: RECORD_DONE_LABEL }));
     await settle();
     expect(deps.uploader.calls).toHaveLength(1);
     const meta = lastUploadMeta(deps.uploader);
     expect(meta.partIndex).toBe(1);
     expect(meta.chunkIndex).toBe(0);
-    expect(meta.durationSec).toBe(4);
-    succeedLastUpload(deps, { rawText: "Голосовой лист", durationSec: 4 });
+    expect(meta.durationSec).toBe(3);
+    succeedLastUpload(deps, { rawText: "Голосовой лист", durationSec: 3 });
     await settle();
     await flushZeroTimers();
     await settle();
@@ -517,11 +517,11 @@ describe("правила записи: ошибка микрофона", () => {
 
     fireEvent.click(screen.getByRole("button", { name: RECORD_START_LABEL }));
     await settle();
-    await advance(5_000);
+    await advance(3_000);
     fireEvent.click(screen.getByRole("button", { name: RECORD_PAUSE_LABEL }));
     await settle();
     expect(deps.uploader.calls).toHaveLength(1);
-    succeedLastUpload(deps, { rawText: "Уже записано.", durationSec: 5 });
+    succeedLastUpload(deps, { rawText: "Уже записано.", durationSec: 3 });
     await settle();
     expect(screen.getByText("Уже записано.")).toBeInTheDocument();
 
@@ -537,10 +537,11 @@ describe("правила записи: ошибка микрофона", () => {
     await settle();
     expect(screen.queryByText(RECORD_MICROPHONE_ERROR_MESSAGE)).toBeNull();
     expect(screen.getByText("Уже записано.")).toBeInTheDocument();
-    expect(screen.getByRole("timer")).toHaveTextContent("00:05");
+    expect(screen.getByRole("timer")).toHaveTextContent("00:03");
     expect(document.querySelector(".desk-wave")).toHaveClass("desk-wave--recording");
 
     await advance(2_000);
+    expect(screen.getByRole("timer")).toHaveTextContent("00:05");
     fireEvent.click(screen.getByRole("button", { name: RECORD_PAUSE_LABEL }));
     await settle();
     expect(deps.uploader.calls).toHaveLength(2);
@@ -576,10 +577,10 @@ describe("правила записи: ошибка микрофона", () => {
     activateFakeTimers();
     fireEvent.click(screen.getByRole("button", { name: RECORD_START_LABEL }));
     await settle();
-    await advance(5_000);
+    await advance(3_000);
     fireEvent.click(screen.getByRole("button", { name: RECORD_PAUSE_LABEL }));
     await settle();
-    succeedLastUpload(deps, { rawText: "Сохранённый текст.", durationSec: 5 });
+    succeedLastUpload(deps, { rawText: "Сохранённый текст.", durationSec: 3 });
     await settle();
     expect(screen.getByText("Сохранённый текст.")).toBeInTheDocument();
 
@@ -597,7 +598,7 @@ describe("правила записи: ошибка микрофона", () => {
     });
     await settle();
     expect(screen.getByText("Сохранённый текст.")).toBeInTheDocument();
-    expect(screen.getByRole("timer")).toHaveTextContent("00:05");
+    expect(screen.getByRole("timer")).toHaveTextContent("00:03");
     expect(screen.getByRole("button", { name: RECORD_RESUME_LABEL })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: RECORD_RESUME_LABEL }));
     await settle();
@@ -677,9 +678,11 @@ describe("правила записи: ошибки ASR/сети в процес
 
     fireEvent.click(screen.getByRole("button", { name: RECORD_START_LABEL }));
     await settle();
-    await advance(25_000);
+    await advance(4_000);
     expect(deps.uploader.calls).toHaveLength(1);
     const firstMeta = lastUploadMeta(deps.uploader);
+    expect(firstMeta.chunkIndex).toBe(0);
+    expect(firstMeta.durationSec).toBe(4);
     failLastUpload(deps, networkChunkError());
     await settle();
 
@@ -687,52 +690,62 @@ describe("правила записи: ошибки ASR/сети в процес
     expect(screen.getByRole("button", { name: RECORD_PAUSE_LABEL })).toBeInTheDocument();
     expect(deps.media.instances()).toHaveLength(2);
     expect(deps.media.instances()[1]?.state).toBe("recording");
-    expect(screen.getByRole("timer")).toHaveTextContent("00:25");
+    expect(screen.getByRole("timer")).toHaveTextContent("00:04");
 
-    // Следующий 25-секундный сегмент закрывается и остаётся в очереди.
-    await advance(25_000);
-    expect(screen.getByRole("timer")).toHaveTextContent("00:50");
+    // Следующий 20-секундный сегмент закрывается и остаётся в очереди.
+    await advance(20_000);
+    expect(screen.getByRole("timer")).toHaveTextContent("00:24");
     expect(deps.media.instances()).toHaveLength(3);
     expect(deps.media.instances()[2]?.state).toBe("recording");
     expect(deps.uploader.calls).toHaveLength(1);
     const queued = await deps.outboxStorage!.list(RECORDING_OWNER_SCOPE);
     expect(queued).toHaveLength(2);
+    expect(queued.map((record) => record.payload["chunkIndex"])).toEqual([0, 1]);
     for (const record of queued) {
       expect(record.kind).toBe("audioChunk");
       expect(record.blob?.size).toBeGreaterThan(0);
+      expect(record.idempotencyKey).toMatch(UUID_PATTERN);
     }
+    const queuedKeyForChunk = (index: number): string | undefined =>
+      queued.find((record) => record.payload["chunkIndex"] === index)
+        ?.idempotencyKey;
 
     fireEvent.click(screen.getByRole("button", { name: "Повторить" }));
     await settle();
     expect(deps.uploader.calls).toHaveLength(2);
     const retryFirst = lastUploadMeta(deps.uploader);
     expect(retryFirst.idempotencyKey).toBe(firstMeta.idempotencyKey);
+    expect(retryFirst.idempotencyKey).toBe(queuedKeyForChunk(0));
     expect(retryFirst.partIndex).toBe(1);
     expect(retryFirst.chunkIndex).toBe(0);
-    expect(retryFirst.durationSec).toBe(25);
-    succeedLastUpload(deps, { rawText: "Первый сегмент.", durationSec: 25 });
+    expect(retryFirst.durationSec).toBe(4);
+    succeedLastUpload(deps, { rawText: "Первый сегмент.", durationSec: 4 });
     await settle();
 
     expect(deps.uploader.calls).toHaveLength(3);
     const retrySecond = lastUploadMeta(deps.uploader);
     expect(retrySecond.partIndex).toBe(1);
     expect(retrySecond.chunkIndex).toBe(1);
-    expect(retrySecond.durationSec).toBe(25);
+    expect(retrySecond.durationSec).toBe(20);
+    expect(retrySecond.idempotencyKey).toBe(queuedKeyForChunk(1));
     succeedLastUpload(deps, {
       rawText: "Первый сегмент. Второй.",
-      durationSec: 25,
+      durationSec: 20,
     });
     await settle();
 
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByText("Первый сегмент. Второй.")).toBeInTheDocument();
-    expect(screen.getByRole("timer")).toHaveTextContent("00:50");
+    expect(screen.getByRole("timer")).toHaveTextContent("00:24");
     expect(document.querySelector(".desk-wave")).toHaveClass("desk-wave--recording");
     expect(await deps.outboxStorage!.list(RECORDING_OWNER_SCOPE)).toHaveLength(0);
 
     // Ошибка ASR на следующем сегменте тоже не останавливает запись.
-    await advance(25_000);
+    await advance(20_000);
     expect(deps.uploader.calls).toHaveLength(4);
+    const thirdMeta = lastUploadMeta(deps.uploader);
+    expect(thirdMeta.chunkIndex).toBe(2);
+    expect(thirdMeta.durationSec).toBe(20);
     failLastUpload(deps, asrChunkError());
     await settle();
     expect(screen.getByRole("alert")).toHaveTextContent(RECORD_CHUNK_FAILED_TITLE);
@@ -740,7 +753,7 @@ describe("правила записи: ошибки ASR/сети в процес
     expect(screen.getByText("Первый сегмент. Второй.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: RECORD_PAUSE_LABEL })).toBeInTheDocument();
     expect(deps.media.instances()[3]?.state).toBe("recording");
-    expect(screen.getByRole("timer")).toHaveTextContent("01:15");
+    expect(screen.getByRole("timer")).toHaveTextContent("00:44");
 
     view.unmount();
   });

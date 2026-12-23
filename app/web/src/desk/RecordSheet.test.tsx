@@ -236,8 +236,8 @@ describe("шторка записи: запись, таймер, живой те
     expect(screen.queryByRole("button", { name: RECORD_START_LABEL })).toBeNull();
     expect(screen.queryByText(RECORD_EMPTY_LIVE_HINT)).toBeNull();
 
-    await advance(5_000);
-    expect(screen.getByRole("timer")).toHaveTextContent("00:05");
+    await advance(3_000);
+    expect(screen.getByRole("timer")).toHaveTextContent("00:03");
 
     const box = liveBox();
     setScrollHeight(box, 420);
@@ -250,13 +250,13 @@ describe("шторка записи: запись, таймер, живой те
     expect(first.path).toBe(`/api/dictation/recordings/${RECORDING_ID}/chunks`);
     expect(first.partIndex).toBe(1);
     expect(first.chunkIndex).toBe(0);
-    expect(first.durationSec).toBe(5);
+    expect(first.durationSec).toBe(3);
     expect(first.contentType).toBe("audio/webm;codecs=opus");
     expect(first.audioSize).toBeGreaterThan(0);
     expect(first.idempotencyKey).toMatch(UUID_PATTERN);
     expect(deps.media.instances()[0]?.state).toBe("inactive");
     expect(document.querySelector(".desk-wave")).toHaveClass("desk-wave--paused");
-    expect(screen.getByRole("timer")).toHaveTextContent("00:05");
+    expect(screen.getByRole("timer")).toHaveTextContent("00:03");
     expect(screen.getByRole("button", { name: RECORD_RESUME_LABEL })).toBeInTheDocument();
     expect(screen.queryByText(/Не удалось/u)).toBeNull();
 
@@ -265,7 +265,7 @@ describe("шторка записи: запись, таймер, живой те
     await settle();
     expect(screen.getByText("Первая фраза.")).toHaveClass("rec-live-text");
     expect(box.scrollTop).toBe(777);
-    expect(screen.getByRole("timer")).toHaveTextContent("00:05");
+    expect(screen.getByRole("timer")).toHaveTextContent("00:03");
     const storedAfterText = window.sessionStorage.getItem(RECORDING_SESSION_STORAGE_KEY) ?? "";
     expect(storedAfterText).not.toContain("Первая фраза");
     const queuedAfterSend = await deps.outboxStorage!.list(RECORDING_OWNER_SCOPE);
@@ -279,7 +279,7 @@ describe("шторка записи: запись, таймер, живой те
     expect(document.querySelector(".desk-wave")).toHaveClass("desk-wave--recording");
 
     await advance(2_000);
-    expect(screen.getByRole("timer")).toHaveTextContent("00:07");
+    expect(screen.getByRole("timer")).toHaveTextContent("00:05");
     setScrollHeight(box, 900);
     fireEvent.click(screen.getByRole("button", { name: RECORD_PAUSE_LABEL }));
     await settle();
@@ -295,20 +295,20 @@ describe("шторка записи: запись, таймер, живой те
     await settle();
     expect(screen.getByText("Первая фраза. Вторая.")).toBeInTheDocument();
     expect(box.scrollTop).toBe(900);
-    expect(screen.getByRole("timer")).toHaveTextContent("00:07");
+    expect(screen.getByRole("timer")).toHaveTextContent("00:05");
 
     view.unmount();
     vi.useRealTimers();
   });
 
-  it("режет запись на самостоятельные сегменты ~25 с на том же потоке с порядковыми заголовками и ключами", async () => {
+  it("режет запись на самостоятельные сегменты: короткий первый чанк (3–5 с) и последующие длинные (15–25 с) на том же потоке с порядковыми заголовками и ключами", async () => {
     const deps = await createRecordSheetTestDeps();
     const view = renderRecordSheet(deps);
     vi.useFakeTimers();
 
     fireEvent.click(screen.getByRole("button", { name: RECORD_START_LABEL }));
     await settle();
-    await advance(25_000);
+    await advance(4_000);
 
     let instances = deps.media.instances();
     expect(instances).toHaveLength(2);
@@ -316,7 +316,7 @@ describe("шторка записи: запись, таймер, живой те
     expect(instances[1]?.state).toBe("recording");
     expect(instances[1]?.stream).toBe(instances[0]?.stream);
     expect(deps.media.constraints).toHaveLength(1);
-    expect(screen.getByRole("timer")).toHaveTextContent("00:25");
+    expect(screen.getByRole("timer")).toHaveTextContent("00:04");
     expect(document.querySelector(".desk-wave")).toHaveClass("desk-wave--recording");
     expect(screen.getByRole("button", { name: RECORD_PAUSE_LABEL })).toBeInTheDocument();
 
@@ -324,29 +324,92 @@ describe("шторка записи: запись, таймер, живой те
     const first = lastUploadMeta(deps.uploader);
     expect(first.partIndex).toBe(1);
     expect(first.chunkIndex).toBe(0);
-    expect(first.durationSec).toBe(25);
+    expect(first.durationSec).toBe(4);
     expect(first.idempotencyKey).toMatch(UUID_PATTERN);
-    succeedLastUpload(deps, { rawText: "Сегмент один." });
+    succeedLastUpload(deps, { rawText: "Сегмент один.", durationSec: 4 });
     await settle();
     expect(screen.getByText("Сегмент один.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: RECORD_PAUSE_LABEL })).toBeInTheDocument();
 
-    await advance(25_000);
+    await advance(20_000);
     instances = deps.media.instances();
     expect(instances).toHaveLength(3);
     expect(instances[2]?.stream).toBe(instances[0]?.stream);
     expect(deps.media.constraints).toHaveLength(1);
-    expect(screen.getByRole("timer")).toHaveTextContent("00:50");
+    expect(screen.getByRole("timer")).toHaveTextContent("00:24");
     expect(deps.uploader.calls).toHaveLength(2);
     const second = lastUploadMeta(deps.uploader);
     expect(second.partIndex).toBe(1);
     expect(second.chunkIndex).toBe(1);
-    expect(second.durationSec).toBe(25);
+    expect(second.durationSec).toBe(20);
     expect(second.idempotencyKey).toMatch(UUID_PATTERN);
     expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
 
-    succeedLastUpload(deps, { rawText: "Сегмент один. Сегмент два." });
+    succeedLastUpload(deps, {
+      rawText: "Сегмент один. Сегмент два.",
+      durationSec: 20,
+    });
     await settle();
     expect(screen.getByText("Сегмент один. Сегмент два.")).toBeInTheDocument();
+
+    view.unmount();
+    vi.useRealTimers();
+  });
+
+  it("на записи 10–20 с промежуточный текст чанка появляется в rec-live до «Готово», а «Готово» досылает остаток без дублей", async () => {
+    const deps = await createRecordSheetTestDeps();
+    const view = renderRecordSheet(deps);
+    vi.useFakeTimers();
+
+    fireEvent.click(screen.getByRole("button", { name: RECORD_START_LABEL }));
+    await settle();
+    await advance(4_000);
+    expect(deps.uploader.calls).toHaveLength(1);
+    expect(screen.queryByText("Первая фраза.")).toBeNull();
+
+    succeedLastUpload(deps, { rawText: "Первая фраза.", durationSec: 4 });
+    await settle();
+    expect(screen.getByText("Первая фраза.")).toHaveClass("rec-live-text");
+    expect(screen.getByRole("button", { name: RECORD_DONE_LABEL })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: RECORD_PAUSE_LABEL })).toBeInTheDocument();
+
+    await advance(11_000);
+    expect(screen.getByRole("timer")).toHaveTextContent("00:15");
+    expect(screen.getByText("Первая фраза.")).toHaveClass("rec-live-text");
+    expect(deps.uploader.calls).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", { name: RECORD_DONE_LABEL }));
+    await settle();
+    expect(deps.uploader.calls).toHaveLength(2);
+    const residual = lastUploadMeta(deps.uploader);
+    expect(residual.partIndex).toBe(1);
+    expect(residual.chunkIndex).toBe(1);
+    expect(residual.durationSec).toBe(11);
+    expect(residual.idempotencyKey).toMatch(UUID_PATTERN);
+
+    succeedLastUpload(deps, {
+      rawText: "Первая фраза. Хвост.",
+      durationSec: 11,
+    });
+    await settle();
+    await flushZeroTimers();
+
+    const finishParts = deps.server.callsMatching(
+      "POST",
+      new RegExp(
+        `^/api/dictation/recordings/${RECORDING_ID}/parts/1/finish$`,
+        "u",
+      ),
+    );
+    expect(finishParts).toHaveLength(1);
+    expect(finishParts[0]?.body).toBe(JSON.stringify({ durationSec: 15 }));
+    expect(
+      deps.server.callsMatching(
+        "POST",
+        new RegExp(`^/api/dictation/recordings/${RECORDING_ID}/finish$`, "u"),
+      ),
+    ).toHaveLength(1);
+    expect(deps.onFinished).toHaveBeenCalledTimes(1);
 
     view.unmount();
     vi.useRealTimers();
@@ -359,7 +422,7 @@ describe("шторка записи: запись, таймер, живой те
 
     fireEvent.click(screen.getByRole("button", { name: RECORD_START_LABEL }));
     await settle();
-    await advance(5_000);
+    await advance(3_000);
     fireEvent.click(screen.getByRole("button", { name: RECORD_PAUSE_LABEL }));
     await settle();
     expect(deps.uploader.calls).toHaveLength(1);
@@ -371,7 +434,7 @@ describe("шторка записи: запись, таймер, живой те
     expect(alert).toHaveTextContent(RECORD_CHUNK_FAILED_TITLE);
     expect(alert).toHaveTextContent("Нет соединения с сервером. Проверьте сеть.");
     expect(screen.getByRole("button", { name: "Повторить" })).toBeInTheDocument();
-    expect(screen.getByRole("timer")).toHaveTextContent("00:05");
+    expect(screen.getByRole("timer")).toHaveTextContent("00:03");
 
     const queued = await deps.outboxStorage!.list(RECORDING_OWNER_SCOPE);
     expect(queued).toHaveLength(1);
@@ -382,7 +445,7 @@ describe("шторка записи: запись, таймер, живой те
       recordingId: RECORDING_ID,
       partIndex: 1,
       chunkIndex: 0,
-      durationSec: 5,
+      durationSec: 3,
     });
     expect(queued[0]?.attempts).toBe(1);
 
@@ -393,14 +456,14 @@ describe("шторка записи: запись, таймер, живой те
     expect(retryMeta.idempotencyKey).toBe(firstMeta.idempotencyKey);
     expect(retryMeta.partIndex).toBe(1);
     expect(retryMeta.chunkIndex).toBe(0);
-    expect(retryMeta.durationSec).toBe(5);
+    expect(retryMeta.durationSec).toBe(3);
 
     succeedLastUpload(deps, { rawText: "Восстановлено." });
     await settle();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByText("Восстановлено.")).toBeInTheDocument();
     expect(await deps.outboxStorage!.list(RECORDING_OWNER_SCOPE)).toHaveLength(0);
-    expect(screen.getByRole("timer")).toHaveTextContent("00:05");
+    expect(screen.getByRole("timer")).toHaveTextContent("00:03");
 
     view.unmount();
     vi.useRealTimers();
@@ -473,14 +536,14 @@ describe("шторка записи: запись, таймер, живой те
 
     fireEvent.click(screen.getByRole("button", { name: RECORD_START_LABEL }));
     await settle();
-    await advance(4_000);
+    await advance(3_000);
     fireEvent.click(screen.getByRole("button", { name: RECORD_DONE_LABEL }));
     await settle();
 
     expect(deps.uploader.calls).toHaveLength(1);
     const meta = lastUploadMeta(deps.uploader);
     expect(meta.chunkIndex).toBe(0);
-    expect(meta.durationSec).toBe(4);
+    expect(meta.durationSec).toBe(3);
     expect(deps.server.callsMatching("POST", /\/parts\/1\/finish$/u)).toHaveLength(0);
 
     succeedLastUpload(deps, { rawText: "Итог записи." });
@@ -500,7 +563,7 @@ describe("шторка записи: запись, таймер, живой те
     );
     expect(finishParts).toHaveLength(1);
     expect(finishParts[0]?.headers.get("Idempotency-Key")).toMatch(UUID_PATTERN);
-    expect(finishParts[0]?.body).toBe(JSON.stringify({ durationSec: 4 }));
+    expect(finishParts[0]?.body).toBe(JSON.stringify({ durationSec: 3 }));
     expect(finishSessions).toHaveLength(1);
     expect(finishSessions[0]?.headers.get("Idempotency-Key")).toMatch(UUID_PATTERN);
     expect(
@@ -725,7 +788,7 @@ describe("шторка записи: восстановление сессии �
 
     fireEvent.click(screen.getByRole("button", { name: RECORD_START_LABEL }));
     await settle();
-    await advance(4_000);
+    await advance(3_000);
     expect(deps.media.instances()[0]?.state).toBe("recording");
 
     setVisibility("hidden");
@@ -741,11 +804,11 @@ describe("шторка записи: восстановление сессии �
     const first = lastUploadMeta(deps.uploader);
     expect(first.partIndex).toBe(1);
     expect(first.chunkIndex).toBe(0);
-    expect(first.durationSec).toBe(4);
+    expect(first.durationSec).toBe(3);
     succeedLastUpload(deps, { rawText: "Свернулись." });
     await settle();
     expect(screen.getByText("Свернулись.")).toBeInTheDocument();
-    expect(screen.getByRole("timer")).toHaveTextContent("00:04");
+    expect(screen.getByRole("timer")).toHaveTextContent("00:03");
 
     setVisibility("visible");
     await act(async () => {

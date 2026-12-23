@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { ApiClient, ApiError, notifyUnauthorized } from "./api/client";
-import type { TelegramContext } from "./telegram/adapter";
+import { createTelegramContext, type TelegramContext } from "./telegram/adapter";
 import { LAMP_STORAGE_KEY } from "./theme/lamp";
 import { TEST_SESSION_CHAPTER_ID, sessionInfoBody } from "./test/session";
 import { apiError, fakeTelegramWithBack, jsonResponse } from "./test/fakes";
@@ -17,6 +17,11 @@ const fakeContext = (initData: string): TelegramContext => ({
   safeArea: { top: 0, right: 0, bottom: 0, left: 0 },
   ready: vi.fn(),
   expand: vi.fn(),
+  requestFullscreen: vi.fn(() => false),
+  isVersionAtLeast: vi.fn(() => false),
+  onEvent: () => () => undefined,
+  disableVerticalSwipes: vi.fn(),
+  enableVerticalSwipes: vi.fn(),
   showBackButton: vi.fn(),
   onBackButton: () => () => undefined,
   openBot: vi.fn(),
@@ -118,7 +123,13 @@ describe("App: корень приложения после cutover", () => {
       await screen.findByRole("main", { name: "Стол" }),
     ).toBeInTheDocument();
     expect(telegram.ready).toHaveBeenCalledTimes(1);
-    expect(telegram.expand).toHaveBeenCalledTimes(1);
+    expect(telegram.requestFullscreen).toHaveBeenCalledTimes(1);
+    expect(telegram.expand).not.toHaveBeenCalled();
+    expect(
+      vi.mocked(telegram.ready).mock.invocationCallOrder[0],
+    ).toBeLessThan(
+      vi.mocked(telegram.requestFullscreen).mock.invocationCallOrder[0] ?? 0,
+    );
     expect(
       fetchMock.mock.calls.map(requestUrl),
     ).toEqual(
@@ -217,6 +228,76 @@ describe("App: корень приложения после cutover", () => {
 
     render(<App telegram={telegram} client={createClient(fetchMock, "")} />);
 
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Откройте из бота" }),
+    ).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("после ready просит полный экран, а на старом клиенте откатывается на expand", async () => {
+    window.history.replaceState({}, "", "/");
+    const supportedCalls: string[] = [];
+    const supportedWebApp = {
+      initData: TEST_INIT_DATA,
+      ready: vi.fn(() => {
+        supportedCalls.push("ready");
+      }),
+      requestFullscreen: vi.fn(() => {
+        supportedCalls.push("fullscreen");
+      }),
+      isVersionAtLeast: vi.fn((version: string) => version === "8.0"),
+      expand: vi.fn(() => {
+        supportedCalls.push("expand");
+      }),
+    };
+    const supported = createTelegramContext({
+      Telegram: { WebApp: supportedWebApp },
+    });
+    const view = render(
+      <App
+        telegram={supported}
+        client={createClient(deskFetch(), TEST_INIT_DATA)}
+      />,
+    );
+    expect(await screen.findByRole("main", { name: "Стол" })).toBeInTheDocument();
+    expect(supportedCalls).toEqual(["ready", "fullscreen"]);
+    expect(supportedWebApp.requestFullscreen).toHaveBeenCalledTimes(1);
+    expect(supportedWebApp.expand).not.toHaveBeenCalled();
+    view.unmount();
+
+    const oldCalls: string[] = [];
+    const oldWebApp = {
+      initData: TEST_INIT_DATA,
+      ready: vi.fn(() => {
+        oldCalls.push("ready");
+      }),
+      expand: vi.fn(() => {
+        oldCalls.push("expand");
+      }),
+      requestFullscreen: vi.fn(),
+      isVersionAtLeast: vi.fn(() => false),
+    };
+    const unsupported = createTelegramContext({
+      Telegram: { WebApp: oldWebApp },
+    });
+    render(
+      <App
+        telegram={unsupported}
+        client={createClient(deskFetch(), TEST_INIT_DATA)}
+      />,
+    );
+    expect(await screen.findByRole("main", { name: "Стол" })).toBeInTheDocument();
+    expect(oldCalls).toEqual(["ready", "expand"]);
+    expect(oldWebApp.requestFullscreen).not.toHaveBeenCalled();
+  });
+
+  it("в браузере без Telegram открывается на безопасной заглушке без падений", async () => {
+    window.history.replaceState({}, "", "/");
+    const browser = createTelegramContext({});
+    const fetchMock = vi.fn<typeof fetch>();
+    expect(() =>
+      render(<App telegram={browser} client={createClient(fetchMock, "")} />),
+    ).not.toThrow();
     expect(
       await screen.findByRole("heading", { level: 1, name: "Откройте из бота" }),
     ).toBeInTheDocument();

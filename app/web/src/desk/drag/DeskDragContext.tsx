@@ -20,6 +20,7 @@ import {
   type DeskDropTarget,
 } from "./dragGeometry";
 import { DragLayer } from "./DragLayer";
+import { useTelegram } from "../../telegram/context";
 import type {
   DeskDragController,
   DeskDragState,
@@ -78,10 +79,46 @@ export function DeskDragProvider({
   const nonceRef = useRef(0);
   const mountedRef = useRef(true);
   const onDropRef = useRef(onDrop);
+  const telegram = useTelegram();
+  const telegramRef = useRef(telegram);
+  const swipesLockedRef = useRef(false);
 
   useEffect(() => {
     onDropRef.current = onDrop;
   });
+
+  useEffect(() => {
+    telegramRef.current = telegram;
+  });
+
+  /**
+   * На время активного drag отключаем вертикальные свайпы Telegram, чтобы
+   * жест не конфликтовал со штатным сворачиванием TMA. Вне drag метод не
+   * вызывается; парный unlock гарантирует возврат `enableVerticalSwipes()`.
+   */
+  const lockVerticalSwipes = useCallback((): void => {
+    if (swipesLockedRef.current) {
+      return;
+    }
+    swipesLockedRef.current = true;
+    try {
+      telegramRef.current.disableVerticalSwipes();
+    } catch {
+      // Сбой оболочки не должен ломать drag; unlock всё равно парный.
+    }
+  }, []);
+
+  const unlockVerticalSwipes = useCallback((): void => {
+    if (!swipesLockedRef.current) {
+      return;
+    }
+    swipesLockedRef.current = false;
+    try {
+      telegramRef.current.enableVerticalSwipes();
+    } catch {
+      // Отсутствующий/сломанный метод оболочки — no-op.
+    }
+  }, []);
 
   const clearHover = useCallback((): void => {
     const previous = hoveredRef.current;
@@ -160,13 +197,14 @@ export function DeskDragProvider({
   }, []);
 
   const cancelDrag = useCallback((): void => {
+    unlockVerticalSwipes();
     cleanupDom();
     stateRef.current = null;
     if (mountedRef.current) {
       setDrag(null);
       setActive(false);
     }
-  }, [cleanupDom]);
+  }, [cleanupDom, unlockVerticalSwipes]);
 
   const startDrag = useCallback(
     (
@@ -209,11 +247,12 @@ export function DeskDragProvider({
       };
       stateRef.current = next;
       if (mountedRef.current) {
+        lockVerticalSwipes();
         setDrag(next);
         setActive(true);
       }
     },
-    [cleanupDom],
+    [cleanupDom, lockVerticalSwipes],
   );
 
   const moveDrag = useCallback(
@@ -248,6 +287,7 @@ export function DeskDragProvider({
         kind: current.kind,
         id: current.id,
       });
+      unlockVerticalSwipes();
       cleanupDom();
       stateRef.current = null;
       if (mountedRef.current) {
@@ -267,7 +307,7 @@ export function DeskDragProvider({
       onDropRef.current?.(result);
       return result;
     },
-    [cleanupDom],
+    [cleanupDom, unlockVerticalSwipes],
   );
 
   const controller = useMemo<DeskDragController>(
@@ -285,10 +325,11 @@ export function DeskDragProvider({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      unlockVerticalSwipes();
       cleanupDom();
       stateRef.current = null;
     };
-  }, [cleanupDom]);
+  }, [cleanupDom, unlockVerticalSwipes]);
 
   useEffect(() => {
     if (!active) {
@@ -315,8 +356,9 @@ export function DeskDragProvider({
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("blur", onBlur);
       document.removeEventListener("visibilitychange", onVisibility);
+      unlockVerticalSwipes();
     };
-  }, [active, cancelDrag]);
+  }, [active, cancelDrag, unlockVerticalSwipes]);
 
   return (
     <DeskDragControllerContext.Provider value={controller}>

@@ -15,7 +15,7 @@ import { DOCX_MIME_TYPE } from "../../../src/adapters/export/docx.js";
 import { MARKDOWN_MIME_TYPE } from "../../../src/adapters/export/markdown.js";
 import { PATHS } from "../paths";
 import { EXPORT_SHEET_SUBMIT_LABEL } from "../desk/ExportSheet";
-import { ACTION_SHEET_TO_SHEET_LABEL } from "../desk/ActionSheet";
+import { ACTION_SHEET_TO_SHEET_LABEL } from "../desk/MoveBookSheet";
 import {
   chapterText,
   createBookViaApi,
@@ -236,10 +236,24 @@ describe("e2e TMA: действия «Стола», отмена и экспор
       expect(document.querySelectorAll(".desk-book")).toHaveLength(2);
     });
 
-    // Возврат главы листом: глава исчезает, лист появляется с тостом и «Отменить».
+    // Возврат главы листом: кнопка живёт внизу шторки «Перенести главу в книгу»,
+    // глава исчезает, лист появляется с тостом и «Отменить».
     const actions = await openChapterActions(user, BOOK_TITLE, CHAPTER_TITLE);
+    expect(
+      within(actions).queryByRole("button", {
+        name: ACTION_SHEET_TO_SHEET_LABEL,
+      }),
+    ).toBeNull();
     await user.click(
-      within(actions).getByRole("button", { name: ACTION_SHEET_TO_SHEET_LABEL }),
+      within(actions).getByRole("button", { name: "В книгу…" }),
+    );
+    const toSheetSheet = await screen.findByRole("dialog", {
+      name: "Перенести главу в книгу",
+    });
+    await user.click(
+      within(toSheetSheet).getByRole("button", {
+        name: ACTION_SHEET_TO_SHEET_LABEL,
+      }),
     );
     await waitFor(async () => {
       expect(await chapterIds(f, book.id)).not.toContain(chapterId);

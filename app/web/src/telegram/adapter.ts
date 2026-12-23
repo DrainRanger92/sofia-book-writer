@@ -24,6 +24,21 @@ export interface SafeAreaInsets {
   left: number;
 }
 
+/** События Telegram WebApp, на которые подписывается UI. */
+export type TelegramEventName =
+  | "fullscreenChanged"
+  | "safeAreaChanged"
+  | "contentSafeAreaChanged";
+
+export const TELEGRAM_EVENTS: readonly TelegramEventName[] = [
+  "fullscreenChanged",
+  "safeAreaChanged",
+  "contentSafeAreaChanged",
+] as const;
+
+/** Минимальная версия Bot API для полноэкранного режима TMA. */
+export const FULLSCREEN_MIN_VERSION = "8.0";
+
 /** Контракт адаптера: всё, что UI знает о Telegram. */
 export interface TelegramContext {
   readonly initData: string;
@@ -38,6 +53,23 @@ export interface TelegramContext {
   readonly safeArea: SafeAreaInsets;
   ready(): void;
   expand(): void;
+  /**
+   * Просит полноэкранный режим на поддерживаемом клиенте (версия ≥ 8.0 по
+   * `isVersionAtLeast` при его наличии и метод `requestFullscreen`). При
+   * неподдерживаемом клиенте, отсутствии метода или исключении вызывает
+   * `expand()` как fallback и возвращает `false`.
+   */
+  requestFullscreen(): boolean;
+  /** Проверка версии WebApp; без метода или при исключении — `false`. */
+  isVersionAtLeast(version: string): boolean;
+  /**
+   * Подписка на событие WebApp. Один слушатель Telegram на событие
+   * регистрируется на всех подписчиков; возвращённая функция отписывает
+   * только этого подписчика и снимает слушатель Telegram, когда он последний.
+   */
+  onEvent(event: TelegramEventName, handler: () => void): () => void;
+  disableVerticalSwipes(): void;
+  enableVerticalSwipes(): void;
   showBackButton(visible: boolean): void;
   onBackButton(handler: () => void): () => void;
   openBot(username: string): void;
@@ -63,6 +95,12 @@ interface TelegramWebAppLike {
   BackButton?: TelegramBackButtonLike;
   ready?(): void;
   expand?(): void;
+  requestFullscreen?(): void;
+  isVersionAtLeast?(version: string): boolean;
+  onEvent?(event: string, handler: () => void): void;
+  offEvent?(event: string, handler: () => void): void;
+  disableVerticalSwipes?(): void;
+  enableVerticalSwipes?(): void;
   openTelegramLink?(url: string): void;
   close?(): void;
 }
@@ -80,6 +118,12 @@ export interface SofiaNativeBridge {
   safeArea?: Partial<SafeAreaInsets>;
   ready?(): void;
   expand?(): void;
+  requestFullscreen?(): void;
+  isVersionAtLeast?(version: string): boolean;
+  onEvent?(event: string, handler: () => void): void;
+  offEvent?(event: string, handler: () => void): void;
+  disableVerticalSwipes?(): void;
+  enableVerticalSwipes?(): void;
   showBackButton?(visible: boolean): void;
   onBackButton?(handler: () => void): () => void;
   openBot?(username: string): void;
@@ -290,6 +334,216 @@ function detectPreferredColorScheme(host: TelegramHost | undefined): TelegramCol
   }
 }
 
+interface CssRootLike {
+  style?: {
+    setProperty(name: string, value: string): void;
+  };
+}
+
+/**
+ * Выставляет CSS-переменные safe-area на корне документа. Значения уже
+ * санитизированы и ограничены `asInset`; при недоступном DOM вызов безопасен.
+ */
+export function applySafeAreaCssVariables(
+  safeArea: SafeAreaInsets,
+  root?: CssRootLike | null,
+): void {
+  const target =
+    root === undefined
+      ? typeof document !== "undefined"
+        ? document.documentElement
+        : null
+      : root;
+  const style = target?.style;
+  if (!style) {
+    return;
+  }
+  try {
+    style.setProperty("--safe-top", `${safeArea.top}px`);
+    style.setProperty("--safe-right", `${safeArea.right}px`);
+    style.setProperty("--safe-bottom", `${safeArea.bottom}px`);
+    style.setProperty("--safe-left", `${safeArea.left}px`);
+  } catch {
+    // Недоступный style (например, тестовый хост) не должен ронять UI.
+  }
+}
+
+interface VersionedTarget {
+  isVersionAtLeast?(version: string): boolean;
+}
+
+function readVersionAtLeast(
+  target: VersionedTarget,
+  version: string,
+): boolean {
+  const check = target.isVersionAtLeast;
+  if (typeof check !== "function") {
+    return false;
+  }
+  try {
+    return check.call(target, version) === true;
+  } catch {
+    return false;
+  }
+}
+
+function expandSafely(target: { expand?(): void }): void {
+  try {
+    target.expand?.();
+  } catch {
+    // Fallback expand не должен бросать наружу.
+  }
+}
+
+interface FullscreenTarget extends VersionedTarget {
+  requestFullscreen?(): void;
+  expand?(): void;
+}
+
+/**
+ * Полноэкранный режим по Bot API ≥ 8.0: нужен метод `requestFullscreen` и
+ * (если клиент умеет проверять версию) `isVersionAtLeast("8.0")`. Любая
+ * недоступность или исключение — безопасный fallback `expand()`.
+ */
+function requestFullscreenWithFallback(target: FullscreenTarget): boolean {
+  const request = target.requestFullscreen;
+  if (typeof request !== "function") {
+    expandSafely(target);
+    return false;
+  }
+  if (
+    typeof target.isVersionAtLeast === "function" &&
+    !readVersionAtLeast(target, FULLSCREEN_MIN_VERSION)
+  ) {
+    expandSafely(target);
+    return false;
+  }
+  try {
+    request.call(target);
+    return true;
+  } catch {
+    expandSafely(target);
+    return false;
+  }
+}
+
+function callMethodSafely(
+  target: unknown,
+  method: (() => void) | undefined,
+): void {
+  if (typeof method !== "function") {
+    return;
+  }
+  try {
+    method.call(target);
+  } catch {
+    // Отсутствующий/сломанный метод WebApp или моста — no-op.
+  }
+}
+
+interface TelegramEventTargetLike {
+  onEvent?(event: string, handler: () => void): void;
+  offEvent?(event: string, handler: () => void): void;
+}
+
+/**
+ * Общий шлюз событий: один слушатель Telegram на событие, сколько бы
+ * подписчиков ни было; обработчик события обновляет safe-area/CSS-переменные
+ * до вызова подписчиков. Последняя отписка снимает слушатель Telegram.
+ */
+function createEventSource(
+  source: TelegramEventTargetLike,
+  onSafeAreaEvent: () => void,
+): (event: TelegramEventName, handler: () => void) => () => void {
+  const handlers = new Map<TelegramEventName, Map<() => void, number>>();
+  const wrappers = new Map<TelegramEventName, () => void>();
+
+  return (event, handler) => {
+    if (!TELEGRAM_EVENTS.includes(event)) {
+      return noopUnsubscribe;
+    }
+    const subscribe = source.onEvent;
+    if (typeof subscribe !== "function") {
+      return noopUnsubscribe;
+    }
+    let eventHandlers = handlers.get(event);
+    if (!eventHandlers) {
+      eventHandlers = new Map();
+      handlers.set(event, eventHandlers);
+    }
+    eventHandlers.set(handler, (eventHandlers.get(handler) ?? 0) + 1);
+
+    if (!wrappers.has(event)) {
+      const wrapper = (): void => {
+        onSafeAreaEvent();
+        const current = handlers.get(event);
+        if (!current) {
+          return;
+        }
+        for (const listener of [...current.keys()]) {
+          try {
+            listener();
+          } catch {
+            // Один сбойный подписчик не должен ломать остальных.
+          }
+        }
+      };
+      try {
+        subscribe.call(source, event, wrapper);
+        wrappers.set(event, wrapper);
+      } catch {
+        const current = handlers.get(event);
+        if (current) {
+          const count = current.get(handler) ?? 0;
+          if (count > 1) {
+            current.set(handler, count - 1);
+          } else {
+            current.delete(handler);
+          }
+          if (current.size === 0) {
+            handlers.delete(event);
+          }
+        }
+        return noopUnsubscribe;
+      }
+    }
+
+    let active = true;
+    return () => {
+      if (!active) {
+        return;
+      }
+      active = false;
+      const current = handlers.get(event);
+      if (!current) {
+        return;
+      }
+      const count = current.get(handler);
+      if (count === undefined) {
+        return;
+      }
+      if (count > 1) {
+        current.set(handler, count - 1);
+        return;
+      }
+      current.delete(handler);
+      if (current.size > 0) {
+        return;
+      }
+      handlers.delete(event);
+      const wrapper = wrappers.get(event);
+      if (wrapper) {
+        wrappers.delete(event);
+        try {
+          source.offEvent?.call(source, event, wrapper);
+        } catch {
+          // Отписка не должна бросать наружу.
+        }
+      }
+    };
+  };
+}
+
 /** Ссылка на бота; невалидный username не превращается в URL. */
 function botUrl(username: string): string | null {
   return BOT_USERNAME_PATTERN.test(username) ? `${TELEGRAM_BOT_URL_PREFIX}${username}` : null;
@@ -299,6 +553,11 @@ function fromWebApp(webApp: TelegramWebAppLike, host: TelegramHost): TelegramCon
   const backButton = webApp.BackButton;
   const themeParams = asThemeParams(webApp.themeParams);
   const initData = asString(webApp.initData);
+  const readSafeArea = (): SafeAreaInsets =>
+    asSafeArea(webApp.safeAreaInset, webApp.contentSafeAreaInset);
+  const onEvent = createEventSource(webApp, () => {
+    applySafeAreaCssVariables(readSafeArea());
+  });
   return {
     initData,
     ownerScope: computeOwnerScope(
@@ -307,12 +566,23 @@ function fromWebApp(webApp: TelegramWebAppLike, host: TelegramHost): TelegramCon
     ),
     colorScheme: resolveColorScheme(webApp.colorScheme, themeParams),
     themeParams,
-    safeArea: asSafeArea(webApp.safeAreaInset, webApp.contentSafeAreaInset),
+    get safeArea(): SafeAreaInsets {
+      return readSafeArea();
+    },
     ready: () => {
       webApp.ready?.();
     },
     expand: () => {
       webApp.expand?.();
+    },
+    requestFullscreen: () => requestFullscreenWithFallback(webApp),
+    isVersionAtLeast: (version) => readVersionAtLeast(webApp, version),
+    onEvent,
+    disableVerticalSwipes: () => {
+      callMethodSafely(webApp, webApp.disableVerticalSwipes);
+    },
+    enableVerticalSwipes: () => {
+      callMethodSafely(webApp, webApp.enableVerticalSwipes);
     },
     showBackButton: (visible) => {
       if (visible) {
@@ -350,6 +620,10 @@ function fromWebApp(webApp: TelegramWebAppLike, host: TelegramHost): TelegramCon
 function fromBridge(bridge: SofiaNativeBridge): TelegramContext {
   const themeParams = asThemeParams(bridge.themeParams);
   const initData = asString(bridge.initData);
+  const readSafeArea = (): SafeAreaInsets => asSafeArea(bridge.safeArea);
+  const onEvent = createEventSource(bridge, () => {
+    applySafeAreaCssVariables(readSafeArea());
+  });
   return {
     initData,
     ownerScope: computeOwnerScope(
@@ -358,12 +632,23 @@ function fromBridge(bridge: SofiaNativeBridge): TelegramContext {
     ),
     colorScheme: resolveColorScheme(bridge.colorScheme, themeParams),
     themeParams,
-    safeArea: asSafeArea(bridge.safeArea),
+    get safeArea(): SafeAreaInsets {
+      return readSafeArea();
+    },
     ready: () => {
       bridge.ready?.();
     },
     expand: () => {
       bridge.expand?.();
+    },
+    requestFullscreen: () => requestFullscreenWithFallback(bridge),
+    isVersionAtLeast: (version) => readVersionAtLeast(bridge, version),
+    onEvent,
+    disableVerticalSwipes: () => {
+      callMethodSafely(bridge, bridge.disableVerticalSwipes);
+    },
+    enableVerticalSwipes: () => {
+      callMethodSafely(bridge, bridge.enableVerticalSwipes);
     },
     showBackButton: (visible) => {
       bridge.showBackButton?.(visible);
@@ -393,6 +678,11 @@ function browserStub(host: TelegramHost | undefined): TelegramContext {
     safeArea: { top: 0, right: 0, bottom: 0, left: 0 },
     ready: noop,
     expand: noop,
+    requestFullscreen: () => false,
+    isVersionAtLeast: () => false,
+    onEvent: () => noopUnsubscribe,
+    disableVerticalSwipes: noop,
+    enableVerticalSwipes: noop,
     showBackButton: noop,
     onBackButton: () => noopUnsubscribe,
     openBot: noop,
