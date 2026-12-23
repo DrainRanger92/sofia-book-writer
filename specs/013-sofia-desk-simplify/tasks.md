@@ -18,8 +18,6 @@
 
 ## Текущий инкремент
 
-## Бэклог
-
 ### T-001: Удалить шторки действий «Название и действия» и «Перенести главу в книгу», long-press-меню и клавиатурные альтернативы
 - тип: app
 - статус: pending
@@ -151,3 +149,5 @@
 - В релизном UI и логах нет постоянной диагностики/отладочных значений insets/viewport; если на устройстве нижняя полоса сохранится, допустим только временный диагностический вывод/лог в дев-сборке (`import.meta.env.DEV` или эквивалент) со значениями `isFullscreen`, `safeAreaInset`, `contentSafeAreaInset`, `viewportHeight`, `viewportStableHeight`, `innerHeight`, без `initData`/секретов/текстов; в релизную сборку и UI он не попадает
 - Тесты `telegram/adapter.test.ts`, `telegram/context.test.tsx`, `App.test.tsx`, `tokens.test.ts` и при необходимости `ui-gates.test.tsx` обновлены и дополнены: сумма top/left/right и только `safeArea.bottom` снизу, санитизация/отсутствующие поля, события и отписка, `viewportStableHeight`/`viewportChanged`, fallback `100dvh`, безопасность браузера/моста, отсутствие утечек; существующие проверки не ослаблены
 - `SOFIA_TEST_BUILD=1 npm test`, `npm run lint` и `npm run build` в `app/` зелёные без сети, токенов и `.env`; изменения ограничены `app/web/src/telegram/*`, `app/web/src/App.tsx`, контейнером/стилями `app/web/src/**` и тестами; серверные контракты, API и защищённые пути не тронуты; проверка на реальном Android TMA (верх под шапкой, низ без полосы) — владелец вручную на приёмке
+
+## Бэклог
