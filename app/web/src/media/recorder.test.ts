@@ -11,7 +11,11 @@ import {
   formatRecordingTime,
   pickAudioMimeType,
 } from "./recorder";
-import { createRecorderHarness, FakeMediaRecorder } from "../test/dictation-fakes";
+import {
+  createRecorderHarness,
+  createSharedRecorderHarness,
+  FakeMediaRecorder,
+} from "../test/dictation-fakes";
 
 /**
  * Порт записи (T-014): MIME по поддержке, битрейт 32 кбит/с, моно, лимит
@@ -141,5 +145,46 @@ describe("порт записи", () => {
     expect(failure).toBeInstanceOf(RecordingError);
     expect((failure as Error).message).toBe(MICROPHONE_DENIED_MESSAGE);
     expect(harness.instances()).toHaveLength(0);
+  });
+});
+
+describe("порт записи на общем потоке сеанса TMA", () => {
+  it("не останавливает дорожки при stop/cancel и освобождает их только release сеанса", async () => {
+    const harness = createSharedRecorderHarness();
+    expect(harness.recorder.supported).toBe(true);
+
+    await harness.recorder.start();
+    expect(harness.constraints).toEqual([{ audio: { channelCount: 1 } }]);
+    const firstTrack = harness.streams[0]?.tracks[0];
+    expect(firstTrack).toBeDefined();
+
+    const clip = await harness.recorder.stop();
+    expect(clip.blob.size).toBeGreaterThan(0);
+    expect(firstTrack?.stopped).toBe(false);
+
+    await harness.recorder.start();
+    harness.recorder.cancel();
+    expect(firstTrack?.stopped).toBe(false);
+    // Тот же сеанс: второго getUserMedia нет.
+    expect(harness.constraints).toHaveLength(1);
+
+    harness.microphone.release();
+    expect(firstTrack?.stopped).toBe(true);
+  });
+
+  it("после track.onended следующий старт запрашивает новый поток один раз", async () => {
+    const harness = createSharedRecorderHarness();
+    await harness.recorder.start();
+    harness.recorder.cancel();
+    const firstTrack = harness.streams[0]?.tracks[0];
+    firstTrack?.fireEnded();
+    expect(harness.constraints).toHaveLength(1);
+
+    await harness.recorder.start();
+    expect(harness.constraints).toHaveLength(2);
+    expect(harness.streams[1]).toBeDefined();
+    expect(harness.streams[1]).not.toBe(harness.streams[0]);
+    await harness.recorder.stop();
+    harness.microphone.release();
   });
 });

@@ -11,9 +11,15 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { DictationTextsListResponse } from "@contracts";
+import { buildEditPlan } from "../../../src/domain/edit-plan.js";
 import { PATHS } from "../paths";
+import {
+  AI_EDIT_RECORD_START,
+  AI_EDIT_RECORD_STOP,
+} from "../desk/AiEditOverlay";
 import { RECORD_PAUSE_LABEL, RECORD_RESUME_LABEL, RECORD_DONE_LABEL } from "../desk/RecordSheet";
 import {
+  dictateTextViaApi,
   dictationTextDetail,
   expectCleanLogs,
   listDictationTexts,
@@ -119,5 +125,63 @@ describe("e2e TMA: чанковая запись и живая расшифро�
     );
     expect(view.router).toBeTruthy();
     expect((await f.aliceClient.get<DictationTextsListResponse>("/api/dictation/texts")).items).toHaveLength(1);
+  });
+
+  it("шторка записи и ИИ-правка в одном сеансе TMA используют один поток микрофона", async () => {
+    const f = fixture();
+    const user = userEvent.setup();
+    const { chapterId } = await seedBookWithChapter(
+      f.aliceClient,
+      BOOK_TITLE,
+      CHAPTER_TITLE,
+    );
+    await dictateTextViaApi(f.aliceClient, "Первый абзац.\n\nВторой абзац.");
+    f.script.plan = async (input) =>
+      buildEditPlan({
+        summary: "Сокращает второй абзац.",
+        operations: [
+          {
+            type: "shorten_paragraph",
+            paragraphIndex: 1,
+            text: "Второй кратко.",
+          },
+        ],
+        chapterText: input.chapterText,
+      });
+
+    const view = openTma({
+      fixture: f,
+      initialEntries: [PATHS.dictation],
+    });
+    const record = await screen.findByRole("dialog", { name: "Новая запись" });
+    f.script.transcripts.push("Голосовой лист для проверки микрофона.");
+    await user.click(
+      await within(record).findByRole("button", { name: "Начать запись" }),
+    );
+    await user.click(
+      await within(record).findByRole("button", { name: RECORD_DONE_LABEL }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Новая запись" })).toBeNull();
+    });
+    expect(f.recorder.constraints).toHaveLength(1);
+    const track = f.recorder.streams[0]?.tracks[0];
+    expect(track?.stopped).toBe(false);
+
+    // Переход в ИИ-правку в том же сеансе не запрашивает микрофон повторно.
+    await view.router.navigate(PATHS.edit(chapterId));
+    const dialog = await screen.findByRole("dialog", { name: "ИИ-правка" });
+    f.script.transcripts.push("Сократи второй абзац.");
+    await user.click(
+      await within(dialog).findByRole("button", { name: AI_EDIT_RECORD_START }),
+    );
+    await user.click(
+      await within(dialog).findByRole("button", { name: AI_EDIT_RECORD_STOP }),
+    );
+    await within(dialog).findByText("Второй кратко.");
+    expect(f.recorder.constraints).toHaveLength(1);
+    expect(f.recorder.streams).toHaveLength(1);
+    expect(track?.stopped).toBe(false);
+    expect(f.recorder.microphone).toBeDefined();
   });
 });

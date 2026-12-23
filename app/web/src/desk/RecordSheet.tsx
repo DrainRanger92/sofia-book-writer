@@ -89,6 +89,8 @@ import {
   segmentDurationSecForChunk,
   type SegmentRecorder,
 } from "../media/segments";
+import type { MicrophoneSession } from "../media/microphoneSession";
+import { useMicrophoneSession } from "../media/microphoneContext";
 import { createOutboxQueue, type OutboxQueue } from "../offline/outbox-queue";
 import { useTelegram } from "../telegram/context";
 import {
@@ -245,6 +247,8 @@ export interface RecordSheetProps {
   readonly uploader?: AudioUploader | undefined;
   /** Порт сегментной записи; по умолчанию настоящий `MediaRecorder`. */
   readonly recorder?: SegmentRecorder | undefined;
+  /** Общий на сеанс микрофон; по умолчанию — сеанс TMA из провайдера. */
+  readonly microphone?: MicrophoneSession | undefined;
   /** Готовая офлайн-очередь (тесты/интеграция); иначе лениво над IndexedDB. */
   readonly outbox?: OutboxQueue | undefined;
   /** Владелец очереди; по умолчанию из `TelegramContext.ownerScope`. */
@@ -263,9 +267,12 @@ export function RecordSheet(props: RecordSheetProps = {}): ReactNode {
       createRecordingsApi(client, { uploader }),
     [props.recordings, client, uploader],
   );
+  const session = useMicrophoneSession();
   const recorder = useMemo(
-    () => props.recorder ?? createSegmentRecorder(),
-    [props.recorder],
+    () =>
+      props.recorder ??
+      createSegmentRecorder({ microphone: props.microphone ?? session }),
+    [props.recorder, props.microphone, session],
   );
   const offline = useDeskOffline();
   const ownerScope =

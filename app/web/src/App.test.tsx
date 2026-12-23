@@ -130,6 +130,36 @@ afterEach(() => {
 });
 
 describe("App: корень приложения после cutover", () => {
+  it("освобождает поток микрофона при pagehide и размонтировании корня, а не при открытии экрана", async () => {
+    window.history.replaceState({}, "", "/");
+    const release = vi.fn();
+    const microphone = {
+      available: true,
+      acquire: vi.fn(async () => {
+        throw new Error("поток не запрашивается без записи");
+      }),
+      invalidate: vi.fn(),
+      release,
+    };
+    const view = render(
+      <App
+        telegram={fakeContext(TEST_INIT_DATA)}
+        client={createClient(deskFetch(), TEST_INIT_DATA)}
+        microphone={microphone}
+      />,
+    );
+    expect(
+      await screen.findByRole("main", { name: "Стол" }),
+    ).toBeInTheDocument();
+    expect(release).not.toHaveBeenCalled();
+
+    window.dispatchEvent(new Event("pagehide"));
+    expect(release).toHaveBeenCalledTimes(1);
+
+    view.unmount();
+    expect(release).toHaveBeenCalledTimes(2);
+  });
+
   it("открывает «Стол» на /, запрашивает сессию и переключает лампу без сети", async () => {
     window.history.replaceState({}, "", "/");
     const telegram = fakeContext(TEST_INIT_DATA);

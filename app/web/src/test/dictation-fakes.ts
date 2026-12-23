@@ -37,6 +37,10 @@ import {
   type SegmentRecorder,
 } from "../media/segments";
 import {
+  createMicrophoneSession,
+  type MicrophoneSession,
+} from "../media/microphoneSession";
+import {
   createVoiceRecorder,
   type MediaRecorderConstructorLike,
   type MediaRecorderEventLike,
@@ -631,12 +635,27 @@ export class FakeUploader implements AudioUploader {
   }
 }
 
-/** Фейковая дорожка потока: `stop()` считается тестом. */
+/** Фейковая дорожка потока: `stop()`, `ended` и `error` считаются тестом. */
 export class FakeTrack {
   stopped = false;
+  readyState: "live" | "ended" = "live";
+  onended: ((event?: unknown) => void) | null = null;
+  onerror: ((event?: unknown) => void) | null = null;
 
   stop(): void {
     this.stopped = true;
+    this.readyState = "ended";
+  }
+
+  /** Завершение дорожки платформой: `track.onended`. */
+  fireEnded(): void {
+    this.readyState = "ended";
+    this.onended?.();
+  }
+
+  /** Ошибка дорожки потока: `track.onerror`. */
+  fireError(): void {
+    this.onerror?.();
   }
 }
 
@@ -715,10 +734,34 @@ export interface RecorderHarness {
 export interface RecorderHarnessOptions {
   /** Поддерживаемые MIME; `[]` — запись недоступна. */
   supportedMimes?: string[];
-  /** `getUserMedia` отклоняется: микрофон запрещён. */
-  denyMicrophone?: boolean;
+  /** `getUserMedia` отклоняется: микрофон запрещён (флаг или проверка). */
+  denyMicrophone?: boolean | (() => boolean) | undefined;
   /** Нет конструктора `MediaRecorder`: среда без записи. */
-  withoutRecorder?: boolean;
+  withoutRecorder?: boolean | undefined;
+}
+
+function createFakeMediaDevices(
+  options: RecorderHarnessOptions,
+  constraints: Array<{ audio: { channelCount: number } }>,
+  streams: FakeStream[],
+) {
+  return {
+    getUserMedia: async (request: {
+      audio: { channelCount: number };
+    }): Promise<FakeStream> => {
+      constraints.push(request);
+      const denied =
+        typeof options.denyMicrophone === "function"
+          ? options.denyMicrophone()
+          : options.denyMicrophone === true;
+      if (denied) {
+        throw new Error("NotAllowedError");
+      }
+      const stream = new FakeStream([new FakeTrack()]);
+      streams.push(stream);
+      return stream;
+    },
+  };
 }
 
 /** Собирает порт записи поверх фейкового `MediaRecorder` без микрофона. */
@@ -731,21 +774,7 @@ export function createRecorderHarness(
   }
   const constraints: Array<{ audio: { channelCount: number } }> = [];
   const streams: FakeStream[] = [];
-
-  const mediaDevices = {
-    getUserMedia: async (request: {
-      audio: { channelCount: number };
-    }): Promise<FakeStream> => {
-      constraints.push(request);
-      if (options.denyMicrophone === true) {
-        throw new Error("NotAllowedError");
-      }
-      const stream = new FakeStream([new FakeTrack()]);
-      streams.push(stream);
-      return stream;
-    },
-  };
-
+  const mediaDevices = createFakeMediaDevices(options, constraints, streams);
   const recorderCtor = options.withoutRecorder === true ? undefined : FakeMediaRecorder;
 
   return {
@@ -759,6 +788,47 @@ export function createRecorderHarness(
       recorderCtor: recorderCtor as MediaRecorderConstructorLike | undefined,
       isTypeSupported: FakeMediaRecorder.isTypeSupported,
     }),
+    constraints,
+    streams,
+    instances: () => FakeMediaRecorder.instances,
+  };
+}
+
+export interface SharedRecorderHarness extends RecorderHarness {
+  /** Общий на сеанс менеджер микрофона, которым пользуются оба порта. */
+  readonly microphone: MicrophoneSession;
+}
+
+/**
+ * Оба порта (`recorder` и `segmentRecorder`) на общем менеджере микрофона:
+ * один `getUserMedia` на сеанс и отсутствие `track.stop()` при завершении
+ * отдельной записи.
+ */
+export function createSharedRecorderHarness(
+  options: RecorderHarnessOptions = {},
+): SharedRecorderHarness {
+  FakeMediaRecorder.reset();
+  if (options.supportedMimes) {
+    FakeMediaRecorder.supported = new Set(options.supportedMimes);
+  }
+  const constraints: Array<{ audio: { channelCount: number } }> = [];
+  const streams: FakeStream[] = [];
+  const mediaDevices = createFakeMediaDevices(options, constraints, streams);
+  const microphone = createMicrophoneSession({ mediaDevices });
+  const recorderCtor = options.withoutRecorder === true ? undefined : FakeMediaRecorder;
+
+  return {
+    recorder: createVoiceRecorder({
+      microphone,
+      recorderCtor: recorderCtor as MediaRecorderConstructorLike | undefined,
+      isTypeSupported: FakeMediaRecorder.isTypeSupported,
+    }),
+    segmentRecorder: createSegmentRecorder({
+      microphone,
+      recorderCtor: recorderCtor as MediaRecorderConstructorLike | undefined,
+      isTypeSupported: FakeMediaRecorder.isTypeSupported,
+    }),
+    microphone,
     constraints,
     streams,
     instances: () => FakeMediaRecorder.instances,

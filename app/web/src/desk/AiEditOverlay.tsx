@@ -75,6 +75,8 @@ import {
   type RecordedClip,
   type VoiceRecorder,
 } from "../media/recorder";
+import type { MicrophoneSession } from "../media/microphoneSession";
+import { useMicrophoneSession } from "../media/microphoneContext";
 import { applyAiEditedChapter } from "./chapterCache";
 import { useDeskOverlays } from "./DeskOverlayStack";
 
@@ -126,6 +128,7 @@ export const AI_EDIT_DECISION_TITLE = "Не удалось завершить п
 export const AI_EDIT_BUSY_MESSAGE = "Дождитесь окончания обработки.";
 export const AI_EDIT_UNAVAILABLE =
   "Запись голоса недоступна. Опишите правку текстом — так тоже работает.";
+export const AI_EDIT_START_FAILED_TITLE = "Не удалось начать запись";
 /**
  * Потолок длительности голосовой инструкции — серверный лимит 3600 с
  * (`MAX_VOICE_DURATION_SEC`); жёсткого лимита 10 минут и предупреждений нет.
@@ -187,6 +190,8 @@ export interface AiEditOverlayProps {
   readonly paragraphIndex?: number | undefined;
   /** Порт записи голосовой инструкции (подменяется в тестах/e2e). */
   readonly recorder?: VoiceRecorder | undefined;
+  /** Общий на сеанс микрофон; по умолчанию — сеанс TMA из провайдера. */
+  readonly microphone?: MicrophoneSession | undefined;
   /** Загрузчик аудио инструкции (подменяется в тестах/e2e). */
   readonly uploader?: AudioUploader | undefined;
   /** Общий слот тостов «Стола»: «Глава поправлена» + «Отменить» (6,5 с). */
@@ -271,6 +276,7 @@ function AiEditOverlayEditor({
   overlayId,
   paragraphIndex,
   recorder: recorderProp,
+  microphone: microphoneProp,
   uploader: uploaderProp,
   pushToast,
 }: AiEditOverlayProps & { readonly chapterId: string }): ReactNode {
@@ -279,9 +285,12 @@ function AiEditOverlayEditor({
   const editsApi = useEditsApi();
   const queryClient = useQueryClient();
   const overlays = useDeskOverlays();
+  const session = useMicrophoneSession();
   const recorder = useMemo(
-    () => recorderProp ?? createVoiceRecorder(),
-    [recorderProp],
+    () =>
+      recorderProp ??
+      createVoiceRecorder({ microphone: microphoneProp ?? session }),
+    [recorderProp, microphoneProp, session],
   );
   const uploader = uploaderProp ?? audioUploader;
   const errorFieldId = useId();
@@ -296,6 +305,7 @@ function AiEditOverlayEditor({
   const [textError, setTextError] = useState<string | null>(null);
   const [textServerError, setTextServerError] = useState<string | null>(null);
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [microphoneError, setMicrophoneError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [unavailable, setUnavailable] = useState<string | null>(() =>
     recorder.supported ? null : AI_EDIT_UNAVAILABLE,
@@ -597,6 +607,7 @@ function AiEditOverlayEditor({
     startingRef.current = true;
     stoppingRef.current = false;
     setVoiceError(null);
+    setMicrophoneError(null);
     setNotice(null);
     clearPreview();
     clipRef.current = null;
@@ -613,12 +624,14 @@ function AiEditOverlayEditor({
     try {
       await recorder.start();
     } catch (failure) {
-      setUnavailable(
-        failure instanceof RecordingError ? failure.message : AI_EDIT_UNAVAILABLE,
-      );
       startingRef.current = false;
       if (mountedRef.current) {
         setStarting(false);
+        setMicrophoneError(
+          failure instanceof RecordingError && failure.message.trim() !== ""
+            ? failure.message
+            : AI_EDIT_VOICE_FAILED,
+        );
       }
       return;
     }
@@ -629,6 +642,7 @@ function AiEditOverlayEditor({
     }
     setStarting(false);
     setUnavailable(null);
+    setMicrophoneError(null);
     startedAtRef.current = Date.now();
     setElapsedSec(0);
     setIsRecording(true);
@@ -641,6 +655,7 @@ function AiEditOverlayEditor({
     clipRef.current = null;
     audioKeyRef.current = null;
     setVoiceError(null);
+    setMicrophoneError(null);
     setNotice(AI_EDIT_RECORDING_CANCELLED);
   }, [recorder]);
 
@@ -998,6 +1013,16 @@ function AiEditOverlayEditor({
               {unavailable}
             </p>
           ) : null}
+          {microphoneError !== null ? (
+            <ErrorState
+              title={AI_EDIT_START_FAILED_TITLE}
+              message={microphoneError}
+              onRetry={() => {
+                void startRecording();
+              }}
+              retryLabel={AI_EDIT_RETRY_LABEL}
+            />
+          ) : null}
           <Waveform active={isRecording} className="ai-edit__waveform" />
           {isRecording ? (
             <p
@@ -1030,7 +1055,7 @@ function AiEditOverlayEditor({
                 {AI_EDIT_RECORD_CANCEL}
               </button>
             </div>
-          ) : (
+          ) : microphoneError !== null ? null : (
             <button
               type="button"
               className="desk-button desk-button--sheet ai-edit__record"

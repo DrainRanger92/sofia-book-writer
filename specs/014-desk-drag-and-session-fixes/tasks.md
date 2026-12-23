@@ -71,7 +71,7 @@
 через существующий `reject`, а не оставаться висеть в статусе `proposed`.
 
 **Критерии приёмки**
-- В `app/web/src/desk/AiEditOverlay.tsx` `clearPreview()` при наличии текущего `previewRef.current` (editId) вызывает существующий `editsApi.reject(editId)` (`POST /api/edits/:id/reject` с `Idempotency-Key`, без нового серверного контракта) и сбрасывает локальный предпросмотр/`actionFailure`; вызовы из `handleTextChange` (смена инструкции), `startRecording` (новая запись) и `rebuildPreview` используют этот путь
+- В `app/web/src/desk/AiEditOverlay.tsx` `clearPreview()` при наличии текущего `previewRef.current` (editId) вызывает существующий `editsApi.reject(editId)` (`POST /api/edits/:id/reject` без `Idempotency-Key`, как `runReject`: маршрут не входит в `IDEMPOTENT_ROUTES`, ADR-011/024; без нового серверного контракта) и сбрасывает локальный предпросмотр/`actionFailure`; вызовы из `handleTextChange` (смена инструкции), `startRecording` (новая запись) и `rebuildPreview` используют этот путь
 - Для одного и того же `editId` повторный `reject` не отправляется (быстрые изменения инструкции/повторные вызовы не создают дублей); при отсутствии предпросмотра запрос не уходит; после успешного отклонения старый предпросмотр не отображается
 - Ошибка/сеть при `reject` не блокирует новую инструкцию, старт новой записи и `rebuildPreview`, не оставляет необработанного rejection и не показывает ложное применение; существующие `runApply`/`runReject`/`runUndo`, отображение ошибок/`actionFailure`, `409` и русские тексты не изменены
 - Тесты `app/web/src/desk/AiEditOverlay.test.tsx` обновлены и дополнены: смена инструкции при открытом предпросмотре вызывает ровно один `reject` и очищает предпросмотр; старт новой записи и `rebuildPreview` делают то же; повтор не дублирует запрос; без предпросмотра запроса нет; ошибка `reject` не ломает ввод/новую запись; существующие сценарии apply/reject/undo/`409`/ошибок проходят без ослабления
@@ -94,8 +94,6 @@
 - `app/web/src/theme/context.tsx` инициализируется сохранённым режимом, записывает выбор при переключении и применяет `data-lamp` и `meta[name="theme-color"]` выбранной палитры сразу при монтировании; кнопка-лампа отражает `aria-pressed` согласно восстановленному выбору; запросов к серверу за темой нет
 - Тесты и гигиена обновлены без ослабления: `theme/lamp.test.ts`, `theme/context.test.tsx`, `test/e2e-navigation.test.tsx` (новое монтирование/новая вкладка без `sessionStorage` восстанавливает `evening`; недоступное хранилище не ломает переключение), `test/hygiene` очищает `localStorage` между тестами; существующие проверки переключения/контраста/`data-lamp`/`theme-color` сохранены
 - `SOFIA_TEST_BUILD=1 npm test`, `npm run lint` и `npm run build` в `app/` зелёные без сети, токенов и `.env`; изменения ограничены `app/web/src/theme/**`, `app/web/src/test/**` (гигиена/e2e) и связанными тестами; сервер, API и защищённые пути не тронуты
-
-## Бэклог
 
 ### T-005: Один поток микрофона на сеанс TMA для записи листа и ИИ-правки
 - тип: app
@@ -138,3 +136,5 @@
 - `app/AGENTS.md` описывает актуальное состояние после cutover: один экран «Стол» (`DeskScreen`, `DeskOverlayStack`, оверлеи/шторки, актуальные маршруты/`paths`), `web/src/desk/**` (drag, `InlineRename`, `AiEditOverlay`, `RecordSheet`, офлайн-очередь, текущие формы), `web/src/media/**` (общий поток микрофона), тема `data-lamp` с сохранением выбора на устройстве и безопасным fallback; удалённые `AppLayout`/`TmaHeader`/`BindingDrawer`/старые экраны и `components/ActionSheet`/`BottomSheet` не описаны как текущие (исторические пометки допустимы)
 - Docs-гейт `app/test/docs.test.ts` приведён в соответствие с обновлённым `app/AGENTS.md` без ослабления проверок документации (устаревшие исключения/маркеры удалённых путей убраны, обязательные актуальные пути/скрипты/контракты остаются проверяемыми); `SOFIA_TEST_BUILD=1 npm test` в `app/` зелёный без сети, токенов и `.env`
 - Изменения ограничены `specs/011-sofia-desk/**`, `specs/inbox/evidence/2026-12-21-sofia-desk-mockup/design-system.md`, `app/AGENTS.md` и при необходимости `app/test/docs.test.ts`; код приложения, API, ADR и защищённые пути не изменены; ручной чек-лист владельца в `app/README.md` не тронут
+
+## Бэклог

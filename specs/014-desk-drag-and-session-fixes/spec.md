@@ -158,7 +158,8 @@ drag за ручку должен выглядеть как перенос ст�
 - При наличии текущего предпросмотра `proposed` смена инструкции
   (`handleTextChange`), старт новой записи (`startRecording`) и
   `rebuildPreview` вызывают `editsApi.reject` для этого `editId` через
-  существующий `POST /api/edits/:id/reject` с `Idempotency-Key`, после чего
+  существующий `POST /api/edits/:id/reject` без `Idempotency-Key` (маршрут не
+  входит в `IDEMPOTENT_ROUTES`, ADR-011/024; как `runReject`), после чего
   локальный предпросмотр сбрасывается; на сервере не остаётся забытого
   `proposed`.
 - Для одного и того же `editId` повторный `reject` не отправляется; при

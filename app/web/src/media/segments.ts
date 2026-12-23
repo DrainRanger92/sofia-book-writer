@@ -17,11 +17,10 @@ import {
   AUDIO_BITS_PER_SECOND,
   AUDIO_MIME_CANDIDATES,
   EMPTY_RECORDING_MESSAGE,
-  MICROPHONE_DENIED_MESSAGE,
-  MICROPHONE_UNAVAILABLE_MESSAGE,
   RECORDER_UNSUPPORTED_MESSAGE,
   RECORDING_FAILED_MESSAGE,
   RecordingError,
+  acquireMicrophoneStream,
   pickAudioMimeType,
   type MediaDevicesLike,
   type MediaRecorderConstructorLike,
@@ -118,7 +117,8 @@ function defaultRecorderConstructor(): MediaRecorderConstructorLike | undefined 
   return typeof ctor === "function" ? ctor : undefined;
 }
 
-function releaseStream(stream: MediaStreamLike | undefined): void {
+/** Останавливает дорожки только автономного потока (не общего сеанса). */
+function releaseOwnedStream(stream: MediaStreamLike | undefined): void {
   if (stream === undefined) {
     return;
   }
@@ -135,7 +135,11 @@ function releaseStream(stream: MediaStreamLike | undefined): void {
 export function createSegmentRecorder(
   options: SegmentRecorderOptions = {},
 ): SegmentRecorder {
-  const mediaDevices = options.mediaDevices ?? defaultMediaDevices();
+  const microphone = options.microphone;
+  const mediaDevices =
+    microphone === undefined
+      ? (options.mediaDevices ?? defaultMediaDevices())
+      : undefined;
   const recorderCtor = options.recorderCtor ?? defaultRecorderConstructor();
   const isTypeSupported =
     options.isTypeSupported ??
@@ -153,8 +157,10 @@ export function createSegmentRecorder(
   const supported =
     recorderCtor !== undefined &&
     mimeType !== null &&
-    mediaDevices !== undefined &&
-    typeof mediaDevices.getUserMedia === "function";
+    (microphone !== undefined
+      ? microphone.available
+      : mediaDevices !== undefined &&
+        typeof mediaDevices.getUserMedia === "function");
 
   const state: SegmentState = {
     stream: undefined,
@@ -210,26 +216,22 @@ export function createSegmentRecorder(
       if (recorderCtor === undefined || mimeType === null) {
         throw new RecordingError(RECORDER_UNSUPPORTED_MESSAGE);
       }
-      if (mediaDevices === undefined || typeof mediaDevices.getUserMedia !== "function") {
-        throw new RecordingError(MICROPHONE_UNAVAILABLE_MESSAGE);
-      }
 
       let stream = state.stream;
-      if (stream === undefined) {
-        try {
-          stream = await mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
-        } catch {
-          throw new RecordingError(MICROPHONE_DENIED_MESSAGE);
-        }
+      if (microphone !== undefined || stream === undefined) {
+        stream = await acquireMicrophoneStream({ microphone, mediaDevices });
         state.stream = stream;
       }
 
       try {
         beginSegment(stream);
       } catch (error) {
-        // Если поток только что получен и сегмент не стартовал, вернём микрофон.
+        // Автономный поток, не давший старт сегменту, возвращаем сразу; общий
+        // поток сеанса не останавливаем — следующий старт его переиспользует.
         if (state.recorder === undefined) {
-          releaseStream(state.stream);
+          if (microphone === undefined) {
+            releaseOwnedStream(state.stream);
+          }
           state.stream = undefined;
         }
         throw error instanceof RecordingError
@@ -238,23 +240,27 @@ export function createSegmentRecorder(
       }
     },
 
-    startSegment(): Promise<void> {
-      const stream = state.stream;
-      if (stream === undefined) {
-        return Promise.reject(new RecordingError(RECORDING_FAILED_MESSAGE));
-      }
+    async startSegment(): Promise<void> {
       if (state.recorder !== undefined) {
-        return Promise.reject(new RecordingError(RECORDING_FAILED_MESSAGE));
+        throw new RecordingError(RECORDING_FAILED_MESSAGE);
+      }
+      let stream: MediaStreamLike;
+      if (microphone !== undefined) {
+        stream = await acquireMicrophoneStream({ microphone });
+        state.stream = stream;
+      } else {
+        const existing = state.stream;
+        if (existing === undefined) {
+          throw new RecordingError(RECORDING_FAILED_MESSAGE);
+        }
+        stream = existing;
       }
       try {
         beginSegment(stream);
-        return Promise.resolve();
       } catch (error) {
-        return Promise.reject(
-          error instanceof RecordingError
-            ? error
-            : new RecordingError(RECORDING_FAILED_MESSAGE),
-        );
+        throw error instanceof RecordingError
+          ? error
+          : new RecordingError(RECORDING_FAILED_MESSAGE);
       }
     },
 
@@ -348,7 +354,9 @@ export function createSegmentRecorder(
       }
       const stream = state.stream;
       state.stream = undefined;
-      releaseStream(stream);
+      if (microphone === undefined) {
+        releaseOwnedStream(stream);
+      }
     },
   };
 }

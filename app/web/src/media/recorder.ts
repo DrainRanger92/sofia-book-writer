@@ -11,7 +11,17 @@
  * Экран получает порт `VoiceRecorder`, а конструктор `MediaRecorder`, поток и
  * `isTypeSupported` инъектируются: компонентный тест подменяет их фейками и
  * не требует браузера, микрофона и разрешений.
+ *
+ * По умолчанию порт может работать через общий на сеанс TMA менеджер
+ * микрофона (`options.microphone`): тогда завершение/отмена записи не
+ * останавливает общий поток. Без менеджера порт остаётся автономным и сам
+ * запрашивает и освобождает поток (изолированные тесты/старые вызовы).
  */
+import {
+  MicrophoneAccessDeniedError,
+  MicrophoneSessionUnavailableError,
+  type MicrophoneSession,
+} from "./microphoneSession";
 
 /** Битрейт записи: 32 кбит/с — голос разборчив, чанк ~25 с ≈ 100 КБ. */
 export const AUDIO_BITS_PER_SECOND = 32_000;
@@ -66,6 +76,16 @@ export interface VoiceRecorder {
 /** Минимальные структурные типы: настоящий `MediaStream` им соответствует. */
 export interface MediaStreamTrackLike {
   stop(): void;
+  readonly kind?: string | undefined;
+  readonly readyState?: string | undefined;
+  onended?: ((event?: unknown) => void) | null | undefined;
+  onerror?: ((event?: unknown) => void) | null | undefined;
+  addEventListener?:
+    | ((type: string, listener: () => void) => void)
+    | undefined;
+  removeEventListener?:
+    | ((type: string, listener: () => void) => void)
+    | undefined;
 }
 
 export interface MediaStreamLike {
@@ -103,10 +123,55 @@ export interface MediaDevicesLike {
 export interface VoiceRecorderOptions {
   /** `navigator.mediaDevices`; в тестах — фейк без разрешений. */
   mediaDevices?: MediaDevicesLike | undefined;
+  /** Общий на сеанс TMA микрофон; без него порт автономный. */
+  microphone?: MicrophoneSession | undefined;
   /** Конструктор `MediaRecorder`; в тестах — фейк с `isTypeSupported`. */
   recorderCtor?: MediaRecorderConstructorLike | undefined;
   /** `MediaRecorder.isTypeSupported`; по умолчанию — у конструктора. */
   isTypeSupported?: ((mimeType: string) => boolean) | undefined;
+}
+
+export interface MicrophoneSource {
+  readonly microphone?: MicrophoneSession | undefined;
+  readonly mediaDevices?: MediaDevicesLike | undefined;
+}
+
+/**
+ * Берёт поток у общего менеджера сеанса либо (автономный режим) запрашивает
+ * `getUserMedia` сам. Отказ и недоступность превращаются в русскую
+ * `RecordingError`; неудача не кешируется — повтор только по действию
+ * пользователя.
+ */
+export async function acquireMicrophoneStream(
+  source: MicrophoneSource,
+): Promise<MediaStreamLike> {
+  const microphone = source.microphone;
+  if (microphone !== undefined) {
+    if (!microphone.available) {
+      throw new RecordingError(MICROPHONE_UNAVAILABLE_MESSAGE);
+    }
+    try {
+      return await microphone.acquire();
+    } catch (error) {
+      if (error instanceof MicrophoneSessionUnavailableError) {
+        throw new RecordingError(MICROPHONE_UNAVAILABLE_MESSAGE);
+      }
+      if (error instanceof MicrophoneAccessDeniedError) {
+        throw new RecordingError(MICROPHONE_DENIED_MESSAGE);
+      }
+      throw new RecordingError(MICROPHONE_DENIED_MESSAGE);
+    }
+  }
+  const devices = source.mediaDevices;
+  if (devices === undefined || typeof devices.getUserMedia !== "function") {
+    throw new RecordingError(MICROPHONE_UNAVAILABLE_MESSAGE);
+  }
+  try {
+    // Моно: голос не требует стерео, а сервер ограничивает размер записи.
+    return await devices.getUserMedia({ audio: { channelCount: 1 } });
+  } catch {
+    throw new RecordingError(MICROPHONE_DENIED_MESSAGE);
+  }
 }
 
 function defaultMediaDevices(): MediaDevicesLike | undefined {
@@ -161,7 +226,11 @@ interface RecorderState {
 export function createVoiceRecorder(
   options: VoiceRecorderOptions = {},
 ): VoiceRecorder {
-  const mediaDevices = options.mediaDevices ?? defaultMediaDevices();
+  const microphone = options.microphone;
+  const mediaDevices =
+    microphone === undefined
+      ? (options.mediaDevices ?? defaultMediaDevices())
+      : undefined;
   const recorderCtor = options.recorderCtor ?? defaultRecorderConstructor();
   const isTypeSupported =
     options.isTypeSupported ??
@@ -181,8 +250,10 @@ export function createVoiceRecorder(
   const supported =
     recorderCtor !== undefined &&
     mimeType !== null &&
-    mediaDevices !== undefined &&
-    typeof mediaDevices.getUserMedia === "function";
+    (microphone !== undefined
+      ? microphone.available
+      : mediaDevices !== undefined &&
+        typeof mediaDevices.getUserMedia === "function");
 
   const state: RecorderState = {
     stream: undefined,
@@ -194,7 +265,7 @@ export function createVoiceRecorder(
   const releaseStream = (): void => {
     const stream = state.stream;
     state.stream = undefined;
-    if (!stream) {
+    if (!stream || microphone !== undefined) {
       return;
     }
     for (const track of stream.getTracks()) {
@@ -213,17 +284,11 @@ export function createVoiceRecorder(
       if (recorderCtor === undefined || mimeType === null) {
         throw new RecordingError(RECORDER_UNSUPPORTED_MESSAGE);
       }
-      if (mediaDevices === undefined) {
-        throw new RecordingError(MICROPHONE_UNAVAILABLE_MESSAGE);
-      }
 
-      let stream: MediaStreamLike;
-      try {
-        // Моно: голос не требует стерео, а сервер ограничивает размер записи.
-        stream = await mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
-      } catch {
-        throw new RecordingError(MICROPHONE_DENIED_MESSAGE);
-      }
+      const stream = await acquireMicrophoneStream({
+        microphone,
+        mediaDevices,
+      });
 
       state.stream = stream;
       state.chunks = [];

@@ -122,8 +122,9 @@ app-задачи в `app/` зелёные `SOFIA_TEST_BUILD=1 npm test`, `npm ru
 
 - В `app/web/src/desk/AiEditOverlay.tsx` `clearPreview()` при наличии
   `previewRef.current` (editId) должен инициировать существующий
-  `editsApi.reject(editId)` (тот же `POST /api/edits/:id/reject` с
-  `Idempotency-Key`, как у `runReject`, без нового контракта) и сбрасывать
+  `editsApi.reject(editId)` (тот же `POST /api/edits/:id/reject` без
+  `Idempotency-Key`, как у `runReject`: маршрут не входит в
+  `IDEMPOTENT_ROUTES`, ADR-011/024; без нового контракта) и сбрасывать
   локальный `previewRef`/`preview`/`actionFailure`. Вызовы из `handleTextChange`,
   `startRecording` и `rebuildPreview` используют этот путь; для одного `editId`
   повторный `reject` не отправляется (защита ref/Set от дублей при быстрых

@@ -529,7 +529,7 @@ describe("шторка записи: запись, таймер, живой те
     vi.useRealTimers();
   });
 
-  it("«Готово» досылает текущий сегмент, вызывает parts/:N/finish и finish и освобождает микрофон", async () => {
+  it("«Готово» досылает текущий сегмент, вызывает parts/:N/finish и finish и не останавливает общий поток микрофона", async () => {
     const deps = await createRecordSheetTestDeps();
     const view = renderRecordSheet(deps);
     vi.useFakeTimers();
@@ -573,6 +573,10 @@ describe("шторка записи: запись, таймер, живой те
 
     expect(deps.onFinished).toHaveBeenCalledTimes(1);
     expect(readStoredRecordingSession(RECORDING_OWNER_SCOPE)).toBeNull();
+    // Завершение отдельной записи не освобождает общий поток сеанса: его
+    // остановит уход из TMA (release сеанса/`pagehide`).
+    expect(deps.media.streams[0]?.tracks[0]?.stopped).toBe(false);
+    deps.media.microphone.release();
     expect(deps.media.streams[0]?.tracks[0]?.stopped).toBe(true);
     expect(screen.getByRole("button", { name: RECORD_START_LABEL })).toBeInTheDocument();
     expect(screen.getByRole("timer")).toHaveTextContent("00:00");
@@ -960,5 +964,52 @@ describe("шторка записи: вкладка «Текст»", () => {
         expect(call.map(String).join(" ")).not.toContain(ownerScope);
       }
     }
+  });
+});
+
+describe("шторка записи: общий на сеанс поток микрофона", () => {
+  it("закрытие шторки не останавливает общий поток и не запрашивает микрофон повторно", async () => {
+    const deps = await createRecordSheetTestDeps();
+    const view = renderRecordSheet(deps);
+
+    fireEvent.click(screen.getByRole("button", { name: RECORD_START_LABEL }));
+    await settle();
+    expect(deps.media.constraints).toHaveLength(1);
+    const track = deps.media.streams[0]?.tracks[0];
+    expect(track?.stopped).toBe(false);
+
+    view.unmount();
+    expect(track?.stopped).toBe(false);
+    expect(deps.media.constraints).toHaveLength(1);
+    deps.media.microphone.release();
+    expect(track?.stopped).toBe(true);
+  });
+
+  it("track.onended на паузе: «Продолжить» запрашивает новый поток один раз", async () => {
+    const deps = await createRecordSheetTestDeps();
+    const view = renderRecordSheet(deps);
+    vi.useFakeTimers();
+
+    fireEvent.click(screen.getByRole("button", { name: RECORD_START_LABEL }));
+    await settle();
+    await advance(3_000);
+    fireEvent.click(screen.getByRole("button", { name: RECORD_PAUSE_LABEL }));
+    await settle();
+    succeedLastUpload(deps, { rawText: "До обрыва.", durationSec: 3 });
+    await settle();
+    expect(deps.media.constraints).toHaveLength(1);
+    const firstTrack = deps.media.streams[0]?.tracks[0];
+    firstTrack?.fireEnded();
+    expect(deps.media.constraints).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", { name: RECORD_RESUME_LABEL }));
+    await settle();
+    expect(deps.media.constraints).toHaveLength(2);
+    expect(deps.media.streams[1]).toBeDefined();
+    expect(deps.media.streams[1]).not.toBe(deps.media.streams[0]);
+    expect(screen.getByRole("button", { name: RECORD_PAUSE_LABEL })).toBeInTheDocument();
+
+    view.unmount();
+    deps.media.microphone.release();
   });
 });

@@ -116,7 +116,10 @@ import { DeskScreen, type DeskScreenProps } from "../desk/DeskScreen";
 import { TelegramProvider } from "../telegram/context";
 import type { TelegramContext } from "../telegram/adapter";
 import { LampProvider } from "../theme/context";
-import { createRecorderHarness, type RecorderHarness } from "./dictation-fakes";
+import {
+  createSharedRecorderHarness,
+  type SharedRecorderHarness,
+} from "./dictation-fakes";
 import { fakeTelegram } from "./fakes";
 
 /** Каталог боевых миграций: в jsdom у `import.meta.url` нет схемы `file:`. */
@@ -161,7 +164,7 @@ export interface TmaE2EFixture {
   attachments: AttachmentService;
   audioDir: string;
   exportDir: string;
-  recorder: RecorderHarness;
+  recorder: SharedRecorderHarness;
   uploader: HttpAudioUploader;
   /** Загрузчик для другого автора: свой `initData`, как у `ApiClient`. */
   createUploader(initData: string): HttpAudioUploader;
@@ -594,7 +597,7 @@ export async function createTmaE2EFixture(): Promise<TmaE2EFixture> {
     ALICE_FIRST_NAME,
     ALICE_USERNAME,
   );
-  const recorder = createRecorderHarness();
+  const recorder = createSharedRecorderHarness();
   // Загрузчик конкретного автора: у второго автора свой экземпляр с его
   // `initData`, как и у `ApiClient`.
   const uploaderFor = (initData: string): HttpAudioUploader =>

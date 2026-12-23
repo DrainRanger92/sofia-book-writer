@@ -16,6 +16,7 @@
 import { inspect } from "node:util";
 import { beforeEach, vi } from "vitest";
 import { resetAppQueryClients } from "../api/query";
+import { resetDefaultMicrophoneSession } from "../media/microphoneSession";
 
 type TimerHandle = ReturnType<typeof globalThis.setTimeout>;
 
@@ -383,6 +384,8 @@ export async function resetTestHygiene(
 
   // Кэш и таймеры gcTime/staleTime снимаются до проверки таймеров.
   resetAppQueryClients();
+  // Общий поток микрофона сеанса TMA не должен протекать между тестами.
+  resetDefaultMicrophoneSession();
 
   // `vi.isFakeTimers()` сам планирует таймер, поэтому подмену определяем по
   // глобальному `setTimeout`: с фейковыми часами он уже не наша обёртка.

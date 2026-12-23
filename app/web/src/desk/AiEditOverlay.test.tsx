@@ -28,10 +28,14 @@ import { EDITS_AUDIO_PATH, EDITS_TEXT_PATH } from "../api/edits";
 import { createAppQueryClient, queryKeys } from "../api/query";
 import type { AudioUploader } from "../api/upload";
 import { ToastHost, TOAST_ACTION_DURATION_MS, type ToastMessage } from "../components/ToastHost";
-import type { VoiceRecorder } from "../media/recorder";
+import {
+  MICROPHONE_DENIED_MESSAGE,
+  type VoiceRecorder,
+} from "../media/recorder";
 import { TelegramProvider } from "../telegram/context";
 import {
   createRecorderHarness,
+  createSharedRecorderHarness,
   type RecorderHarnessOptions,
 } from "../test/dictation-fakes";
 import {
@@ -63,6 +67,7 @@ import {
   AI_EDIT_REBUILD_LABEL,
   AI_EDIT_RETRY_LABEL,
   AI_EDIT_SENDING,
+  AI_EDIT_START_FAILED_TITLE,
   AI_EDIT_TAB_TEXT,
   AI_EDIT_TAB_VOICE,
   AI_EDIT_UNAVAILABLE,
@@ -513,6 +518,103 @@ describe("AiEditOverlay: текстовая и голосовая инструк
     const field = await switchToText(dialog);
     expect(field).toBeEnabled();
     expect(field).toHaveAttribute("placeholder", AI_EDIT_PLACEHOLDER);
+  });
+
+  it("отказ микрофона: русская ошибка и «Повторить», повторный запрос только по действию пользователя", async () => {
+    const server = new FakeEditServer();
+    let deny = true;
+    const harness = createSharedRecorderHarness({
+      denyMicrophone: () => deny,
+    });
+    const uploader = new FakeEditUploader();
+    const view = renderAi({
+      server,
+      recorder: harness.recorder,
+      uploader,
+    });
+    const dialog = await openAiFromChapter();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: AI_EDIT_RECORD_START }),
+    );
+
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent(AI_EDIT_START_FAILED_TITLE);
+    expect(alert).toHaveTextContent(MICROPHONE_DENIED_MESSAGE);
+    expect(
+      within(dialog).getByRole("button", { name: AI_EDIT_RETRY_LABEL }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("button", { name: AI_EDIT_RECORD_START }),
+    ).toBeNull();
+    expect(harness.constraints).toHaveLength(1);
+
+    // Без действия пользователя автоповторов нет.
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(harness.constraints).toHaveLength(1);
+
+    deny = false;
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: AI_EDIT_RETRY_LABEL }),
+    );
+    expect(
+      await within(dialog).findByRole("button", {
+        name: AI_EDIT_RECORD_CANCEL,
+      }),
+    ).toBeInTheDocument();
+    expect(harness.constraints).toHaveLength(2);
+    expect(harness.streams).toHaveLength(1);
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: AI_EDIT_RECORD_CANCEL }),
+    );
+    const track = harness.streams[0]?.tracks[0];
+    expect(track?.stopped).toBe(false);
+    view.unmount();
+    expect(track?.stopped).toBe(false);
+    harness.microphone.release();
+    expect(track?.stopped).toBe(true);
+    expect(uploader.calls).toHaveLength(0);
+  });
+
+  it("переиспользует поток сеанса после записи листа: один getUserMedia на несколько записей", async () => {
+    const harness = createSharedRecorderHarness();
+    await harness.segmentRecorder.start();
+    await harness.segmentRecorder.stopSegment();
+    harness.segmentRecorder.release();
+    expect(harness.constraints).toHaveLength(1);
+    const sharedTrack = harness.streams[0]?.tracks[0];
+    expect(sharedTrack?.stopped).toBe(false);
+
+    const server = new FakeEditServer();
+    const uploader = new FakeEditUploader();
+    const view = renderAi({
+      server,
+      recorder: harness.recorder,
+      uploader,
+    });
+    const dialog = await openAiFromChapter();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: AI_EDIT_RECORD_START }),
+    );
+    expect(
+      await within(dialog).findByRole("button", {
+        name: AI_EDIT_RECORD_CANCEL,
+      }),
+    ).toBeInTheDocument();
+    expect(harness.constraints).toHaveLength(1);
+    expect(harness.streams).toHaveLength(1);
+    const instance = harness.instances().at(-1);
+    expect(instance?.stream).toBe(harness.streams[0]);
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: AI_EDIT_RECORD_CANCEL }),
+    );
+    expect(sharedTrack?.stopped).toBe(false);
+    view.unmount();
+    harness.microphone.release();
+    expect(sharedTrack?.stopped).toBe(true);
   });
 
   it("область абзаца уходит в тело текста и в запрос голосового загрузчика", async () => {

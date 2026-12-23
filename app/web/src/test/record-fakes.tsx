@@ -26,6 +26,10 @@ import {
   createSegmentRecorder,
   type SegmentRecorder,
 } from "../media/segments";
+import {
+  createMicrophoneSession,
+  type MicrophoneSession,
+} from "../media/microphoneSession";
 import type { MediaRecorderConstructorLike } from "../media/recorder";
 import {
   InMemoryOutboxStorage,
@@ -454,6 +458,7 @@ export class FakeRecordingsServer {
 
 export interface FakeMediaHarness {
   readonly recorder: SegmentRecorder;
+  readonly microphone: MicrophoneSession;
   readonly constraints: Array<{ audio: { channelCount: number } }>;
   readonly streams: FakeStream[];
   instances(): FakeMediaRecorder[];
@@ -483,12 +488,14 @@ export function createFakeMediaHarness(
       return stream;
     },
   };
+  const microphone = createMicrophoneSession({ mediaDevices });
   return {
     recorder: createSegmentRecorder({
-      mediaDevices,
+      microphone,
       recorderCtor: FakeMediaRecorder as unknown as MediaRecorderConstructorLike,
       isTypeSupported: FakeMediaRecorder.isTypeSupported,
     }),
+    microphone,
     constraints,
     streams,
     instances: () => FakeMediaRecorder.instances,

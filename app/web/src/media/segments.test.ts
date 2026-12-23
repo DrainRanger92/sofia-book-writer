@@ -25,6 +25,7 @@ import {
   FakeMediaRecorder,
   FakeStream,
   FakeTrack,
+  createSharedRecorderHarness,
 } from "../test/dictation-fakes";
 
 interface SegmentHarness {
@@ -210,5 +211,51 @@ describe("сегментная запись: MIME, поток и границы"
     expect(harness.instances()).toHaveLength(2);
     expect((await harness.recorder.stopSegment()).blob.size).toBeGreaterThan(0);
     harness.recorder.release();
+  });
+});
+
+describe("сегментная запись на общем потоке сеанса TMA", () => {
+  it("stopSegment/startSegment/cancelSegment/release не останавливают общий поток, а release сеанса — останавливает", async () => {
+    const harness = createSharedRecorderHarness();
+    const recorder = harness.segmentRecorder;
+    expect(recorder.supported).toBe(true);
+
+    await recorder.start();
+    expect(harness.constraints).toEqual([{ audio: { channelCount: 1 } }]);
+    const track = harness.streams[0]?.tracks[0];
+    expect(track).toBeDefined();
+
+    const first = await recorder.stopSegment();
+    expect(first.blob.size).toBeGreaterThan(0);
+    expect(track?.stopped).toBe(false);
+
+    await recorder.startSegment();
+    await recorder.stopSegment();
+    recorder.cancelSegment();
+    await recorder.startSegment();
+    recorder.release();
+    expect(track?.stopped).toBe(false);
+    expect(harness.constraints).toHaveLength(1);
+
+    harness.microphone.release();
+    expect(track?.stopped).toBe(true);
+  });
+
+  it("завершение дорожки даёт новый поток только на следующем сегменте", async () => {
+    const harness = createSharedRecorderHarness();
+    const recorder = harness.segmentRecorder;
+    await recorder.start();
+    await recorder.stopSegment();
+    const firstTrack = harness.streams[0]?.tracks[0];
+    firstTrack?.fireEnded();
+    expect(harness.constraints).toHaveLength(1);
+
+    await recorder.startSegment();
+    expect(harness.constraints).toHaveLength(2);
+    expect(harness.streams[1]).toBeDefined();
+    const clip = await recorder.stopSegment();
+    expect(clip.blob.size).toBeGreaterThan(0);
+    recorder.release();
+    harness.microphone.release();
   });
 });

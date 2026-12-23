@@ -114,6 +114,7 @@ import { DeskOutboxConflictBar } from "./OutboxConflictBar";
 import { useSheetDropActions } from "./sheetDropActions";
 import type { OpenAttachPickerInput } from "./sheetDropActions";
 import type { VoiceRecorder } from "../media/recorder";
+import type { MicrophoneSession } from "../media/microphoneSession";
 import type { AudioUploader } from "../api/upload";
 
 export { DESK_TRAY_EMPTY, DESK_TRAY_LABEL } from "./SheetsRibbon";
@@ -170,6 +171,8 @@ export interface DeskScreenProps {
   readonly aiEditRecorder?: VoiceRecorder | undefined;
   /** Инъекция загрузчика голосовой инструкции ИИ-правки (e2e). */
   readonly aiEditUploader?: AudioUploader | undefined;
+  /** Общий на сеанс микрофон для шторки записи и ИИ-правки (тесты/e2e). */
+  readonly microphone?: MicrophoneSession | undefined;
 }
 
 /** Дословные подсказки пустого стола (design-system.md §2). */
@@ -1066,6 +1069,7 @@ function DeskScreenBody({
             overlayId={entry.id}
             paragraphIndex={target.paragraphIndex}
             recorder={props.aiEditRecorder}
+            microphone={props.microphone}
             uploader={props.aiEditUploader}
             pushToast={pushToast}
             onNavigate={onNavigate}
@@ -1106,7 +1110,14 @@ function DeskScreenBody({
           return (
             <DeskRecordOverlay
               onFinished={handleRecordFinished}
-              sheetProps={props.recordSheetProps}
+              sheetProps={
+                props.microphone === undefined
+                  ? props.recordSheetProps
+                  : {
+                      ...props.recordSheetProps,
+                      microphone: props.microphone,
+                    }
+              }
             />
           );
         default:
@@ -1124,6 +1135,7 @@ function DeskScreenBody({
       openBookFromSearch,
       props.aiEditRecorder,
       props.aiEditUploader,
+      props.microphone,
       props.recordSheetProps,
       onNavigate,
       pushToast,
