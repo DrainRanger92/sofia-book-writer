@@ -494,8 +494,49 @@ describe("правила записи: ошибка микрофона", () => {
     expect(
       deps.server.callsMatching("POST", /^\/api\/dictation\/recordings$/u),
     ).toHaveLength(1);
-
+    // Общий поток сеанса остаётся живым после закрытия шторки: дорожки
+    // освобождает только уход из TMA (`release()` менеджера).
+    const track = deps.media.streams[0]?.tracks[0];
+    expect(track?.stopped).toBe(false);
     view.unmount();
+    expect(track?.stopped).toBe(false);
+    deps.media.microphone.release();
+    expect(track?.stopped).toBe(true);
+  });
+
+  it("повторное открытие шторки в том же сеансе продолжает запись на общем потоке без нового getUserMedia и без track.stop()", async () => {
+    const deps = await createRecordSheetTestDeps();
+    const firstView = renderRecordSheet(deps);
+
+    fireEvent.click(screen.getByRole("button", { name: RECORD_START_LABEL }));
+    await settle();
+    expect(deps.media.constraints).toHaveLength(1);
+    const track = deps.media.streams[0]?.tracks[0];
+    expect(track?.stopped).toBe(false);
+
+    // Закрытие шторки не освобождает общий поток и не запрашивает микрофон.
+    firstView.unmount();
+    expect(track?.stopped).toBe(false);
+    expect(deps.media.constraints).toHaveLength(1);
+
+    // Возврат в шторку восстанавливает сессию записи; «Продолжить» берёт тот
+    // же поток сеанса, не вызывая getUserMedia повторно.
+    const secondView = renderRecordSheet(deps);
+    const resume = await screen.findByRole("button", {
+      name: RECORD_RESUME_LABEL,
+    });
+    fireEvent.click(resume);
+    await settle();
+    expect(screen.getByRole("button", { name: RECORD_PAUSE_LABEL })).toBeInTheDocument();
+    expect(deps.media.constraints).toHaveLength(1);
+    expect(deps.media.streams).toHaveLength(1);
+    expect(deps.media.instances().at(-1)?.stream).toBe(deps.media.streams[0]);
+    expect(track?.stopped).toBe(false);
+
+    secondView.unmount();
+    expect(track?.stopped).toBe(false);
+    deps.media.microphone.release();
+    expect(track?.stopped).toBe(true);
   });
 
   it("ошибка при «Продолжить» сохраняет сегменты и текст, повтор продолжает с того же места", async () => {

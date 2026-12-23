@@ -157,10 +157,6 @@ export function createMicrophoneSession(
       if (typeof track.addEventListener === "function") {
         track.addEventListener("ended", invalidateIfCurrent);
         track.addEventListener("error", invalidateIfCurrent);
-        cleanups.push(() => {
-          track.removeEventListener?.("ended", invalidateIfCurrent);
-          track.removeEventListener?.("error", invalidateIfCurrent);
-        });
       }
       // Свойства `onended`/`onerror` поддерживают и фейки, и старые WebView.
       try {
@@ -173,6 +169,20 @@ export function createMicrophoneSession(
       } catch {
         // Дорожка только для чтения — достаточно addEventListener.
       }
+      cleanups.push(() => {
+        track.removeEventListener?.("ended", invalidateIfCurrent);
+        track.removeEventListener?.("error", invalidateIfCurrent);
+        try {
+          if (track.onended === invalidateIfCurrent) {
+            track.onended = null;
+          }
+          if (track.onerror === invalidateIfCurrent) {
+            track.onerror = null;
+          }
+        } catch {
+          // Свойства только для чтения — достаточно removeEventListener.
+        }
+      });
     }
     detachListeners = () => {
       for (const cleanup of cleanups) {

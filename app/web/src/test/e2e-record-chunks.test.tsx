@@ -154,7 +154,8 @@ describe("e2e TMA: чанковая запись и живая расшифро�
       initialEntries: [PATHS.dictation],
     });
     const record = await screen.findByRole("dialog", { name: "Новая запись" });
-    f.script.transcripts.push("Голосовой лист для проверки микрофона.");
+    const recordTranscript = "Голосовой лист для проверки микрофона.";
+    f.script.transcripts.push(recordTranscript);
     await user.click(
       await within(record).findByRole("button", { name: "Начать запись" }),
     );
@@ -171,7 +172,8 @@ describe("e2e TMA: чанковая запись и живая расшифро�
     // Переход в ИИ-правку в том же сеансе не запрашивает микрофон повторно.
     await view.router.navigate(PATHS.edit(chapterId));
     const dialog = await screen.findByRole("dialog", { name: "ИИ-правка" });
-    f.script.transcripts.push("Сократи второй абзац.");
+    const editTranscript = "Сократи второй абзац.";
+    f.script.transcripts.push(editTranscript);
     await user.click(
       await within(dialog).findByRole("button", { name: AI_EDIT_RECORD_START }),
     );
@@ -183,5 +185,24 @@ describe("e2e TMA: чанковая запись и живая расшифро�
     expect(f.recorder.streams).toHaveLength(1);
     expect(track?.stopped).toBe(false);
     expect(f.recorder.microphone).toBeDefined();
+
+    expectCleanLogs(
+      f,
+      [
+        BOOK_TITLE,
+        CHAPTER_TITLE,
+        recordTranscript,
+        editTranscript,
+        "Второй кратко.",
+        "Первый абзац.",
+        "Второй абзац.",
+        ALICE_FIRST_NAME,
+        ALICE_USERNAME,
+        String(ALICE_TELEGRAM_ID),
+      ],
+      [f.aliceInitData],
+    );
+    f.recorder.microphone.release();
+    expect(track?.stopped).toBe(true);
   });
 });

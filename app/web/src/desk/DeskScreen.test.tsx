@@ -16,6 +16,8 @@ import {
 import { TelegramProvider } from "../telegram/context";
 import type { TelegramContext } from "../telegram/adapter";
 import { LampProvider } from "../theme/context";
+import { FakeMediaRecorder } from "../test/dictation-fakes";
+import { createRecordSheetTestDeps } from "../test/record-fakes";
 import {
   apiError,
   fakeTelegramWithBack,
@@ -30,6 +32,11 @@ import {
   DESK_TRAY_EMPTY,
   DESK_TRAY_LABEL,
 } from "./DeskScreen";
+import {
+  RECORD_PAUSE_LABEL,
+  RECORD_RESUME_LABEL,
+  RECORD_START_LABEL,
+} from "./RecordSheet";
 import { DESK_PATH } from "./paths";
 import { DeskScreen, type DeskScreenProps } from "./DeskScreen";
 
@@ -858,6 +865,90 @@ describe("DeskScreen: маршрут, мобильные классы и при�
       expect(source, file).not.toMatch(
         /innerHTML|dangerouslySetInnerHTML|outerHTML/,
       );
+    }
+  });
+});
+
+describe("DeskScreen: общий поток микрофона сеанса", () => {
+  it("передаёт микрофон сеанса в шторку записи: закрытие и возврат переиспользуют поток без track.stop()", async () => {
+    const deps = await createRecordSheetTestDeps();
+    const globalWithRecorder = globalThis as { MediaRecorder?: unknown };
+    const originalRecorder = globalWithRecorder.MediaRecorder;
+    globalWithRecorder.MediaRecorder = FakeMediaRecorder;
+    try {
+      renderDesk({
+        props: {
+          microphone: deps.media.microphone,
+          recordSheetProps: {
+            recordings: deps.api,
+            ...(deps.outbox === undefined ? {} : { outbox: deps.outbox }),
+            ownerScope: deps.ownerScope,
+          },
+        },
+      });
+      await screen.findByText(DESK_HINTS_EMPTY[0]);
+
+      fireEvent.click(screen.getByRole("button", { name: "Диктовать" }));
+      const firstDialog = await screen.findByRole("dialog", {
+        name: "Новая запись",
+      });
+      fireEvent.click(
+        within(firstDialog).getByRole("button", { name: RECORD_START_LABEL }),
+      );
+      expect(
+        await within(firstDialog).findByRole("button", {
+          name: RECORD_PAUSE_LABEL,
+        }),
+      ).toBeInTheDocument();
+      expect(deps.media.constraints).toHaveLength(1);
+      const track = deps.media.streams[0]?.tracks[0];
+      expect(track?.stopped).toBe(false);
+
+      fireEvent.click(
+        within(firstDialog).getByRole("button", { name: "Закрыть" }),
+      );
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      expect(deps.media.constraints).toHaveLength(1);
+      expect(track?.stopped).toBe(false);
+
+      // Возврат в шторку в том же сеансе восстанавливает запись и продолжает
+      // её на том же потоке микрофона.
+      fireEvent.click(screen.getByRole("button", { name: "Диктовать" }));
+      const secondDialog = await screen.findByRole("dialog", {
+        name: "Новая запись",
+      });
+      fireEvent.click(
+        await within(secondDialog).findByRole("button", {
+          name: RECORD_RESUME_LABEL,
+        }),
+      );
+      expect(
+        await within(secondDialog).findByRole("button", {
+          name: RECORD_PAUSE_LABEL,
+        }),
+      ).toBeInTheDocument();
+      expect(deps.media.constraints).toHaveLength(1);
+      expect(deps.media.streams).toHaveLength(1);
+      expect(deps.media.instances().at(-1)?.stream).toBe(deps.media.streams[0]);
+      expect(track?.stopped).toBe(false);
+
+      fireEvent.click(
+        within(secondDialog).getByRole("button", { name: "Закрыть" }),
+      );
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      expect(track?.stopped).toBe(false);
+      deps.media.microphone.release();
+      expect(track?.stopped).toBe(true);
+    } finally {
+      if (originalRecorder === undefined) {
+        delete globalWithRecorder.MediaRecorder;
+      } else {
+        globalWithRecorder.MediaRecorder = originalRecorder;
+      }
     }
   });
 });
