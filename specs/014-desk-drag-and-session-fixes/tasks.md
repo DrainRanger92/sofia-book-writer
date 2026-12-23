@@ -95,6 +95,8 @@
 - Тесты и гигиена обновлены без ослабления: `theme/lamp.test.ts`, `theme/context.test.tsx`, `test/e2e-navigation.test.tsx` (новое монтирование/новая вкладка без `sessionStorage` восстанавливает `evening`; недоступное хранилище не ломает переключение), `test/hygiene` очищает `localStorage` между тестами; существующие проверки переключения/контраста/`data-lamp`/`theme-color` сохранены
 - `SOFIA_TEST_BUILD=1 npm test`, `npm run lint` и `npm run build` в `app/` зелёные без сети, токенов и `.env`; изменения ограничены `app/web/src/theme/**`, `app/web/src/test/**` (гигиена/e2e) и связанными тестами; сервер, API и защищённые пути не тронуты
 
+## Бэклог
+
 ### T-005: Один поток микрофона на сеанс TMA для записи листа и ИИ-правки
 - тип: app
 - статус: pending
@@ -136,5 +138,3 @@
 - `app/AGENTS.md` описывает актуальное состояние после cutover: один экран «Стол» (`DeskScreen`, `DeskOverlayStack`, оверлеи/шторки, актуальные маршруты/`paths`), `web/src/desk/**` (drag, `InlineRename`, `AiEditOverlay`, `RecordSheet`, офлайн-очередь, текущие формы), `web/src/media/**` (общий поток микрофона), тема `data-lamp` с сохранением выбора на устройстве и безопасным fallback; удалённые `AppLayout`/`TmaHeader`/`BindingDrawer`/старые экраны и `components/ActionSheet`/`BottomSheet` не описаны как текущие (исторические пометки допустимы)
 - Docs-гейт `app/test/docs.test.ts` приведён в соответствие с обновлённым `app/AGENTS.md` без ослабления проверок документации (устаревшие исключения/маркеры удалённых путей убраны, обязательные актуальные пути/скрипты/контракты остаются проверяемыми); `SOFIA_TEST_BUILD=1 npm test` в `app/` зелёный без сети, токенов и `.env`
 - Изменения ограничены `specs/011-sofia-desk/**`, `specs/inbox/evidence/2026-12-21-sofia-desk-mockup/design-system.md`, `app/AGENTS.md` и при необходимости `app/test/docs.test.ts`; код приложения, API, ADR и защищённые пути не изменены; ручной чек-лист владельца в `app/README.md` не тронут
-
-## Бэклог
