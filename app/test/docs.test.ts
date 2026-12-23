@@ -142,32 +142,16 @@ function documentedScripts(text: string): string[] {
 }
 
 /**
- * Модули и тестовые обвязки, удалённые на cutover T-033: они ещё упомянуты в
- * исторических разделах `AGENTS.md`/`app/AGENTS.md` и ADR-082/083. Это
- * документационный долг, который T-034 не закрывает (обновление `AGENTS.md`
- * вне её границы; долг зафиксирован в ADR-109). Пока пути считаются
- * допустимыми только при фактическом отсутствии файлов и только в не-README
- * документах, чтобы удаление не откатилось молча; README обязан описывать
- * только актуальное дерево.
+ * Актуальная документация — README, AGENTS, шаблоны env и runbook деплоя.
+ * ADR-записи (`memory/decisions/**`) — исторические решения: они могут
+ * ссылаться на пути модулей, существовавших на момент решения (например,
+ * ADR-082/083), поэтому проверка существования путей относится только к
+ * актуальной документации. Секреты и npm-скрипты по-прежнему проверяются по
+ * всем `DOCS`.
  */
-const REMOVED_LEGACY_PATHS: ReadonlySet<string> = new Set([
-  "web/src/components/EditSheet.tsx",
-  "web/src/screens/ChapterScreen.tsx",
-  "web/src/screens/ChapterScreen.test.tsx",
-  "web/src/screens/DictationScreen.tsx",
-  "web/src/screens/DictationScreen.test.tsx",
-  "web/src/screens/DraftsScreen.tsx",
-  "web/src/screens/DraftsScreen.test.tsx",
-  "web/src/screens/DraftSheet.tsx",
-  "web/src/screens/EditSheet.test.tsx",
-  "web/src/screens/ExportScreen.tsx",
-  "web/src/screens/ExportScreen.test.tsx",
-  "web/src/screens/TocScreen.tsx",
-  "web/src/screens/TocScreen.test.tsx",
-  "test/dictation-render.tsx",
-  "test/drafts-render.tsx",
-  "test/edit-render.tsx",
-]);
+const CURRENT_DOCS = DOCS.filter(
+  (doc) => !doc.name.startsWith("memory/decisions/"),
+);
 
 /** Пути файлов проекта, упомянутые в документации (без шаблонов и примеров). */
 function documentedPaths(text: string): string[] {
@@ -293,22 +277,9 @@ describe("package.json: скрипты сборки, тестов и типов"
     expect(AGENTS).toContain("vitest.config.ts");
   });
 
-  it("упомянутые в документации файлы существуют", () => {
-    for (const doc of DOCS) {
+  it("упомянутые в актуальной документации файлы существуют", () => {
+    for (const doc of CURRENT_DOCS) {
       for (const path of documentedPaths(doc.text)) {
-        if (REMOVED_LEGACY_PATHS.has(path)) {
-          // README описывает только актуальное дерево; исторические имена
-          // удалённых файлов допустимы лишь в AGENTS/ADR как история.
-          expect(
-            doc.name,
-            `${doc.name}: удалённый путь в актуальной документации — ${path}`,
-          ).not.toBe("README.md");
-          expect(
-            docPathExists(path),
-            `${doc.name}: удалённый на cutover путь снова существует — ${path}`,
-          ).toBe(false);
-          continue;
-        }
         expect(docPathExists(path), `${doc.name}: ${path}`).toBe(true);
       }
     }
@@ -965,7 +936,7 @@ describe("ADR-034…036 и индекс памяти", () => {
 });
 
 describe("голосовая диктовка, черновики и роль бота (007/T-009)", () => {
-  it("README и AGENTS описывают новые маршруты, статусы и «Листы» /drafts", () => {
+  it("README и AGENTS описывают новые маршруты, статусы и ленту «Листы» /drafts", () => {
     for (const doc of [README, AGENTS]) {
       for (const marker of [
         "/api/dictation/texts",
@@ -975,7 +946,7 @@ describe("голосовая диктовка, черновики и роль б
         "/api/dictation/texts/:textId/confirm",
         "DELETE /api/dictation/texts/:textId",
         "/drafts",
-        "DraftsScreen",
+        "DeskScreen",
         "dictation_texts",
         "pending_dictations",
         "unconfirmed",
@@ -1035,7 +1006,7 @@ describe("голосовая диктовка, черновики и роль б
     expect(README).not.toMatch(/резервн\p{L}*\s+голосов\p{L}*\s+диктов/iu);
   });
 
-  it("AGENTS фиксирует новые модули структуры src/ и web/src/", () => {
+  it("AGENTS фиксирует новые модули структуры src/ и актуальный web/src/", () => {
     for (const marker of [
       "domain/dictation-texts.ts",
       "services/dictation-texts.ts",
@@ -1044,14 +1015,15 @@ describe("голосовая диктовка, черновики и роль б
       "db/repositories/",
       "dictation-texts",
       "web/src/api/dictation-texts.ts",
-      "web/src/screens/DraftsScreen.tsx",
-      "web/src/screens/DraftsScreen.test.tsx",
+      "web/src/desk/DeskScreen.tsx",
+      "web/src/desk/DeskOverlayStack.tsx",
+      "web/src/desk/RecordSheet.tsx",
       "test/api-dictation-texts.test.ts",
       "test/formatting-queue.test.ts",
       "test/formatting-queue-restart.test.ts",
       "web/src/test/e2e-drafts.test.tsx",
       "web/src/test/ui-gates.test.tsx",
-      "семь экранов",
+      "один экран",
     ]) {
       expect(AGENTS, marker).toContain(marker);
     }
@@ -1139,7 +1111,7 @@ describe("спека 008: удаление, план правки и визуа�
     for (const marker of ["Удалить «…»?", "Удалить лист «…»?", "Удалить"]) {
       expect(README, marker).toContain(marker);
     }
-    for (const marker of ["Удалить?", "Да", "Отмена"]) {
+    for (const marker of ["Удалить «…»?", "Удалить лист «…»?", "Отмена", "Удалить"]) {
       expect(AGENTS, marker).toContain(marker);
     }
     expect(README).toContain("BooksApi.remove");
@@ -1194,10 +1166,14 @@ describe("спека 008: удаление, план правки и визуа�
       "Manrope",
       "data-lamp",
       "@font-face",
+      "web/src/styles/tokens.test.ts",
     ]) {
       expect(README, marker).toContain(marker);
     }
-    expect(AGENTS).toContain("light/dark");
+    expect(AGENTS).toContain("Бумага");
+    expect(AGENTS).toContain("Свеча");
+    expect(AGENTS).toContain("data-lamp");
+    expect(AGENTS).toContain("localStorage");
     expect(README).toContain("tokens.test.ts");
     expect(AGENTS).toContain("web/src/styles/tokens.test.ts");
   });
@@ -1235,7 +1211,7 @@ describe("спека 008: удаление, план правки и визуа�
 });
 
 describe("спека 009: TMA-прототип, лампа, поиск/название и область правки (T-018)", () => {
-  it("README и AGENTS описывают новую структуру TMA, маршруты, шторки и редиректы", () => {
+  it("README и AGENTS описывают структуру «Стола», маршруты, оверлеи и редиректы", () => {
     for (const doc of [README, AGENTS]) {
       for (const marker of [
         "/toc",
@@ -1243,20 +1219,20 @@ describe("спека 009: TMA-прототип, лампа, поиск/назв�
         "/drafts",
         "/export",
         "/chapters/:chapterId",
+        "/chapters/:chapterId/text",
         "/chapters/:chapterId/edit",
         "/edits/:editId",
         "/chapters/:chapterId/dictate",
         "/books/:bookId/chapters",
-        "TocScreen",
-        "EditSheet",
-        "DraftSheet",
-        "BottomSheet",
-        "TmaHeader",
-        "BindingDrawer",
-        "AppLayout",
-        "TmaLayoutContext",
-        "меню-переплёт",
-        "кореш",
+        "/sheets/:textId",
+        "/sheets/:textId/edit",
+        "/search",
+        "DeskScreen",
+        "DeskOverlayStack",
+        "RecordSheet",
+        "SheetOverlay",
+        "AiEditOverlay",
+        "ExportSheet",
       ]) {
         expect(doc, marker).toContain(marker);
       }
@@ -1266,18 +1242,14 @@ describe("спека 009: TMA-прототип, лампа, поиск/назв�
     expect(README).toContain("/chapters/:id");
   });
 
-  it("описывает шапку, ручной режим лампы, компоненты и CSS-контракты", () => {
+  it("описывает актуальный режим лампы, компоненты «Стола» и CSS-контракты", () => {
     for (const doc of [README, AGENTS]) {
       for (const marker of [
-        "TmaHeader",
-        "LampToggle",
-        "BindingDrawer",
         "LampProvider",
         "useLampMode",
         "theme/lamp.ts",
-        "Daylight",
-        "Evening Lamp",
-        "evening",
+        "Бумага",
+        "Свеча",
         "data-lamp",
         "sessionStorage",
         "sofia.lamp.mode",
@@ -1323,11 +1295,36 @@ describe("спека 009: TMA-прототип, лампа, поиск/назв�
     ]) {
       expect(README, marker).toContain(marker);
     }
-    expect(AGENTS).toContain("web/src/theme/lamp.ts");
-    expect(AGENTS).toContain("BottomSheet.tsx");
-    expect(AGENTS).toContain("BindingDrawer.tsx");
-    expect(AGENTS).toContain("TmaHeader.tsx");
-    expect(AGENTS).toContain("EditSheet.tsx");
+    for (const marker of [
+      "web/src/theme/lamp.ts",
+      "web/src/desk/DeskScreen.tsx",
+      "web/src/desk/DeskOverlayStack.tsx",
+      "web/src/desk/DeskSheet.tsx",
+      "web/src/desk/InlineRename.tsx",
+      "web/src/desk/RecordSheet.tsx",
+      "web/src/desk/AiEditOverlay.tsx",
+      "web/src/media/microphoneSession.ts",
+      "web/src/media/microphoneContext.tsx",
+      "web/src/offline/outbox.ts",
+      "web/src/offline/operations.ts",
+    ]) {
+      expect(AGENTS, marker).toContain(marker);
+    }
+    for (const removed of [
+      "web/src/components/ActionSheet.tsx",
+      "web/src/components/BottomSheet.tsx",
+      "web/src/components/AppLayout.tsx",
+      "web/src/components/TmaHeader.tsx",
+      "web/src/components/BindingDrawer.tsx",
+      "web/src/components/EditSheet.tsx",
+      "web/src/screens/ChapterScreen.tsx",
+      "web/src/screens/DraftsScreen.tsx",
+      "web/src/screens/TocScreen.tsx",
+    ]) {
+      expect(AGENTS, removed).not.toContain(removed);
+    }
+    expect(AGENTS).toContain("localStorage");
+    expect(AGENTS).toContain("DEFAULT_LAMP_MODE");
   });
 
   it("описывает название и серверный поиск черновиков и переименование книги", () => {
@@ -1387,14 +1384,9 @@ describe("спека 009: TMA-прототип, лампа, поиск/назв�
     expect(AGENTS).toContain("api/upload.ts");
   });
 
-  it("описывает поток «Диктовка → Черновики», гарантии 007 и troubleshooting", () => {
+  it("описывает поток записи, гарантии 007 и troubleshooting", () => {
     for (const doc of [README, AGENTS]) {
       for (const marker of [
-        "POST /api/dictation/audio",
-        "/draft",
-        "/format",
-        "/drafts",
-        "промежуточной расшифровки",
         "бессрочн",
         "FormattingQueue",
         "draft_saved",
@@ -1405,9 +1397,34 @@ describe("спека 009: TMA-прототип, лампа, поиск/назв�
       ]) {
         expect(doc, marker).toContain(marker);
       }
-      expect(doc).toMatch(/стоп записи|остановк/iu);
     }
-    expect(AGENTS).toContain("Остановить и сохранить");
+    for (const marker of [
+      "POST /api/dictation/audio",
+      "/draft",
+      "/format",
+      "/drafts",
+      "промежуточной расшифровки",
+    ]) {
+      expect(README, marker).toContain(marker);
+    }
+    for (const marker of [
+      "POST /api/dictation/recordings",
+      "/chunks",
+      "/retry",
+      "/finish",
+      "POST /api/dictation/notes",
+      "RecordSheet",
+      "X-Recording-Part",
+      "X-Chunk-Index",
+      "X-Chunk-Duration-Sec",
+      "Запись · часть N",
+      "Начать запись",
+      "Готово",
+      "Напишите, что нужно запомнить…",
+    ]) {
+      expect(AGENTS, marker).toContain(marker);
+    }
+    expect(AGENTS).toMatch(/остановк|завершен/iu);
     for (const marker of ["Готово", "Начать запись", "Напишите, что нужно запомнить…"]) {
       expect(README, marker).toContain(marker);
     }

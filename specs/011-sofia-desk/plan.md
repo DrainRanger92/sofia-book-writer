@@ -214,7 +214,7 @@
     `format_status='idle'` до закрытия части); незакрытая часть скрыта из
     активной ленты «Листы» (`GET /api/dictation/texts`) до `finish`/«Готово»,
     её текст доступен через `GET /api/dictation/recordings/:id`; заголовок
-    листа пустой (UI показывает «Новая запись»), а при авто-разбиении
+    листа пустой (UI показывает «Без названия» по ADR-114), а при авто-разбиении
     закрываемая часть получает «Запись · часть N»; связь с сессией/частью
     хранится в `recording_chunks.text_id` (nullable) либо в отдельной
     `recording_parts`-таблице, если удобнее для запросов; контракт API от
@@ -256,7 +256,8 @@
     ИИ не вызывается.
 - Авто-разбиение на 60-й минуте: клиент ведёт сумму длительностей; на
   достижении 3600 с закрывает часть `N` (`parts/:N/finish`; лист получает
-  заголовок «Запись · часть N») и начинает часть `N+1` без заголовка, не
+  заголовок «Запись · часть N») и начинает часть `N+1` без заголовка (в ленте и
+  оверлее отображается «Без названия» по ADR-114), не
   останавливая запись и показывая тост
   «Часть N — в «Листах». Запись продолжается в новом листе». Сервер не
   принимает чанк, если длительность части превысит 3600 с (`400
@@ -420,8 +421,10 @@
   kind, payload, blob?, idempotencyKey, createdAt, attempts, nextAttemptAt?,
   status: "pending"|"sending"|"conflict"|"failed", errorCode?, base? }`.
   Допустимые `kind`: `audioChunk`, `textNote`, `chapterTextEdit`,
-  `sheetTextEdit`, `attach`, `chapterToSheet`, `moveChapter`; никаких
-  `initData`, токенов, ключей и лишних полей.
+  `sheetTextEdit`, `attach`, `chapterToSheet`, `moveChapter`, `operationUndo`
+  (payload `{ operationId }`; отправитель вызывает существующий
+  `POST /api/operations/:operationId/undo` с сохранённым `Idempotency-Key` —
+  ADR-109); никаких `initData`, токенов, ключей и лишних полей.
 - Изоляция владельца: `ownerScope` — стабильный непрозрачный отпечаток,
   вычисляемый в `telegram/adapter.ts` из идентификатора пользователя Telegram
   и бота (хэш, без хранения сырого `initData`/`user.id` в IndexedDB); при
