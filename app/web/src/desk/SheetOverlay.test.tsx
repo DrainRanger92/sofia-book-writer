@@ -290,7 +290,7 @@ describe("SheetOverlay: состав, сегменты и дословные т�
     expect(server.callsTo(`/api/dictation/texts/${DRAFT_TEXT_ID_1}`, "GET").length).toBe(1);
   });
 
-  it("показывает фолбэк «Новая запись» и вызывает действия прикрепления/отправки", async () => {
+  it("показывает фолбэк «Без названия» и вызывает действия прикрепления/отправки", async () => {
     const server = new DraftsFakeServer();
     server.addText({
       id: DRAFT_TEXT_ID_1,
@@ -338,6 +338,11 @@ describe("SheetOverlay: состав, сегменты и дословные т�
     ).toHaveClass("desk-button", "desk-button--ghost");
     expect(within(dialog).queryByText("ИИ-правка")).toBeNull();
     expect(within(dialog).queryByRole("button", { name: "Сохранить" })).toBeNull();
+    // В шапке открытого листа карандаша переименования нет.
+    expect(
+      within(dialog).queryByRole("button", { name: /Переименовать/u }),
+    ).toBeNull();
+    expect(dialog.querySelector('[data-icon="edit"]')).toBeNull();
     expect(within(dialog).queryByRole("textbox")).toBeNull();
     expect(sheetTitle({ title: null })).toBe(DESK_SHEET_FALLBACK_TITLE);
   });

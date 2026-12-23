@@ -646,7 +646,7 @@ describe("маршруты «Стола» после cutover", () => {
     const user = userEvent.setup();
     for (const [path, closeName, initialName] of [
       [PATHS.chapter(MISSING_ID), "Назад", "Глава"],
-      [PATHS.sheet(MISSING_ID), "Назад", "Новая запись"],
+      [PATHS.sheet(MISSING_ID), "Назад", "Без названия"],
       [PATHS.editPreview(MISSING_ID), "Назад", "ИИ-правка"],
     ] as const) {
       const view = await open(path);

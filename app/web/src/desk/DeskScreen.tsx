@@ -35,10 +35,6 @@ import {
 import { describeError } from "../lib/errors";
 import { useLampMode } from "../theme/context";
 import {
-  ActionSheet,
-  type DeskActionTarget,
-} from "./ActionSheet";
-import {
   ATTACH_PICKER_TITLE,
   AttachPicker,
 } from "./AttachPicker";
@@ -106,6 +102,7 @@ import {
   useDeskDragController,
   useDeskDragging,
 } from "./drag/DeskDragContext";
+import { useBookDropActions } from "./bookDropActions";
 import { useChapterDropActions } from "./chapterDropActions";
 import {
   DESK_LOCAL_SAVED_TOAST,
@@ -347,6 +344,8 @@ interface DeskScreenContentProps extends DeskScreenProps {
 }
 
 interface DeskScreenMainProps extends DeskScreenContentProps {
+  /** Подтверждение удаления книги после drop в корзину. */
+  readonly bookDeleteConfirm?: ReactNode;
   /** Подтверждение удаления листа после drop в корзину (T-030). */
   readonly sheetDeleteConfirm?: ReactNode;
   /** Подтверждение удаления главы после drop в корзину (T-031). */
@@ -363,9 +362,9 @@ function DeskScreenMain({
   sheetsOpen,
   onSheetsToggle,
   onSearchSeed,
-  pushToast,
   toast,
   onToastDismiss,
+  bookDeleteConfirm = null,
   sheetDeleteConfirm = null,
   chapterDeleteConfirm = null,
 }: DeskScreenMainProps): ReactNode {
@@ -377,10 +376,6 @@ function DeskScreenMain({
   const dragActive = useDeskDragging();
   const dragController = useDeskDragController();
   const isDragging = dragging || dragActive;
-  const [actionTarget, setActionTarget] = useState<DeskActionTarget | null>(
-    null,
-  );
-  const actionTriggerRef = useRef<HTMLElement | null>(null);
 
   // Закрытие/открытие оверлея поверх «Стола» всегда очищает активный drag:
   // исходник восстанавливается, ghost и зоны исчезают, фокус не ломается.
@@ -401,21 +396,6 @@ function DeskScreenMain({
     },
     [onSearchSeed, overlays],
   );
-
-  const openActionSheet = useCallback(
-    (target: DeskActionTarget, trigger: HTMLElement | null): void => {
-      if (trigger !== null && trigger.isConnected) {
-        trigger.focus();
-      }
-      actionTriggerRef.current = trigger;
-      setActionTarget(target);
-    },
-    [],
-  );
-
-  const closeActionSheet = useCallback((): void => {
-    setActionTarget(null);
-  }, []);
 
   const sessionQuery = useQuery({
     queryKey: queryKeys.session,
@@ -500,24 +480,6 @@ function DeskScreenMain({
             onCloseBooks={() => {
               onBooksOpenChange(false);
             }}
-
-            onOpenBookActions={(book, trigger) => {
-              openActionSheet(
-                { kind: "book", bookId: book.id, title: book.title },
-                trigger,
-              );
-            }}
-            onOpenChapterActions={(book, chapter, trigger) => {
-              openActionSheet(
-                {
-                  kind: "chapter",
-                  bookId: book.id,
-                  chapterId: chapter.id,
-                  title: chapter.title,
-                },
-                trigger,
-              );
-            }}
           />
         </div>
 
@@ -541,16 +503,7 @@ function DeskScreenMain({
       </div>
 
       <div className="desk-screen__bottom">
-        <SheetsRibbon
-          open={sheetsOpen}
-          onToggle={onSheetsToggle}
-          onOpenActions={(item, trigger) => {
-            openActionSheet(
-              { kind: "sheet", textId: item.id, title: item.title },
-              trigger,
-            );
-          }}
-        />
+        <SheetsRibbon open={sheetsOpen} onToggle={onSheetsToggle} />
 
         <button
           type="button"
@@ -591,19 +544,10 @@ function DeskScreenMain({
             onCancel={confirm.onCancel}
           />
         ) : null}
+        {bookDeleteConfirm}
         {sheetDeleteConfirm}
         {chapterDeleteConfirm}
       </div>
-
-      {actionTarget !== null ? (
-        <ActionSheet
-          open
-          target={actionTarget}
-          onClose={closeActionSheet}
-          returnFocusRef={actionTriggerRef}
-          onToast={pushToast}
-        />
-      ) : null}
     </main>
   );
 }
@@ -808,21 +752,27 @@ function DeskScreenContent({
     openAttachPicker,
   });
   const chapterDrop = useChapterDropActions({ pushToast });
+  const bookDrop = useBookDropActions({ pushToast });
   const handleDrop = useCallback(
     (result: Parameters<typeof sheetDrop.handleDrop>[0]): void => {
+      if (result.item.kind === "book") {
+        bookDrop.handleDrop(result);
+        return;
+      }
       if (result.item.kind === "chapter") {
         chapterDrop.handleDrop(result);
         return;
       }
       sheetDrop.handleDrop(result);
     },
-    [chapterDrop, sheetDrop],
+    [bookDrop, chapterDrop, sheetDrop],
   );
   return (
     <DeskDragProvider onDrop={handleDrop}>
       <DeskScreenMain
         {...rest}
         pushToast={pushToast}
+        bookDeleteConfirm={bookDrop.deleteConfirm}
         sheetDeleteConfirm={sheetDrop.deleteConfirm}
         chapterDeleteConfirm={chapterDrop.deleteConfirm}
       />

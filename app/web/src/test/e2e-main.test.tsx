@@ -171,7 +171,7 @@ async function attachCardToChapter(
   chapterTitle: string,
 ): Promise<void> {
   await user.click(card.querySelector<HTMLElement>(".desk-sheets__open")!);
-  const sheet = await screen.findByRole("dialog", { name: "Новая запись" });
+  const sheet = await screen.findByRole("dialog", { name: "Без названия" });
   await user.click(
     await within(sheet).findByRole("button", {
       name: "Прикрепить к книге или главе…",

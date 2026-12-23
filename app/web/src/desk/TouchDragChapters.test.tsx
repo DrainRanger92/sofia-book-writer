@@ -2,12 +2,16 @@
  * Touch-drag главы и касания в списке книг/глав «Стола» (спека 012, T-003).
  *
  * Компонентные тесты на фейковых touch-событиях подтверждают: глава после
- * короткого удержания 200 мс и смещения >8 px перетаскивается в позицию
- * порядка (`ins-before`/`ins-after`), на другую книгу, на ленту «Листы» и в
- * корзину; подтверждения, тосты и кэши работают как прежде; долгое нажатие
- * 520 мс открывает шторку действий; короткий тап/Enter/Space сохраняют
- * основное действие; быстрый вертикальный свайп по списку не запускает drag
- * и не блокирует прокрутку.
+ * короткого удержания 180–200 мс с подъёмом и смещения >8 px
+ * перетаскивается телом на другую книгу, на ленту «Листы» и в корзину, но
+ * бросок на строку своей книги не меняет порядок и не показывает
+ * `ins-before`/`ins-after`; ручка `⋮⋮` (T-003) с той же touch-механикой
+ * подъёма/прокрутки/очистки переставляет только позиции своей книги через
+ * `move` и отменяется на чужих зонах; подтверждения, тосты и кэши работают
+ * как прежде; долгое нажатие 520 мс не открывает шторку действий и не
+ * запускает drag; короткий тап/Enter/Space сохраняют основное действие;
+ * быстрый вертикальный свайп по списку не запускает drag и не блокирует
+ * прокрутку.
  */
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -23,6 +27,7 @@ import {
   UUID_PATTERN,
   bookHead,
   chapterButton,
+  chapterHandleButton,
   flushMicrotasks,
   makeServer,
   openBooks,
@@ -42,26 +47,23 @@ import {
   touchPress,
   touchRelease,
 } from "../test/desk-touch-helpers";
-import {
-  ACTION_SHEET_CANCEL_LABEL,
-  ACTION_SHEET_DELETE_LABEL,
-  ACTION_SHEET_DELETED_TOAST,
-  ACTION_SHEET_MOVE_DOWN_TOAST,
-  ACTION_SHEET_MOVE_UP_TOAST,
-  ACTION_SHEET_TITLE,
-} from "./ActionSheet";
 import { BookList, type BookListBook } from "./BookList";
-import { chapterDeleteConfirmMessage } from "./chapterDropActions";
+import {
+  CHAPTER_DROP_CANCEL_LABEL,
+  CHAPTER_DROP_DELETED_TOAST,
+  CHAPTER_DROP_DELETE_LABEL,
+  CHAPTER_DROP_MOVE_DOWN_TOAST,
+  CHAPTER_DROP_MOVE_UP_TOAST,
+  CHAPTER_DROP_TO_SHEET_TOAST,
+  CHAPTER_DROP_TO_SHEET_UNDO_LABEL,
+  chapterDeleteConfirmMessage,
+  moveBookToastText,
+} from "./chapterDropActions";
 import { DeskDragProvider } from "./drag/DeskDragContext";
 import {
   DESK_DRAG_LONG_PRESS_MS,
   DESK_DRAG_SOURCE_CLASS,
 } from "./drag/dragGeometry";
-import {
-  ACTION_SHEET_TO_SHEET_TOAST,
-  ACTION_SHEET_TO_SHEET_UNDO_LABEL,
-  moveBookToastText,
-} from "./MoveBookSheet";
 import { DESK_PATH } from "./paths";
 import { TOUCH_DRAG_HOLD_MS } from "../lib/use-long-press";
 
@@ -152,9 +154,7 @@ function renderBookList() {
     onCollapse: vi.fn(),
     disabled: false,
     onToggleBook: vi.fn(),
-    onOpenBookActions: vi.fn(),
     onOpenChapter: vi.fn(),
-    onOpenChapterActions: vi.fn(),
     onAddChapter: vi.fn(),
     onAddBook: vi.fn(),
   };
@@ -176,18 +176,26 @@ afterEach(() => {
   window.history.replaceState(null, "", DESK_PATH);
 });
 
-describe("Touch-drag главы: позиция порядка ins-before/ins-after", () => {
-  it("ins-after: touch-drag первой главы после третьей показывает ins-after, переставляет и обновляет кэш", async () => {
+describe("Touch-drag главы: тело не меняет позицию порядка", () => {
+  it("после удержания с подъёмом drag на строку своей книги не показывает ins-before/ins-after и не переставляет", async () => {
     const server = makeServer();
     const { queryClient } = renderDesk(server);
     await openBooks();
     seedChapterCache(queryClient, server, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1");
     const first = chapterButton(1, "Первая глава");
     const third = chapterButton(3, "Третья глава");
+    const ordersBefore = serverChapters(server, ACTION_BOOK_A).map(
+      (chapter) => chapter.id,
+    );
     try {
       vi.useFakeTimers();
+      mockRect(first, { left: 10, top: 500, width: 300, height: 44 });
       mockRect(third, { left: 0, top: 320, width: 300, height: 44 });
-      await beginChapterDrag(first);
+      await beginTouchHold(first, 30, 520, TOUCH_DRAG_HOLD_MS);
+      expect(first).toHaveAttribute("data-lift", "true");
+      expect(first).toHaveAttribute("aria-grabbed", "true");
+      const move = touchDragMove(60, 520);
+      expect(move.touchMoveAllowed).toBe(false);
       expect(first).toHaveClass(DESK_DRAG_SOURCE_CLASS);
       expect(first.style.opacity).toBe("0.32");
       expect(ghostContent()).toHaveTextContent("Первая глава");
@@ -197,33 +205,30 @@ describe("Touch-drag главы: позиция порядка ins-before/ins-af
       ).not.toBeNull();
       expect(dragLayer()?.querySelector('[data-drop="send"]')).not.toBeNull();
       moveTo(150, 356);
-      expect(third).toHaveClass("over", "ins-after");
-      expect(third).not.toHaveClass("ins-before");
+      expect(third).toHaveClass("over");
+      expect(third).not.toHaveClass("ins-after", "ins-before");
       releaseAt(150, 356);
       expect(first).not.toHaveClass(DESK_DRAG_SOURCE_CLASS);
+      expect(first).not.toHaveAttribute("data-lift");
     } finally {
       finishFakeTimers();
     }
 
-    await screen.findByText(ACTION_SHEET_MOVE_DOWN_TOAST);
-    expect(
-      server.moveMethodCalls("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"),
-    ).toHaveLength(2);
+    expect(screen.queryByText(CHAPTER_DROP_MOVE_DOWN_TOAST)).toBeNull();
+    expect(screen.queryByText(CHAPTER_DROP_MOVE_UP_TOAST)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(server.moveMethodCalls("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1")).toHaveLength(0);
     expect(
       serverChapters(server, ACTION_BOOK_A).map((chapter) => chapter.id),
-    ).toEqual([
-      "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
-      ACTION_CHAPTER_A3,
-      "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
-    ]);
+    ).toEqual(ordersBefore);
     expect(
       queryClient
         .getQueryData<ChapterStructure>(queryKeys.structure(ACTION_BOOK_A))
-        ?.chapters.map((chapter) => chapter.position),
-    ).toEqual([0, 1, 2]);
+        ?.chapters.map((chapter) => chapter.id),
+    ).toEqual(ordersBefore);
   });
 
-  it("ins-before: touch-drag третьей главы до первой показывает ins-before и поднимает её", async () => {
+  it("touch-drag третьей главы до первой не показывает ins-before и оставляет порядок прежним", async () => {
     const server = makeServer();
     renderDesk(server);
     await openBooks();
@@ -234,26 +239,21 @@ describe("Touch-drag главы: позиция порядка ins-before/ins-af
       mockRect(first, { left: 0, top: 200, width: 300, height: 44 });
       await beginChapterDrag(third);
       moveTo(150, 208);
-      expect(first).toHaveClass("over", "ins-before");
-      expect(first).not.toHaveClass("ins-after");
+      expect(first).toHaveClass("over");
+      expect(first).not.toHaveClass("ins-before", "ins-after");
       releaseAt(150, 208);
     } finally {
       finishFakeTimers();
     }
 
-    await screen.findByText(ACTION_SHEET_MOVE_UP_TOAST);
-    expect(
-      server.moveMethodCalls(ACTION_CHAPTER_A3).map((call) => call.body),
-    ).toEqual([
-      JSON.stringify({ direction: "up" }),
-      JSON.stringify({ direction: "up" }),
-    ]);
+    expect(screen.queryByText(CHAPTER_DROP_MOVE_UP_TOAST)).toBeNull();
+    expect(server.moveMethodCalls(ACTION_CHAPTER_A3)).toHaveLength(0);
     expect(
       serverChapters(server, ACTION_BOOK_A).map((chapter) => chapter.id),
     ).toEqual([
-      ACTION_CHAPTER_A3,
       "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
       "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
+      ACTION_CHAPTER_A3,
     ]);
   });
 });
@@ -311,7 +311,7 @@ describe("Touch-drag главы: другая книга, лента «Лист�
       finishFakeTimers();
     }
 
-    await screen.findByText(ACTION_SHEET_TO_SHEET_TOAST);
+    await screen.findByText(CHAPTER_DROP_TO_SHEET_TOAST);
     const calls = server.callsToPath(
       "/api/chapters/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1/to-sheet",
       "POST",
@@ -320,7 +320,7 @@ describe("Touch-drag главы: другая книга, лента «Лист�
     expect(JSON.parse(calls[0]?.body ?? "{}")).toEqual({ removeChapter: true });
     expect(calls[0]?.headers.get("Idempotency-Key")).toMatch(UUID_PATTERN);
     expect(
-      screen.getByRole("button", { name: ACTION_SHEET_TO_SHEET_UNDO_LABEL }),
+      screen.getByRole("button", { name: CHAPTER_DROP_TO_SHEET_UNDO_LABEL }),
     ).toBeInTheDocument();
     expect(
       serverChapters(server, ACTION_BOOK_A).map((chapter) => chapter.id),
@@ -361,7 +361,7 @@ describe("Touch-drag главы: другая книга, лента «Лист�
       ),
     ).toHaveLength(0);
     fireEvent.click(
-      within(confirm).getByRole("button", { name: ACTION_SHEET_CANCEL_LABEL }),
+      within(confirm).getByRole("button", { name: CHAPTER_DROP_CANCEL_LABEL }),
     );
     expect(screen.queryByRole("group", { name: message })).toBeNull();
     expect(source).toHaveFocus();
@@ -385,9 +385,9 @@ describe("Touch-drag главы: другая книга, лента «Лист�
     }
     confirm = await screen.findByRole("group", { name: message });
     fireEvent.click(
-      within(confirm).getByRole("button", { name: ACTION_SHEET_DELETE_LABEL }),
+      within(confirm).getByRole("button", { name: CHAPTER_DROP_DELETE_LABEL }),
     );
-    await screen.findByText(ACTION_SHEET_DELETED_TOAST);
+    await screen.findByText(CHAPTER_DROP_DELETED_TOAST);
     expect(
       server.callsToPath(
         "/api/chapters/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
@@ -411,10 +411,11 @@ describe("Свайп по списку книг/глав и long-press каса�
     await openBooks();
     const head = await bookHead("Тихая книга");
     const chapter = chapterButton(1, "Первая глава");
+    const handle = chapterHandleButton("Первая глава");
     const expandedBefore = head.getAttribute("aria-expanded");
     try {
       vi.useFakeTimers();
-      for (const target of [chapter, head]) {
+      for (const target of [chapter, head, handle]) {
         const swipe = await quickTouchSwipe(target, 30, 520, 30, 430);
         expect(swipe.pointerDownAllowed).toBe(true);
         expect(swipe.touchStartAllowed).toBe(true);
@@ -422,6 +423,7 @@ describe("Свайп по списку книг/глав и long-press каса�
         expect(swipe.touchMoveAllowed).toBe(true);
         expect(dragLayer()).toBeNull();
         expect(target).not.toHaveClass(DESK_DRAG_SOURCE_CLASS);
+        expect(target).not.toHaveAttribute("data-lift");
         expect(target.style.opacity).toBe("");
         await advanceTimers(DESK_DRAG_LONG_PRESS_MS + 100);
         expect(screen.queryByRole("dialog")).toBeNull();
@@ -436,34 +438,36 @@ describe("Свайп по списку книг/глав и long-press каса�
     await flushMicrotasks();
   });
 
-  it("долгое нажатие 520 мс касанием по книге и главе открывает шторку действий, не запуская drag", async () => {
+  it("долгое нажатие 520 мс касанием по книге и главе не открывает шторку и не запускает drag", async () => {
     const server = makeServer();
     renderDesk(server);
     await openBooks();
     const head = await bookHead("Тихая книга");
     const chapter = chapterButton(1, "Первая глава");
+    const handle = chapterHandleButton("Первая глава");
     try {
       vi.useFakeTimers();
       touchPress(head, 20, 20);
       await advanceTimers(DESK_DRAG_LONG_PRESS_MS - 1);
       expect(screen.queryByRole("dialog")).toBeNull();
       await advanceTimers(1);
-      let dialog = screen.getByRole("dialog", { name: ACTION_SHEET_TITLE });
-      expect(within(dialog).getByLabelText("Название")).toHaveValue(
-        "Тихая книга",
-      );
-      expect(dragLayer()).toBeNull();
-      touchRelease(20, 20);
-      fireEvent.keyDown(document, { key: "Escape" });
       expect(screen.queryByRole("dialog")).toBeNull();
+      expect(dragLayer()).toBeNull();
+      expect(head).not.toHaveClass(DESK_DRAG_SOURCE_CLASS);
+      touchRelease(20, 20);
 
       touchPress(chapter, 20, 20);
       await advanceTimers(DESK_DRAG_LONG_PRESS_MS);
-      dialog = screen.getByRole("dialog", { name: ACTION_SHEET_TITLE });
-      expect(within(dialog).getByLabelText("Название")).toHaveValue(
-        "Первая глава",
-      );
+      expect(screen.queryByRole("dialog")).toBeNull();
       expect(dragLayer()).toBeNull();
+      expect(chapter).not.toHaveClass(DESK_DRAG_SOURCE_CLASS);
+      touchRelease(20, 20);
+
+      touchPress(handle, 20, 20);
+      await advanceTimers(DESK_DRAG_LONG_PRESS_MS);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(dragLayer()).toBeNull();
+      expect(handle).not.toHaveClass(DESK_DRAG_SOURCE_CLASS);
       touchRelease(20, 20);
     } finally {
       finishFakeTimers();
@@ -471,8 +475,116 @@ describe("Свайп по списку книг/глав и long-press каса�
   });
 });
 
+describe("Touch-drag ручки порядка: только своя книга и та же механика", () => {
+  it("удержание с подъёмом и смещением >8 px тащит ручку, показывает ins-after на своей главе и переставляет порядок", async () => {
+    const server = makeServer();
+    renderDesk(server);
+    await openBooks();
+    const handle = chapterHandleButton("Первая глава");
+    const body = chapterButton(1, "Первая глава");
+    const third = chapterButton(3, "Третья глава");
+    try {
+      vi.useFakeTimers();
+      mockRect(handle, { left: 0, top: 500, width: 44, height: 44 });
+      mockRect(third, { left: 0, top: 320, width: 300, height: 44 });
+      await beginTouchHold(handle, 20, 520, TOUCH_DRAG_HOLD_MS);
+      expect(handle).toHaveAttribute("data-lift", "true");
+      expect(handle).toHaveAttribute("aria-grabbed", "true");
+      expect(body).not.toHaveAttribute("data-lift");
+      expect(body).not.toHaveClass(DESK_DRAG_SOURCE_CLASS);
+      const move = touchDragMove(40, 520);
+      expect(move.touchMoveAllowed).toBe(false);
+      expect(dragLayer()).not.toBeNull();
+      expect(handle).toHaveClass(DESK_DRAG_SOURCE_CLASS);
+      expect(handle.style.opacity).toBe("0.32");
+      expect(body).not.toHaveClass(DESK_DRAG_SOURCE_CLASS);
+      expect(ghostContent()?.querySelector('[data-icon="drag_indicator"]')).not.toBeNull();
+
+      moveTo(150, 356);
+      expect(third).toHaveClass("over", "ins-after");
+      releaseAt(150, 356);
+      expect(handle).not.toHaveClass(DESK_DRAG_SOURCE_CLASS);
+      expect(handle).not.toHaveAttribute("data-lift");
+    } finally {
+      finishFakeTimers();
+    }
+
+    await screen.findByText(CHAPTER_DROP_MOVE_DOWN_TOAST);
+    expect(server.moveMethodCalls("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1")).toHaveLength(2);
+    expect(
+      serverChapters(server, ACTION_BOOK_A).map((chapter) => chapter.id),
+    ).toEqual([
+      "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
+      ACTION_CHAPTER_A3,
+      "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+    ]);
+    expect(
+      server.calls.filter(
+        (call) =>
+          call.method === "DELETE" ||
+          call.path.endsWith("/to-sheet") ||
+          call.path.endsWith("/move-to-book"),
+      ),
+    ).toHaveLength(0);
+  });
+
+  it("touch-drag ручки на чужую главу и чужую зону отменяется без подсветки, переноса и удаления", async () => {
+    const server = makeServer();
+    renderDesk(server);
+    await openBooks();
+    const headB = await bookHead("Вторая книга");
+    fireEvent.click(headB);
+    const foreign = await screen.findByRole("button", {
+      name: "1. Чужая глава",
+    });
+    const handle = chapterHandleButton("Первая глава");
+    const before = server.calls.filter((call) => call.method !== "GET").length;
+    try {
+      vi.useFakeTimers();
+      mockRect(foreign, { left: 0, top: 200, width: 300, height: 44 });
+      await beginChapterDrag(handle);
+      moveTo(150, 220);
+      expect(foreign).not.toHaveClass("over", "ins-before", "ins-after");
+      releaseAt(150, 220);
+
+      mockRect(headB, { left: 0, top: 260, width: 300, height: 52 });
+      await beginChapterDrag(handle);
+      moveTo(150, 286);
+      expect(headB).not.toHaveClass("over");
+      releaseAt(150, 286);
+
+      await beginChapterDrag(handle);
+      const trash = dragLayer()?.querySelector<HTMLElement>('[data-drop="trash"]');
+      expect(trash).not.toBeNull();
+      mockRect(trash!, { left: 600, top: 600, width: 86, height: 96 });
+      moveTo(640, 650);
+      expect(trash!).not.toHaveClass("over");
+      releaseAt(640, 650);
+    } finally {
+      finishFakeTimers();
+    }
+
+    expect(
+      server.calls.filter((call) => call.method !== "GET"),
+    ).toHaveLength(before);
+    expect(
+      serverChapters(server, ACTION_BOOK_A).map((chapter) => chapter.id),
+    ).toEqual([
+      "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+      "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
+      ACTION_CHAPTER_A3,
+    ]);
+    expect(
+      serverChapters(server, ACTION_BOOK_B).map((chapter) => chapter.id),
+    ).toEqual(["bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1"]);
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
 describe("BookList: touch-путь long-press и короткого тапа/Enter/Space", () => {
-  it("короткий тап касанием и Enter/Space сохраняют основное действие, long-press 520 мс открывает шторку через колбэки", async () => {
+  it("короткий тап касанием и Enter/Space сохраняют основное действие, долгое нажатие не открывает шторку", async () => {
     const { book, chapter, props } = renderBookList();
     const head = screen
       .getByText("Тихая книга", { selector: ".desk-book__title" })
@@ -508,28 +620,46 @@ describe("BookList: touch-путь long-press и короткого тапа/Ent
       fireEvent.keyUp(head, { key: " ", code: "Space" });
       expect(props.onToggleBook).toHaveBeenCalledWith(book.id);
 
-      props.onOpenBookActions.mockClear();
-      props.onOpenChapterActions.mockClear();
+      // Долгое удержание 520 мс не открывает шторку и не запускает drag.
       touchPress(head, 20, 20);
-      await advanceTimers(DESK_DRAG_LONG_PRESS_MS - 1);
-      expect(props.onOpenBookActions).not.toHaveBeenCalled();
-      await advanceTimers(1);
-      expect(props.onOpenBookActions).toHaveBeenCalledWith(book, head);
+      await advanceTimers(DESK_DRAG_LONG_PRESS_MS / 2);
+      await advanceTimers(DESK_DRAG_LONG_PRESS_MS / 2);
+      expect(screen.queryByRole("dialog")).toBeNull();
       expect(dragLayer()).toBeNull();
       touchRelease(20, 20);
 
       touchPress(chapterButtonEl, 20, 20);
       await advanceTimers(DESK_DRAG_LONG_PRESS_MS);
-      expect(props.onOpenChapterActions).toHaveBeenCalledWith(
-        book,
-        chapter,
-        chapterButtonEl,
-      );
+      expect(screen.queryByRole("dialog")).toBeNull();
       expect(dragLayer()).toBeNull();
       touchRelease(20, 20);
     } finally {
       finishFakeTimers();
     }
+  });
+});
+
+describe("BookList: ручка главы без клавиатурных альтернатив порядка", () => {
+  it("клик/Enter/Space по ручке не открывают главу, у книги ручки нет", () => {
+    const { chapter, props } = renderBookList();
+    const chapterEl = screen.getByRole("button", {
+      name: `1. ${chapter.title}`,
+    });
+    const handle = screen.getByRole("button", {
+      name: `Переставить главу «${chapter.title}»`,
+    });
+    expect(handle).toHaveAttribute("type", "button");
+    expect(handle).not.toBe(chapterEl);
+    expect(chapterEl.contains(handle)).toBe(false);
+    expect(screen.queryByRole("button", { name: /Переставить главу «Тихая/u })).toBeNull();
+    fireEvent.click(handle);
+    fireEvent.keyDown(handle, { key: "Enter" });
+    fireEvent.keyUp(handle, { key: "Enter" });
+    fireEvent.keyDown(handle, { key: " " });
+    fireEvent.keyUp(handle, { key: " " });
+    expect(props.onOpenChapter).not.toHaveBeenCalled();
+    expect(props.onToggleBook).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
 
@@ -608,7 +738,6 @@ describe("BookList: touch-drag строки книги", () => {
       expect(dragLayer()).toBeNull();
       expect(head).not.toHaveClass(DESK_DRAG_SOURCE_CLASS);
       expect(props.onToggleBook).not.toHaveBeenCalled();
-      expect(props.onOpenBookActions).not.toHaveBeenCalled();
     } finally {
       finishFakeTimers();
     }

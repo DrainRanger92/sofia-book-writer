@@ -20,6 +20,7 @@ import {
   type ReactNode,
 } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
 import {
   act,
   fireEvent,
@@ -69,12 +70,9 @@ import {
   MANUAL_SHEET_TITLE,
   ManualSheetEdit,
 } from "./ManualSheetEdit";
-import {
-  ACTION_SHEET_TO_SHEET_LABEL,
-  ACTION_SHEET_TO_SHEET_UNDO_LABEL,
-  MOVE_BOOK_SHEET_TITLE,
-  MoveBookSheet,
-} from "./MoveBookSheet";
+import { CHAPTER_DROP_TO_SHEET_UNDO_LABEL } from "./chapterDropActions";
+import { DeskScreen } from "./DeskScreen";
+import { DESK_PATH } from "./paths";
 import {
   DESK_LOCAL_SAVED_TOAST,
   DESK_OFFLINE_TOAST,
@@ -93,6 +91,11 @@ import {
 } from "./OutboxConflictBar";
 import { enqueueAudioChunk } from "./record-uploads";
 import type { AudioUploader } from "../api/upload";
+import {
+  chapterButton,
+  mockRect,
+  openBooks,
+} from "../test/chapter-drop-helpers";
 
 const OWNER_A = "v1-aaaaaaaaaaaaaaaa";
 const RECORDING_ID = "44444444-4444-4444-8444-444444444444";
@@ -207,6 +210,68 @@ function useToastController(): {
       />
     ),
   };
+}
+
+/** Рендер «Стола» с инъекцией офлайн-хранилища и фейкового API. */
+function renderOfflineDesk(
+  server: DeskActionFakeServer,
+  storage: InMemoryOutboxStorage,
+  queryClient: ReturnType<typeof createAppQueryClient> = createAppQueryClient(),
+): { readonly queryClient: ReturnType<typeof createAppQueryClient> } {
+  const client = new ApiClient({
+    getInitData: () => TEST_INIT_DATA,
+    fetchImpl: server.fetch as typeof fetch,
+  });
+  render(
+    <LampProvider>
+      <TelegramProvider context={telegramFor(OWNER_A)}>
+        <ApiClientProvider client={client}>
+          <QueryClientProvider client={queryClient}>
+            <MemoryRouter initialEntries={[DESK_PATH]}>
+              <DeskScreen
+                offlineEnvironment={{ storage, eventTarget: window }}
+              />
+            </MemoryRouter>
+          </QueryClientProvider>
+        </ApiClientProvider>
+      </TelegramProvider>
+    </LampProvider>,
+  );
+  return { queryClient };
+}
+
+function dropChapterToDrafts(source: HTMLElement): void {
+  mockRect(source, { left: 10, top: 500, width: 300, height: 44 });
+  fireEvent.pointerDown(source, {
+    button: 0,
+    isPrimary: true,
+    pointerId: 1,
+    clientX: 30,
+    clientY: 520,
+  });
+  fireEvent.pointerMove(window, { pointerId: 1, clientX: 60, clientY: 520 });
+  const target = document.querySelector<HTMLElement>('[data-drop="drafts"]');
+  if (target === null) {
+    throw new Error("Нет зоны drafts");
+  }
+  mockRect(target, { left: 0, top: 400, width: 300, height: 80 });
+  fireEvent.pointerMove(window, { pointerId: 1, clientX: 150, clientY: 440 });
+  fireEvent.pointerUp(window, { pointerId: 1, clientX: 150, clientY: 440 });
+}
+
+function dropChapterOnBook(source: HTMLElement, target: HTMLElement): void {
+  mockRect(source, { left: 10, top: 500, width: 300, height: 44 });
+  fireEvent.pointerDown(source, {
+    button: 0,
+    isPrimary: true,
+    pointerId: 1,
+    clientX: 30,
+    clientY: 520,
+  });
+  fireEvent.pointerMove(window, { pointerId: 1, clientX: 60, clientY: 520 });
+  mockRect(target, { left: 0, top: 40, width: 300, height: 52 });
+  fireEvent.pointerMove(window, { pointerId: 1, clientX: 150, clientY: 66 });
+  fireEvent.pointerUp(window, { pointerId: 1, clientX: 150, clientY: 66 });
 }
 
 afterEach(() => {
@@ -913,51 +978,13 @@ describe("DeskOffline: прикрепление и действия главы",
     const server = ActionsServerFake();
     const storage = new InMemoryOutboxStorage();
     const queryClient = createAppQueryClient();
-    const client = new ApiClient({
-      getInitData: () => TEST_INIT_DATA,
-      fetchImpl: server.fetch as typeof fetch,
-    });
-    function SheetHarness({
-      onToast,
-    }: {
-      readonly onToast: (toast: Omit<ToastMessage, "id">) => void;
-    }): ReactNode {
-      const [open, setOpen] = useState(true);
-      return (
-        <DeskOverlayStack renderOverlay={() => null}>
-          <MoveBookSheet
-            open={open}
-            chapterId={ACTION_CHAPTER_A1}
-            currentBookId={ACTION_BOOK_A}
-            onClose={() => {
-              setOpen(false);
-            }}
-            onToast={onToast}
-          />
-        </DeskOverlayStack>
-      );
-    }
-    render(
-      <OfflineTestShell
-        client={client}
-        queryClient={queryClient}
-        storage={storage}
-      >
-        {(pushToast) => <SheetHarness onToast={pushToast} />}
-      </OfflineTestShell>,
-    );
-    const toSheet = await screen.findByRole("button", {
-      name: ACTION_SHEET_TO_SHEET_LABEL,
-    });
+    renderOfflineDesk(server, storage, queryClient);
+    await openBooks();
+    const source = chapterButton(1, "Первая глава");
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
     dispatchOffline();
-    fireEvent.click(toSheet);
+    dropChapterToDrafts(source);
     expect(await screen.findByText(DESK_LOCAL_SAVED_TOAST)).toBeInTheDocument();
-    await waitFor(() => {
-      expect(
-        screen.queryByRole("dialog", { name: MOVE_BOOK_SHEET_TITLE }),
-      ).toBeNull();
-    });
 
     const record = (await storage.list(OWNER_A))[0]!;
     expect(record.kind).toBe("chapterToSheet");
@@ -986,52 +1013,15 @@ describe("DeskOffline: прикрепление и действия главы",
     const server = ActionsServerFake();
     const storage = new InMemoryOutboxStorage();
     const queryClient = createAppQueryClient();
-    const client = new ApiClient({
-      getInitData: () => TEST_INIT_DATA,
-      fetchImpl: server.fetch as typeof fetch,
-    });
-    function SheetHarness({
-      onToast,
-    }: {
-      readonly onToast: (toast: Omit<ToastMessage, "id">) => void;
-    }): ReactNode {
-      const [open, setOpen] = useState(true);
-      return (
-        <DeskOverlayStack renderOverlay={() => null}>
-          <MoveBookSheet
-            open={open}
-            chapterId={ACTION_CHAPTER_A1}
-            currentBookId={ACTION_BOOK_A}
-            onClose={() => {
-              setOpen(false);
-            }}
-            onToast={onToast}
-          />
-        </DeskOverlayStack>
-      );
-    }
-    render(
-      <OfflineTestShell
-        client={client}
-        queryClient={queryClient}
-        storage={storage}
-      >
-        {(pushToast) => <SheetHarness onToast={pushToast} />}
-      </OfflineTestShell>,
-    );
-    fireEvent.click(
-      await screen.findByRole("button", { name: ACTION_SHEET_TO_SHEET_LABEL }),
-    );
-    await waitFor(() => {
-      expect(
-        screen.queryByRole("dialog", { name: MOVE_BOOK_SHEET_TITLE }),
-      ).toBeNull();
+    renderOfflineDesk(server, storage, queryClient);
+    await openBooks();
+    const source = chapterButton(1, "Первая глава");
+    dropChapterToDrafts(source);
+    const undoButton = await screen.findByRole("button", {
+      name: CHAPTER_DROP_TO_SHEET_UNDO_LABEL,
     });
     const operationId = server.lastOperationId ?? "";
     expect(operationId).toMatch(UUID_PATTERN);
-    const undoButton = await screen.findByRole("button", {
-      name: ACTION_SHEET_TO_SHEET_UNDO_LABEL,
-    });
     const undoPath = `/api/operations/${operationId}/undo`;
     server.override = (call) => {
       if (call.method === "POST" && call.path === undoPath) {
@@ -1079,33 +1069,19 @@ describe("DeskOffline: прикрепление и действия главы",
     const server = ActionsServerFake();
     const storage = new InMemoryOutboxStorage();
     const queryClient = createAppQueryClient();
-    const client = new ApiClient({
-      getInitData: () => TEST_INIT_DATA,
-      fetchImpl: server.fetch as typeof fetch,
+    renderOfflineDesk(server, storage, queryClient);
+    await openBooks();
+    const source = chapterButton(1, "Первая глава");
+    const targetHead = await screen.findByText("Вторая книга", {
+      selector: ".desk-book__title",
     });
-    render(
-      <OfflineTestShell
-        client={client}
-        queryClient={queryClient}
-        storage={storage}
-      >
-        {(pushToast) => (
-          <MoveBookSheet
-            open
-            chapterId={ACTION_CHAPTER_A1}
-            currentBookId={ACTION_BOOK_A}
-            onClose={() => undefined}
-            onToast={pushToast}
-          />
-        )}
-      </OfflineTestShell>,
-    );
-    const targetRow = await screen.findByRole("button", {
-      name: /Вторая книга/u,
-    });
+    const targetButton = targetHead.closest("button");
+    if (!(targetButton instanceof HTMLElement)) {
+      throw new Error("Нет заголовка второй книги");
+    }
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
     dispatchOffline();
-    fireEvent.click(targetRow);
+    dropChapterOnBook(source, targetButton);
     expect(await screen.findByText(DESK_LOCAL_SAVED_TOAST)).toBeInTheDocument();
 
     const record = (await storage.list(OWNER_A))[0]!;

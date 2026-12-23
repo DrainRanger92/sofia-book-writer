@@ -3,7 +3,6 @@ import {
   type LongPressTriggerProps,
 } from "../../lib/use-long-press";
 import {
-  DESK_DRAG_LONG_PRESS_MS,
   DESK_DRAG_THRESHOLD_PX,
   type DeskDragKind,
 } from "./dragGeometry";
@@ -13,13 +12,13 @@ export interface UseDeskDragOptions {
   readonly kind: DeskDragKind;
   readonly id: string;
   readonly title?: string | undefined;
-  /** Долгое нажатие 520 мс / правая кнопка / контекстное меню / клавиатура. */
-  readonly onOpen: (trigger: HTMLElement | null) => void;
-  /** Короткий тап/Enter/Space — прежнее основное действие строки. */
+  /** Короткий тап/клик/Enter/Space — прежнее основное действие строки. */
   readonly primaryAction?: (() => void) | undefined;
-  readonly hasPrimaryAction?: boolean | undefined;
   readonly disabled?: boolean | undefined;
-  readonly delayMs?: number | undefined;
+  /** Перетаскивание за ручку порядка: только `ins-before`/`ins-after` в своей книге. */
+  readonly handle?: boolean | undefined;
+  /** Книга главы для ручки порядка. */
+  readonly bookId?: string | null | undefined;
   readonly moveTolerancePx?: number | undefined;
   readonly dragThresholdPx?: number | undefined;
 }
@@ -29,15 +28,15 @@ export interface UseDeskDragResult {
 }
 
 /**
- * Жест строки «Стола»: long-press 520 мс без смещения открывает шторку
- * действий, смещение >8 px переводит в drag через менеджер
- * `DeskDragProvider`, короткий тап сохраняет основное действие, следующий
- * `click` после drag/long-press подавляется. Для тач-указателя drag стартует
- * после короткого удержания 150–250 мс (`TOUCH_DRAG_HOLD_MS`) и смещения
- * >8 px, чтобы быстрый свайп оставался нативной прокруткой; при активном
- * touch-drag прокрутка подавляется non-passive `touchmove`. Вне провайдера
- * (изолированные компонентные тесты) остаётся прежнее поведение long-press
- * без drag.
+ * Жест строки «Стола»: смещение указателя >8 px переводит в drag через
+ * менеджер `DeskDragProvider`, короткий тап/клик/Enter/Space сохраняет
+ * основное действие, следующий `click` после drag подавляется. Для
+ * тач-указателя drag стартует после короткого удержания 150–250 мс
+ * (`TOUCH_DRAG_HOLD_MS`) и смещения >8 px, чтобы быстрый свайп оставался
+ * нативной прокруткой; при активном touch-drag прокрутка подавляется
+ * non-passive `touchmove`. Меню/шторки по удержанию, контекстному меню и
+ * клавиатуре не открываются. Вне провайдера (изолированные компонентные
+ * тесты) остаётся только основное действие.
  */
 export function useDeskDrag(options: UseDeskDragOptions): UseDeskDragResult {
   const controller = useDeskDragController();
@@ -45,21 +44,17 @@ export function useDeskDrag(options: UseDeskDragOptions): UseDeskDragResult {
     kind,
     id,
     title,
-    onOpen,
     primaryAction,
-    hasPrimaryAction,
     disabled,
-    delayMs,
+    handle,
+    bookId,
     moveTolerancePx,
     dragThresholdPx,
   } = options;
 
   const { triggerProps } = useLongPress({
-    onOpen,
     primaryAction,
-    hasPrimaryAction,
     disabled,
-    delayMs: delayMs ?? DESK_DRAG_LONG_PRESS_MS,
     moveTolerancePx: moveTolerancePx ?? DESK_DRAG_THRESHOLD_PX,
     dragThresholdPx: dragThresholdPx ?? DESK_DRAG_THRESHOLD_PX,
     onDragStart:
@@ -67,7 +62,7 @@ export function useDeskDrag(options: UseDeskDragOptions): UseDeskDragResult {
         ? undefined
         : (info) => {
             controller.startDrag(
-              { kind, id, title },
+              { kind, id, title, handle, bookId },
               info.trigger,
               info.clientX,
               info.clientY,

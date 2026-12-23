@@ -81,6 +81,25 @@ export {
   deskBookMetaLabel,
 } from "./BookList";
 export type { BookListBook, BookListProps } from "./BookList";
+export {
+  BOOK_RENAME_FAILED_MESSAGE,
+  BOOK_RENAME_INPUT_LABEL,
+  CHAPTER_RENAME_FAILED_MESSAGE,
+  CHAPTER_RENAME_INPUT_LABEL,
+  SHEET_RENAME_FAILED_MESSAGE,
+  SHEET_RENAME_INPUT_LABEL,
+  InlineRenameField,
+  bookRenameLabel,
+  chapterRenameLabel,
+  sheetRenameLabel,
+  useInlineRename,
+} from "./InlineRename";
+export type {
+  InlineRenameController,
+  InlineRenameFieldProps,
+  InlineRenameInputProps,
+  InlineRenameOptions,
+} from "./InlineRename";
 export { DeskBooks } from "./DeskBooks";
 export type { DeskBooksProps } from "./DeskBooks";
 export {
@@ -386,65 +405,24 @@ export {
 export type { AiEditOverlayProps, PushAiEditToast } from "./AiEditOverlay";
 export { applyAiEditedChapter } from "./chapterCache";
 export {
-  ACTION_SHEET_CANCEL_LABEL,
-  ACTION_SHEET_DELETE_BOOK_FAILED_MESSAGE,
-  ACTION_SHEET_DELETE_CHAPTER_FAILED_MESSAGE,
-  ACTION_SHEET_DELETE_LABEL,
-  ACTION_SHEET_DELETE_SHEET_FAILED_MESSAGE,
-  ACTION_SHEET_DELETED_TOAST,
-  ACTION_SHEET_MOVE_BOOK_LABEL,
-  ACTION_SHEET_MOVE_DOWN_EDGE_TOAST,
-  ACTION_SHEET_MOVE_DOWN_LABEL,
-  ACTION_SHEET_MOVE_DOWN_TOAST,
-  ACTION_SHEET_MOVE_FAILED_MESSAGE,
-  ACTION_SHEET_MOVE_UP_EDGE_TOAST,
-  ACTION_SHEET_MOVE_UP_LABEL,
-  ACTION_SHEET_MOVE_UP_TOAST,
-  ACTION_SHEET_NOT_FOUND_MESSAGE,
-  ACTION_SHEET_PLACEHOLDER,
-  ACTION_SHEET_RENAME_BOOK_FAILED_MESSAGE,
-  ACTION_SHEET_RENAME_CHAPTER_FAILED_MESSAGE,
-  ACTION_SHEET_RENAME_SHEET_FAILED_MESSAGE,
-  ACTION_SHEET_SAVED_TOAST,
-  ACTION_SHEET_SAVE_LABEL,
-  ACTION_SHEET_SHARE_LABEL,
-  ACTION_SHEET_TITLE,
-  ActionSheet,
-  actionDeleteConfirmMessage,
-} from "./ActionSheet";
-export type { ActionSheetProps, DeskActionTarget } from "./ActionSheet";
-export {
-  ACTION_SHEET_TO_SHEET_FAILED_MESSAGE,
-  ACTION_SHEET_TO_SHEET_LABEL,
-  ACTION_SHEET_TO_SHEET_TOAST,
-  ACTION_SHEET_TO_SHEET_UNDO_DONE_TOAST,
-  ACTION_SHEET_TO_SHEET_UNDO_FAILED_MESSAGE,
-  ACTION_SHEET_TO_SHEET_UNDO_LABEL,
-  MOVE_BOOK_EMPTY,
-  MOVE_BOOK_LOAD_ERROR,
-  MOVE_BOOK_LOADING,
-  MOVE_BOOK_MOVE_FAILED_MESSAGE,
-  MOVE_BOOK_RETRY_LABEL,
-  MOVE_BOOK_SHEET_TITLE,
-  MoveBookSheet,
-  moveBookToastText,
-} from "./MoveBookSheet";
-export type { MoveBookSheetProps } from "./MoveBookSheet";
-export {
-  applyChapterDeleted,
-  applyChapterMovedToBook,
-  applyChapterReordered,
-  applyChapterToSheetSuccess,
-  applyChapterToSheetUndo,
-} from "./actionCache";
-export {
   CHAPTER_DROP_CANCEL_LABEL,
   CHAPTER_DROP_DELETED_TOAST,
   CHAPTER_DROP_DELETE_FAILED_MESSAGE,
   CHAPTER_DROP_DELETE_LABEL,
   CHAPTER_DROP_FALLBACK_TITLE,
+  CHAPTER_DROP_MOVE_BOOK_FAILED_MESSAGE,
+  CHAPTER_DROP_MOVE_DOWN_TOAST,
+  CHAPTER_DROP_MOVE_FAILED_MESSAGE,
+  CHAPTER_DROP_MOVE_UP_TOAST,
+  CHAPTER_DROP_NOT_FOUND_MESSAGE,
   CHAPTER_DROP_RETRY_LABEL,
+  CHAPTER_DROP_TO_SHEET_FAILED_MESSAGE,
+  CHAPTER_DROP_TO_SHEET_TOAST,
+  CHAPTER_DROP_TO_SHEET_UNDO_DONE_TOAST,
+  CHAPTER_DROP_TO_SHEET_UNDO_FAILED_MESSAGE,
+  CHAPTER_DROP_TO_SHEET_UNDO_LABEL,
   chapterDeleteConfirmMessage,
+  moveBookToastText,
   planChapterReorder,
   useChapterDropActions,
 } from "./chapterDropActions";
@@ -453,6 +431,20 @@ export type {
   ChapterDropActionsOptions,
   ChapterReorderPlan,
 } from "./chapterDropActions";
+export {
+  BOOK_DROP_CANCEL_LABEL,
+  BOOK_DROP_DELETED_TOAST,
+  BOOK_DROP_DELETE_FAILED_MESSAGE,
+  BOOK_DROP_DELETE_LABEL,
+  BOOK_DROP_FALLBACK_TITLE,
+  BOOK_DROP_NOT_FOUND_MESSAGE,
+  bookDeleteConfirmMessage,
+  useBookDropActions,
+} from "./bookDropActions";
+export type {
+  BookDropActions,
+  BookDropActionsOptions,
+} from "./bookDropActions";
 export {
   SEARCH_CHIPS,
   SEARCH_DEBOUNCE_MS,

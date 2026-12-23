@@ -2,10 +2,13 @@
  * Drop-действия главы «Стола» (specs/011-sofia-desk/spec.md FR-7, plan.md
  * §2.7, T-031).
  *
- * - drop на строку главы своей книги (`ins-before`/`ins-after`) переставляет
- *   главу существующим `POST /api/chapters/:chapterId/move` (несколько шагов
- *   по одному, пока порядок не станет целевым); при исходной позиции запросов
- *   нет, при ошибке кэши не меняются, а частичный сбой откатывается обратно;
+ * - перестановка внутри книги (`ins-before`/`ins-after`) доступна только
+ *   ручке порядка (`item.handle === true`, T-003) и идёт существующим
+ *   `POST /api/chapters/:chapterId/move` (несколько шагов по одному, пока
+ *   порядок не станет целевым); тело главы порядок не меняет и `insert` не
+ *   получает; ручка не бросается в корзину/чат/книгу/листы и на чужую книгу;
+ *   при исходной позиции запросов нет, при ошибке кэши не меняются, а
+ *   частичный сбой откатывается обратно;
  * - drop на другую книгу (карточку книги или её главу) вызывает
  *   `POST /api/chapters/:chapterId/move-to-book` с `Idempotency-Key`,
  *   переносит главу в конец и показывает тост «Глава перенесена в «<книга>»»;
@@ -14,7 +17,8 @@
  *   лист в ленту и показывает тост «Глава вернулась в листы» с «Отменить»
  *   (6,5 с), откат идёт через `POST /api/operations/:id/undo`;
  * - drop в корзину открывает подтверждение «Удалить «…»?» с «Отмена»/
- *   «Удалить»; удаление без отката — только после подтверждения.
+ *   «Удалить»; удаление без отката — только после подтверждения;
+ * - drop в «В чат» (`send`) открывает существующую шторку экспорта главы.
  *
  * Повторный drop во время запроса блокируется синхронным guard-ом, ключ
  * идемпотентности переноса/возврата живёт на попытку и переиспользуется при
@@ -44,48 +48,53 @@ import {
 import { describeError, isNotFound } from "../lib/errors";
 import { newIdempotencyKey } from "../lib/uuid";
 import {
-  ACTION_SHEET_CANCEL_LABEL,
-  ACTION_SHEET_DELETE_CHAPTER_FAILED_MESSAGE,
-  ACTION_SHEET_DELETE_LABEL,
-  ACTION_SHEET_DELETED_TOAST,
-  ACTION_SHEET_MOVE_DOWN_TOAST,
-  ACTION_SHEET_MOVE_FAILED_MESSAGE,
-  ACTION_SHEET_MOVE_UP_TOAST,
-  ACTION_SHEET_NOT_FOUND_MESSAGE,
-} from "./ActionSheet";
-import {
   applyChapterDeleted,
   applyChapterMovedToBook,
   applyChapterReordered,
   applyChapterToSheetSuccess,
   applyChapterToSheetUndo,
 } from "./actionCache";
+import {
+  EXPORT_OVERLAY_TITLE,
+  exportChapterOverlayId,
+} from "./ChapterOverlay";
 import type {
   DeskDropResult,
   DeskInsertSide,
 } from "./drag";
 import { isDeskInsertSide } from "./drag";
-import {
-  ACTION_SHEET_TO_SHEET_FAILED_MESSAGE,
-  ACTION_SHEET_TO_SHEET_TOAST,
-  ACTION_SHEET_TO_SHEET_UNDO_DONE_TOAST,
-  ACTION_SHEET_TO_SHEET_UNDO_FAILED_MESSAGE,
-  ACTION_SHEET_TO_SHEET_UNDO_LABEL,
-  MOVE_BOOK_MOVE_FAILED_MESSAGE,
-  MOVE_BOOK_RETRY_LABEL,
-  moveBookToastText,
-} from "./MoveBookSheet";
+import { useDeskOverlays } from "./DeskOverlayStack";
 import { DESK_LOCAL_SAVED_TOAST, useDeskOffline } from "./offline";
 import { runOperationUndo, type PushDeskToast } from "./attachFlow";
 import { DropDeleteConfirm } from "./DropDeleteConfirm";
 
-export const CHAPTER_DROP_RETRY_LABEL = MOVE_BOOK_RETRY_LABEL;
-export const CHAPTER_DROP_DELETE_LABEL = ACTION_SHEET_DELETE_LABEL;
-export const CHAPTER_DROP_CANCEL_LABEL = ACTION_SHEET_CANCEL_LABEL;
-export const CHAPTER_DROP_DELETED_TOAST = ACTION_SHEET_DELETED_TOAST;
+export const CHAPTER_DROP_RETRY_LABEL = "Повторить";
+export const CHAPTER_DROP_DELETE_LABEL = "Удалить";
+export const CHAPTER_DROP_CANCEL_LABEL = "Отмена";
+export const CHAPTER_DROP_DELETED_TOAST = "Удалено";
 export const CHAPTER_DROP_DELETE_FAILED_MESSAGE =
-  ACTION_SHEET_DELETE_CHAPTER_FAILED_MESSAGE;
+  "Не удалось удалить главу. Попробуйте ещё раз.";
 export const CHAPTER_DROP_FALLBACK_TITLE = "Глава";
+export const CHAPTER_DROP_NOT_FOUND_MESSAGE = "Не найдено.";
+export const CHAPTER_DROP_MOVE_FAILED_MESSAGE =
+  "Не удалось переставить главу. Попробуйте ещё раз.";
+export const CHAPTER_DROP_MOVE_UP_TOAST = "Глава поднята выше";
+export const CHAPTER_DROP_MOVE_DOWN_TOAST = "Глава опущена ниже";
+export const CHAPTER_DROP_MOVE_BOOK_FAILED_MESSAGE =
+  "Не удалось перенести главу. Попробуйте ещё раз.";
+export const CHAPTER_DROP_TO_SHEET_FAILED_MESSAGE =
+  "Не удалось вернуть главу листом. Попробуйте ещё раз.";
+export const CHAPTER_DROP_TO_SHEET_TOAST = "Глава вернулась в листы";
+export const CHAPTER_DROP_TO_SHEET_UNDO_DONE_TOAST =
+  "Глава возвращена в книгу";
+export const CHAPTER_DROP_TO_SHEET_UNDO_FAILED_MESSAGE =
+  "Не удалось вернуть главу. Попробуйте ещё раз.";
+export const CHAPTER_DROP_TO_SHEET_UNDO_LABEL = "Отменить";
+
+/** Тост успешного переноса: «Глава перенесена в «<книга>»». */
+export function moveBookToastText(bookTitle: string): string {
+  return `Глава перенесена в «${bookTitle}»`;
+}
 
 /** Текст подтверждения удаления главы после drop в корзину: «Удалить «…»?». */
 export function chapterDeleteConfirmMessage(title: string): string {
@@ -206,6 +215,7 @@ export function useChapterDropActions({
   const chaptersApi = useChaptersApi();
   const attachmentsApi = useAttachmentsApi();
   const queryClient = useQueryClient();
+  const overlays = useDeskOverlays();
   const offline = useDeskOffline();
   const offlineRef = useRef(offline);
   offlineRef.current = offline;
@@ -274,7 +284,7 @@ export function useChapterDropActions({
               notify(
                 {
                   tone: "error",
-                  text: describeError(failure, ACTION_SHEET_MOVE_FAILED_MESSAGE),
+                  text: describeError(failure, CHAPTER_DROP_MOVE_FAILED_MESSAGE),
                 },
               );
               return;
@@ -332,8 +342,8 @@ export function useChapterDropActions({
             notify({
               text:
                 plan.direction === "up"
-                  ? ACTION_SHEET_MOVE_UP_TOAST
-                  : ACTION_SHEET_MOVE_DOWN_TOAST,
+                  ? CHAPTER_DROP_MOVE_UP_TOAST
+                  : CHAPTER_DROP_MOVE_DOWN_TOAST,
             });
           }
         } catch (failure) {
@@ -380,7 +390,7 @@ export function useChapterDropActions({
           }
           notify({
             tone: "error",
-            text: describeError(failure, ACTION_SHEET_MOVE_FAILED_MESSAGE),
+            text: describeError(failure, CHAPTER_DROP_MOVE_FAILED_MESSAGE),
           });
         } finally {
           reorderInFlightRef.current.delete(chapterId);
@@ -441,7 +451,7 @@ export function useChapterDropActions({
         } catch (failure) {
           notify({
             tone: "error",
-            text: describeError(failure, MOVE_BOOK_MOVE_FAILED_MESSAGE),
+            text: describeError(failure, CHAPTER_DROP_MOVE_BOOK_FAILED_MESSAGE),
             actionLabel: CHAPTER_DROP_RETRY_LABEL,
             onAction: () => {
               moveBookAttemptRef.current(chapterId, targetBookId);
@@ -500,8 +510,8 @@ export function useChapterDropActions({
           toSheetKeysRef.current.delete(chapterId);
           applyChapterToSheetSuccess(queryClient, response, chapterId);
           notify({
-            text: ACTION_SHEET_TO_SHEET_TOAST,
-            actionLabel: ACTION_SHEET_TO_SHEET_UNDO_LABEL,
+            text: CHAPTER_DROP_TO_SHEET_TOAST,
+            actionLabel: CHAPTER_DROP_TO_SHEET_UNDO_LABEL,
             durationMs: TOAST_ACTION_DURATION_MS,
             onAction: () => {
               const operationId = response.operationId;
@@ -528,13 +538,13 @@ export function useChapterDropActions({
                     outcome.response,
                     response.text.id,
                   );
-                  notify({ text: ACTION_SHEET_TO_SHEET_UNDO_DONE_TOAST });
+                  notify({ text: CHAPTER_DROP_TO_SHEET_UNDO_DONE_TOAST });
                 } catch (failure) {
                   notify({
                     tone: "error",
                     text: describeError(
                       failure,
-                      ACTION_SHEET_TO_SHEET_UNDO_FAILED_MESSAGE,
+                      CHAPTER_DROP_TO_SHEET_UNDO_FAILED_MESSAGE,
                     ),
                   });
                 } finally {
@@ -548,7 +558,7 @@ export function useChapterDropActions({
             tone: "error",
             text: describeError(
               failure,
-              ACTION_SHEET_TO_SHEET_FAILED_MESSAGE,
+              CHAPTER_DROP_TO_SHEET_FAILED_MESSAGE,
             ),
             actionLabel: CHAPTER_DROP_RETRY_LABEL,
             onAction: () => {
@@ -622,7 +632,7 @@ export function useChapterDropActions({
           setDeleteError(null);
           pushToast({
             tone: "error",
-            text: ACTION_SHEET_NOT_FOUND_MESSAGE,
+            text: CHAPTER_DROP_NOT_FOUND_MESSAGE,
           });
         } else {
           setDeleteError(
@@ -649,8 +659,63 @@ export function useChapterDropActions({
         return;
       }
 
+      if (item.handle === true) {
+        // Ручка порядка: только вставка до/после главы своей книги,
+        // остальные зоны (корзина/чат/книги/листы/облачко/новая книга)
+        // отменяются без действий.
+        if (drop.zone !== "chapter") {
+          return;
+        }
+        const targetId = drop.id?.trim() ?? "";
+        if (targetId === "" || targetId === chapterId) {
+          return;
+        }
+        const insert = drop.insert;
+        if (!isDeskInsertSide(insert)) {
+          return;
+        }
+        const sourceBookId = resolveChapterBookId(
+          queryClient,
+          chapterId,
+          result.source,
+        );
+        const targetBookId = resolveChapterBookId(
+          queryClient,
+          targetId,
+          drop.element,
+        );
+        if (
+          sourceBookId === null ||
+          targetBookId === null ||
+          sourceBookId !== targetBookId
+        ) {
+          return;
+        }
+        reorderChapter(chapterId, sourceBookId, targetId, insert);
+        return;
+      }
+
       if (drop.zone === "drafts") {
         attemptToSheet(chapterId);
+        return;
+      }
+
+      if (drop.zone === "send") {
+        const bookId = resolveChapterBookId(queryClient, chapterId, result.source);
+        if (bookId === null) {
+          return;
+        }
+        const overlayId = exportChapterOverlayId(bookId, chapterId);
+        if (overlays.isOpen(overlayId)) {
+          return;
+        }
+        overlays.open(overlayId, {
+          title: EXPORT_OVERLAY_TITLE,
+          closeKind: "close",
+          ...(result.source !== undefined
+            ? { returnFocus: result.source }
+            : {}),
+        });
         return;
       }
 
@@ -696,7 +761,7 @@ export function useChapterDropActions({
         if (targetBookId === null) {
           notify({
             tone: "error",
-            text: ACTION_SHEET_MOVE_FAILED_MESSAGE,
+            text: CHAPTER_DROP_MOVE_FAILED_MESSAGE,
           });
           return;
         }
@@ -704,14 +769,7 @@ export function useChapterDropActions({
           attemptMoveToBook(chapterId, targetBookId);
           return;
         }
-        const insert = drop.insert;
-        if (!isDeskInsertSide(insert)) {
-          return;
-        }
-        if (sourceBookId === null) {
-          return;
-        }
-        reorderChapter(chapterId, sourceBookId, targetId, insert);
+        // Тело главы порядок не меняет: бросок на главу своей книги — no-op.
         return;
       }
     },
@@ -720,6 +778,7 @@ export function useChapterDropActions({
       attemptToSheet,
       notify,
       openDeleteConfirm,
+      overlays,
       queryClient,
       reorderChapter,
     ],

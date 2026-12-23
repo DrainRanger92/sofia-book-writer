@@ -250,7 +250,7 @@ describe("e2e TMA: диктовка голосом и текстом", () => {
     await user.click(
       document.querySelector<HTMLElement>(".desk-sheets__open")!,
     );
-    const sheet = await screen.findByRole("dialog", { name: "Новая запись" });
+    const sheet = await screen.findByRole("dialog", { name: "Без названия" });
     expect(
       await within(sheet).findByText(
         "Не удалось отформатировать — показываем как сказали.",

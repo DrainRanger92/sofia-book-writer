@@ -129,8 +129,11 @@ describe("ревизия мёртвых legacy-шторок T-007", () => {
     );
     expect(violations).toEqual([]);
 
-    // Живые шторки «Стола» используют DeskSheet, а не legacy BottomSheet.
-    for (const name of ["ActionSheet.tsx", "MoveBookSheet.tsx", "DeskBooks.tsx"]) {
+    // Шторки действий удалены (T-001); живые шторки «Стола» используют DeskSheet.
+    for (const name of ["ActionSheet.tsx", "MoveBookSheet.tsx"]) {
+      expect(existsSync(join(SRC_ROOT, "desk", name)), name).toBe(false);
+    }
+    for (const name of ["DeskBooks.tsx", "DeskSheet.tsx"]) {
       const source = readFileSync(join(SRC_ROOT, "desk", name), "utf8");
       expect(source, name).toContain("DeskSheet");
       expect(source, `${name}: legacy BottomSheet`).not.toMatch(
@@ -139,7 +142,7 @@ describe("ревизия мёртвых legacy-шторок T-007", () => {
     }
   });
 
-  it("скан импортов ловит legacy-пути и не трогает живую desk/ActionSheet", () => {
+  it("скан импортов ловит legacy-пути и не трогает живую desk/DeskSheet", () => {
     const componentsDir = COMPONENTS_DIR;
     const deskDir = join(SRC_ROOT, "desk");
     expect(
@@ -163,7 +166,7 @@ describe("ревизия мёртвых legacy-шторок T-007", () => {
     expect(
       legacyImportViolations(
         join(deskDir, "DeskScreen.tsx"),
-        'import { ActionSheet } from "./ActionSheet";',
+        'import { DeskSheet } from "./DeskSheet";',
       ),
     ).toEqual([]);
     expect(

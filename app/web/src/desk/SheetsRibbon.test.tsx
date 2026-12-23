@@ -24,6 +24,16 @@ import {
   listItemFromDraftDetail,
 } from "../test/drafts-fakes";
 import { DeskOverlayStack } from "./DeskOverlayStack";
+import { DeskDragProvider } from "./drag/DeskDragContext";
+import { TOUCH_DRAG_HOLD_MS } from "../lib/use-long-press";
+import {
+  advanceTimers,
+  beginTouchHold,
+  dragLayer,
+  mockRect,
+  touchDragMove,
+  touchRelease,
+} from "../test/desk-touch-helpers";
 import {
   DESK_SHEET_FAILED_TEXT,
   DESK_SHEET_FALLBACK_TITLE,
@@ -39,6 +49,7 @@ import {
   formatSheetTime,
   groupSheetsByDate,
   sheetDateGroupLabel,
+  sheetRenameLabel,
   sheetTitle,
   sortSheets,
 } from "./SheetsRibbon";
@@ -83,19 +94,21 @@ function RibbonHarness({
 }): ReactNode {
   const [open, setOpen] = useState(initialOpen);
   return (
-    <DeskOverlayStack
-      renderOverlay={(entry) => (
-        <div data-testid="overlay-body" data-overlay-id={entry.id} />
-      )}
-    >
-      <SheetsRibbon
-        open={open}
-        onToggle={() => {
-          setOpen((value) => !value);
-        }}
-      />
-      <output data-testid="server-ref">{server.calls.length}</output>
-    </DeskOverlayStack>
+    <DeskDragProvider>
+      <DeskOverlayStack
+        renderOverlay={(entry) => (
+          <div data-testid="overlay-body" data-overlay-id={entry.id} />
+        )}
+      >
+        <SheetsRibbon
+          open={open}
+          onToggle={() => {
+            setOpen((value) => !value);
+          }}
+        />
+        <output data-testid="server-ref">{server.calls.length}</output>
+      </DeskOverlayStack>
+    </DeskDragProvider>
   );
 }
 
@@ -204,7 +217,7 @@ describe("SheetsRibbon: состав, дословные тексты и сос�
 
     expect(DESK_TRAY_LABEL).toBe("Листы");
     expect(DESK_TRAY_EMPTY).toBe("Листов нет — нажмите микрофон.");
-    expect(DESK_SHEET_FALLBACK_TITLE).toBe("Новая запись");
+    expect(DESK_SHEET_FALLBACK_TITLE).toBe("Без названия");
     expect(DESK_SHEET_FORMATTING).toBe("форматируется…");
     expect(DESK_SHEET_FAILED_TEXT).toBe("не удалось расшифровать");
     expect(DESK_SHEET_RETRY_LABEL).toBe("Повторить");
@@ -322,9 +335,21 @@ describe("SheetsRibbon: состав, дословные тексты и сос�
     expect(
       document.querySelectorAll(".desk-sheets__group-title"),
     ).toHaveLength(1);
+    const openButton = within(cardOf(DRAFT_TEXT_ID_1)).getByRole("button", {
+      name: "Открыть лист «Запись о поезде»",
+    });
+    expect(openButton).toBeInTheDocument();
+    const pencil = within(cardOf(DRAFT_TEXT_ID_1)).getByRole("button", {
+      name: sheetRenameLabel("Запись о поезде"),
+    });
+    expect(pencil).toHaveAttribute("type", "button");
+    expect(pencil.querySelector('svg[data-icon="edit"]')).not.toBeNull();
+    expect(pencil.closest("button")).toBe(pencil);
+    expect(openButton.contains(pencil)).toBe(false);
+    expect(document.querySelector("button button")).toBeNull();
     expect(
-      within(cardOf(DRAFT_TEXT_ID_1)).getByRole("button", {
-        name: "Открыть лист «Запись о поезде»",
+      within(cardOf(DRAFT_TEXT_ID_2)).getByRole("button", {
+        name: sheetRenameLabel(DESK_SHEET_FALLBACK_TITLE),
       }),
     ).toBeInTheDocument();
   });
@@ -358,8 +383,8 @@ describe("SheetsRibbon: группы дат, сортировка и стату�
     expect(sheetDateGroupLabel(yesterday.createdAt, now)).toBe("Вчера");
     expect(sheetDateGroupLabel(older.createdAt, now)).toBe("12 марта");
     expect(formatSheetTime(later.createdAt)).toBe("14:05");
-    expect(sheetTitle({ title: null })).toBe("Новая запись");
-    expect(sheetTitle({ title: "  " })).toBe("Новая запись");
+    expect(sheetTitle({ title: null })).toBe("Без названия");
+    expect(sheetTitle({ title: "  " })).toBe("Без названия");
     expect(sheetTitle({ title: " Поезд " })).toBe("Поезд");
 
     const sorted = sortSheets([earlier, older, yesterday, later]);
@@ -819,6 +844,106 @@ describe("SheetsRibbon: открытие листа и узкий экран", (
     ).toHaveAttribute("data-overlay-id", `sheet:${DRAFT_TEXT_ID_2}`);
   });
 
+  it("карточка листа — drag-источник целиком: удержание с подъёмом, ghost и зоны, а «Повторить» не запускает drag", async () => {
+    const server = new DraftsFakeServer();
+    server.formatResponseStatus = "ready";
+    server.addText({
+      id: DRAFT_TEXT_ID_1,
+      title: "Сбойный лист",
+      rawText: "Сырой текст.",
+      formatStatus: "failed",
+      createdAt: localIso(2020, 0, 11, 10, 0),
+      updatedAt: localIso(2020, 0, 11, 10, 0),
+    });
+    renderRibbon({ server, initialOpen: true });
+    const panel = document.getElementById("sheets")!;
+    expect(await within(panel).findByText("Сбойный лист")).toBeInTheDocument();
+    const card = cardOf(DRAFT_TEXT_ID_1);
+    const openButton = within(card).getByRole("button", {
+      name: "Открыть лист «Сбойный лист»",
+    });
+    expect(openButton).toHaveAttribute("data-drag", "sheet");
+    expect(openButton).toHaveAttribute("data-id", DRAFT_TEXT_ID_1);
+    expect(openButton).toHaveClass("desk-sheets__open", "long-press-target");
+    // У листа нет ручки порядка `⋮⋮`: drag идёт за карточку целиком.
+    expect(card.querySelector("[data-drag-handle]")).toBeNull();
+    expect(card.querySelector(".desk-book__grip")).toBeNull();
+    expect(card.querySelector('[data-icon="drag_indicator"]')).toBeNull();
+    expect(within(openButton).getByText("Сбойный лист")).toHaveClass(
+      "desk-sheets__title",
+    );
+    expect(within(openButton).getByText("Сырой текст.")).toHaveClass(
+      "desk-sheets__text",
+    );
+
+    try {
+      vi.useFakeTimers();
+      mockRect(openButton, { left: 10, top: 400, width: 240, height: 72 });
+      await beginTouchHold(openButton, 30, 420, TOUCH_DRAG_HOLD_MS);
+      expect(openButton).toHaveAttribute("data-lift", "true");
+      expect(openButton).toHaveAttribute("aria-grabbed", "true");
+      expect(dragLayer()).toBeNull();
+      const move = touchDragMove(60, 420);
+      expect(move.touchMoveAllowed).toBe(false);
+      const layer = dragLayer();
+      expect(layer).not.toBeNull();
+      expect(
+        layer?.querySelector('[data-drop="trash"]'),
+      ).toHaveTextContent("удалить");
+      expect(layer?.querySelector('[data-drop="send"]')).toHaveTextContent(
+        "в чат",
+      );
+      const ghost = layer?.querySelector<HTMLElement>(".drag-ghost");
+      expect(ghost).toHaveTextContent("Сбойный лист");
+      expect(ghost).toHaveAttribute("data-lift", "true");
+      touchRelease(60, 420);
+      expect(dragLayer()).toBeNull();
+      expect(openButton).not.toHaveAttribute("data-lift");
+      expect(openButton).not.toHaveAttribute("aria-grabbed");
+
+      // Кнопка «Повторить» — интерактивный элемент карточки: drag не
+      // запускает и обрабатывает собственный клик.
+      const retry = within(card).getByRole("button", { name: "Повторить" });
+      mockRect(retry, { left: 20, top: 480, width: 90, height: 44 });
+      fireEvent.pointerDown(retry, {
+        button: 0,
+        isPrimary: true,
+        pointerId: 2,
+        pointerType: "mouse",
+        clientX: 30,
+        clientY: 490,
+      });
+      fireEvent.pointerMove(window, {
+        pointerId: 2,
+        pointerType: "mouse",
+        clientX: 70,
+        clientY: 490,
+      });
+      expect(dragLayer()).toBeNull();
+      expect(retry).not.toHaveAttribute("data-lift");
+      fireEvent.pointerUp(window, {
+        pointerId: 2,
+        pointerType: "mouse",
+        clientX: 70,
+        clientY: 490,
+      });
+      await advanceTimers(0);
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
+
+    fireEvent.click(
+      within(card).getByRole("button", { name: "Повторить" }),
+    );
+    await waitFor(() => {
+      expect(
+        server.callsTo(`/api/dictation/texts/${DRAFT_TEXT_ID_1}/format`),
+      ).toHaveLength(1);
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("панель 268×до 372 px, sticky-заголовки, две строки и зоны ≥44 px без горизонтальной прокрутки", () => {
     const panel = cssRule(".desk-tray__panel");
     expect(panel).toMatch(/width:\s*268px/u);
@@ -840,6 +965,16 @@ describe("SheetsRibbon: открытие листа и узкий экран", (
     expect(cssRule(".desk-sheets__open")).toMatch(/width:\s*100%/u);
     expect(cssRule(".desk-sheets__open")).toMatch(
       /overflow-wrap:\s*anywhere/u,
+    );
+    expect(cssRule(".desk-sheets__card")).toMatch(/position:\s*relative/u);
+    expect(cssRule(".desk-sheets__rename")).toMatch(
+      /position:\s*absolute/u,
+    );
+    expect(cssRule(".desk-rename-button")).toMatch(
+      /min-width:\s*var\(--tap-min\)/u,
+    );
+    expect(cssRule(".desk-rename-button")).toMatch(
+      /min-height:\s*var\(--tap-min\)/u,
     );
     expect(cssRule(".desk-sheets__title")).toMatch(
       /overflow-wrap:\s*anywhere/u,

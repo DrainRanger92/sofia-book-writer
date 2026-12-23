@@ -235,7 +235,7 @@ describe("DeskScreen: зоны, подсказки и тема", () => {
     const panel = document.getElementById("sheets");
     expect(panel).not.toHaveAttribute("hidden");
     expect(within(panel!).getByText("Запись о поезде")).toBeInTheDocument();
-    expect(within(panel!).getByText("Новая запись")).toBeInTheDocument();
+    expect(within(panel!).getByText("Без названия")).toBeInTheDocument();
   });
 
   it("заполняет слоты офлайн-плашки, тоста и панели подтверждения", async () => {
@@ -761,7 +761,7 @@ describe("DeskScreen: маршрут, мобильные классы и при�
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("перетаскивание главы показывает ins-before/ins-after на строке и очищается по pointerup", async () => {
+  it("перетаскивание главы подсвечивает строку без ins-before/ins-after и очищается по pointerup", async () => {
     const structure = {
       ...SESSION_STRUCTURE_BODY,
       activeChapterId: CHAPTER_A,
@@ -820,24 +820,23 @@ describe("DeskScreen: маршрут, мобильные классы и при�
     expect(document.querySelector('[data-drop="trash"]')).not.toBeNull();
     expect(document.querySelector('[data-drop="send"]')).not.toBeNull();
 
-    // Верхняя половина второй строки — вставка до неё.
+    // Тело главы подсвечивает строку, но не показывает вставку до/после.
     fireEvent.pointerMove(window, {
       clientX: 50,
       clientY: 265,
       pointerId: 1,
     });
-    expect(second).toHaveClass("over", "ins-before");
-    expect(second).not.toHaveClass("ins-after");
+    expect(second).toHaveClass("over");
+    expect(second).not.toHaveClass("ins-before", "ins-after");
     expect(first).not.toHaveClass("over");
 
-    // Нижняя половина — вставка после.
     fireEvent.pointerMove(window, {
       clientX: 50,
       clientY: 300,
       pointerId: 1,
     });
-    expect(second).toHaveClass("over", "ins-after");
-    expect(second).not.toHaveClass("ins-before");
+    expect(second).toHaveClass("over");
+    expect(second).not.toHaveClass("ins-before", "ins-after");
 
     fireEvent.pointerUp(window, {
       clientX: 50,

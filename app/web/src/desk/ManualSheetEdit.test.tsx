@@ -309,8 +309,8 @@ describe("ManualSheetEdit: состав, тексты и открытие из �
       createdAt: CREATED_AT,
       updatedAt: UPDATED_AT,
     });
-    renderManual({ server, openTitle: "Новая запись" });
-    const { manual } = await openManualFromSheet("Новая запись");
+    renderManual({ server, openTitle: "Без названия" });
+    const { manual } = await openManualFromSheet("Без названия");
     expect(
       within(manual).getByText("Лист · 12 марта · 14:05"),
     ).toBeInTheDocument();

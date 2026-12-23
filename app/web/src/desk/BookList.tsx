@@ -1,16 +1,24 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import type {
   ApiBook,
   ApiChapterSummary,
   ChapterStructure,
 } from "@contracts";
 import { ErrorState, Icon, Loading } from "../components";
+import { validateChapterTitle } from "../lib/validation";
 import { chaptersLabel, wordsLabel } from "../lib/words";
 import {
   DESK_DRAG_LONG_PRESS_MS,
   DESK_DRAG_THRESHOLD_PX,
 } from "./drag/dragGeometry";
 import { useDeskDrag } from "./drag/useDeskDrag";
+import {
+  CHAPTER_RENAME_FAILED_MESSAGE,
+  CHAPTER_RENAME_INPUT_LABEL,
+  InlineRenameField,
+  chapterRenameLabel,
+  useInlineRename,
+} from "./InlineRename";
 
 /**
  * Список книг и глав «Стола» (`#booklist`, specs/011-sofia-desk/spec.md FR-3,
@@ -18,14 +26,15 @@ import { useDeskDrag } from "./drag/useDeskDrag";
  *
  * Презентационный компонент без API: sticky-заголовок «Книги и главы» и
  * «свернуть ▴», карточки книг с метой «<N глав> · <M слов>» или «пока без
- * глав», шевроном `▾` и раскрывающимися плоскими строками глав (ручка-SVG
- * `drag_indicator`, «1. Название», «<N слов>», шеврон `›`), «＋ Новая глава»
- * внизу открытой книги и «＋ Новая книга» под всеми книгами.
+ * глав», шевроном `▾` и раскрывающимися плоскими строками глав (отдельная
+ * кнопка-ручка `drag_indicator` «Переставить главу «…»» вне кнопки-тела,
+ * «1. Название», «<N слов>», шеврон `›`), «＋ Новая глава» внизу открытой
+ * книги и «＋ Новая книга» под всеми книгами. Ручка переставляет порядок
+ * только в своей книге; тело строки остаётся drag-источником переноса.
  *
- * Короткий тап/Enter/Space по книге раскрывает или сворачивает её, по главе —
- * открывает главу (активацию и переход выполняет контейнер). Долгое нажатие
- * 520 мс без смещения больше 8 px, правая кнопка/контекстное меню, «Меню» и
- * Shift+F10 открывают шторку действий (`ActionSheet`) через колбэки. На
+ * Короткий тап/клик/Enter/Space по книге раскрывает или сворачивает её, по
+ * главе — открывает главу (активацию и переход выполняет контейнер). Меню и
+ * шторок действий нет: все действия выполняются перетаскиванием. На
  * тач-устройствах `useDeskDrag`/`useLongPress` начинает drag после короткого
  * удержания 200 мс и смещения >8 px, оставляя быстрый свайп прокруткой списка.
  */
@@ -37,10 +46,16 @@ export const DESK_BOOK_EMPTY_META = "пока без глав";
 export const DESK_BOOK_ADD_CHAPTER = "＋ Новая глава";
 export const DESK_BOOK_ADD_BOOK = "＋ Новая книга";
 export const DESK_BOOK_NOT_FOUND_MESSAGE = "Книга не найдена среди ваших книг.";
+export { chapterRenameLabel } from "./InlineRename";
 
-/** Долгое нажатие списка книг/глав: 520 мс без смещения (FR-3, §7). */
+/** Доступное имя кнопки-ручки порядка главы: «Переставить главу «…»». */
+export function chapterReorderHandleLabel(title: string): string {
+  return `Переставить главу «${title}»`;
+}
+
+/** Исторический порог удержания списка книг/глав (меню по нему не открывается). */
 export const DESK_LONG_PRESS_MS = DESK_DRAG_LONG_PRESS_MS;
-/** Смещение указателя, после которого удержание отменяется (порог drag 8 px). */
+/** Смещение указателя, после которого жест считается drag (порог 8 px). */
 export const DESK_LONG_PRESS_MOVE_PX = DESK_DRAG_THRESHOLD_PX;
 
 /** Мета книги: «<N глав> · <M слов>», а для книги без глав — «пока без глав». */
@@ -73,18 +88,13 @@ export interface BookListProps {
   readonly onCollapse: () => void;
   readonly disabled: boolean;
   readonly onToggleBook: (bookId: string) => void;
-  readonly onOpenBookActions: (
-    book: ApiBook,
-    trigger: HTMLElement | null,
-  ) => void;
   readonly onOpenChapter: (book: ApiBook, chapter: ApiChapterSummary) => void;
-  readonly onOpenChapterActions: (
-    book: ApiBook,
-    chapter: ApiChapterSummary,
-    trigger: HTMLElement | null,
-  ) => void;
   readonly onAddChapter: (book: ApiBook) => void;
   readonly onAddBook: () => void;
+  /** Переименование главы в строке раскрытой книги (выполняет контейнер). */
+  readonly onRenameChapter?:
+    | ((bookId: string, chapterId: string, title: string) => Promise<void>)
+    | undefined;
 }
 
 export function BookList({
@@ -95,11 +105,10 @@ export function BookList({
   onCollapse,
   disabled,
   onToggleBook,
-  onOpenBookActions,
   onOpenChapter,
-  onOpenChapterActions,
   onAddChapter,
   onAddBook,
+  onRenameChapter,
 }: BookListProps): ReactNode {
   return (
     <>
@@ -127,10 +136,9 @@ export function BookList({
                 entry={entry}
                 disabled={disabled}
                 onToggleBook={onToggleBook}
-                onOpenBookActions={onOpenBookActions}
                 onOpenChapter={onOpenChapter}
-                onOpenChapterActions={onOpenChapterActions}
                 onAddChapter={onAddChapter}
+                onRenameChapter={onRenameChapter}
               />
             ))}
           </ul>
@@ -153,36 +161,26 @@ interface BookCardProps {
   readonly entry: BookListBook;
   readonly disabled: boolean;
   readonly onToggleBook: (bookId: string) => void;
-  readonly onOpenBookActions: (
-    book: ApiBook,
-    trigger: HTMLElement | null,
-  ) => void;
   readonly onOpenChapter: (book: ApiBook, chapter: ApiChapterSummary) => void;
-  readonly onOpenChapterActions: (
-    book: ApiBook,
-    chapter: ApiChapterSummary,
-    trigger: HTMLElement | null,
-  ) => void;
   readonly onAddChapter: (book: ApiBook) => void;
+  readonly onRenameChapter?:
+    | ((bookId: string, chapterId: string, title: string) => Promise<void>)
+    | undefined;
 }
 
 function BookCard({
   entry,
   disabled,
   onToggleBook,
-  onOpenBookActions,
   onOpenChapter,
-  onOpenChapterActions,
   onAddChapter,
+  onRenameChapter,
 }: BookCardProps): ReactNode {
   const { book, open, structure } = entry;
   const { triggerProps } = useDeskDrag({
     kind: "book",
     id: book.id,
     title: book.title,
-    onOpen: (trigger) => {
-      onOpenBookActions(book, trigger);
-    },
     primaryAction: () => {
       onToggleBook(book.id);
     },
@@ -231,7 +229,7 @@ function BookCard({
                 chapter={chapter}
                 disabled={disabled}
                 onOpenChapter={onOpenChapter}
-                onOpenChapterActions={onOpenChapterActions}
+                onRenameChapter={onRenameChapter}
               />
             ))}
           </ol>
@@ -291,11 +289,9 @@ interface ChapterRowProps {
   readonly chapter: ApiChapterSummary;
   readonly disabled: boolean;
   readonly onOpenChapter: (book: ApiBook, chapter: ApiChapterSummary) => void;
-  readonly onOpenChapterActions: (
-    book: ApiBook,
-    chapter: ApiChapterSummary,
-    trigger: HTMLElement | null,
-  ) => void;
+  readonly onRenameChapter?:
+    | ((bookId: string, chapterId: string, title: string) => Promise<void>)
+    | undefined;
 }
 
 function ChapterRow({
@@ -303,18 +299,34 @@ function ChapterRow({
   chapter,
   disabled,
   onOpenChapter,
-  onOpenChapterActions,
+  onRenameChapter,
 }: ChapterRowProps): ReactNode {
+  const chapterButtonRef = useRef<HTMLButtonElement | null>(null);
+  const rename = useInlineRename({
+    title: chapter.title,
+    validate: validateChapterTitle,
+    onSave: (value) =>
+      onRenameChapter !== undefined
+        ? onRenameChapter(book.id, chapter.id, value)
+        : Promise.resolve(),
+    fallbackError: CHAPTER_RENAME_FAILED_MESSAGE,
+    returnFocusRef: chapterButtonRef,
+  });
   const { triggerProps } = useDeskDrag({
     kind: "chapter",
     id: chapter.id,
     title: chapter.title,
-    onOpen: (trigger) => {
-      onOpenChapterActions(book, chapter, trigger);
-    },
     primaryAction: () => {
       onOpenChapter(book, chapter);
     },
+    disabled,
+  });
+  const { triggerProps: handleTriggerProps } = useDeskDrag({
+    kind: "chapter",
+    id: chapter.id,
+    title: chapter.title,
+    handle: true,
+    bookId: book.id,
     disabled,
   });
 
@@ -322,32 +334,72 @@ function ChapterRow({
     <li className="desk-booklist__chapter-row">
       <button
         type="button"
-        className="desk-book__chapter long-press-target"
-        aria-label={`${chapter.position + 1}. ${chapter.title}`}
-        data-chapter-id={chapter.id}
-        data-drag="chapter"
-        data-id={chapter.id}
-        data-drop="chapter"
+        className="desk-book__grip-button long-press-target"
+        aria-label={chapterReorderHandleLabel(chapter.title)}
+        data-drag-handle="chapter"
         disabled={disabled}
-        {...triggerProps}
-        onClick={() => {
-          onOpenChapter(book, chapter);
-        }}
+        {...handleTriggerProps}
       >
         <Icon name="drag_indicator" className="desk-book__grip" />
-        <span className="desk-book__chapter-name">
+      </button>
+      {rename.editing ? (
+        <div className="desk-book__chapter desk-book__chapter--editing">
           <span className="desk-book__chapter-num">
             {`${chapter.position + 1}.`}
-          </span>{" "}
-          <span className="desk-book__chapter-title">{chapter.title}</span>
-        </span>
-        <span className="desk-book__chapter-words">
-          {wordsLabel(chapter.wordCount)}
-        </span>
-        <span className="desk-book__chapter-chev" aria-hidden="true">
-          ›
-        </span>
-      </button>
+          </span>
+          <InlineRenameField
+            rename={rename}
+            label={CHAPTER_RENAME_INPUT_LABEL}
+            className="desk-book__chapter-rename-field"
+          />
+        </div>
+      ) : (
+        <button
+          ref={chapterButtonRef}
+          type="button"
+          className="desk-book__chapter long-press-target"
+          aria-label={`${chapter.position + 1}. ${chapter.title}`}
+          data-chapter-id={chapter.id}
+          data-drag="chapter"
+          data-id={chapter.id}
+          data-drop="chapter"
+          disabled={disabled}
+          {...triggerProps}
+          onClick={() => {
+            onOpenChapter(book, chapter);
+          }}
+        >
+          <span className="desk-book__chapter-name">
+            <span className="desk-book__chapter-num">
+              {`${chapter.position + 1}.`}
+            </span>{" "}
+            <span className="desk-book__chapter-title">{chapter.title}</span>
+          </span>
+          <span className="desk-book__chapter-words">
+            {wordsLabel(chapter.wordCount)}
+          </span>
+          <span className="desk-book__chapter-chev" aria-hidden="true">
+            ›
+          </span>
+        </button>
+      )}
+      {!rename.editing ? (
+        <button
+          type="button"
+          className="desk-rename-button desk-book__chapter-rename"
+          aria-label={chapterRenameLabel(chapter.title)}
+          disabled={disabled}
+          onPointerDown={(event) => {
+            event.stopPropagation();
+          }}
+          onClick={(event) => {
+            event.stopPropagation();
+            rename.start();
+          }}
+        >
+          <Icon name="edit" />
+        </button>
+      ) : null}
     </li>
   );
 }

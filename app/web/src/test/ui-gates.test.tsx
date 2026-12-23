@@ -82,7 +82,7 @@ const SCREENS: readonly ScreenGate[] = [
       "показывает загрузку GET /api/books",
       "показывает ошибку GET /api/books с повтором",
       "создаёт книгу через форму",
-      "удаляет книгу только после подтверждения",
+      "удаляет книгу drag-броском в корзину только после подтверждения",
     ],
   },
   {
@@ -195,22 +195,6 @@ const SCREENS: readonly ScreenGate[] = [
     ],
   },
   {
-    name: "Шторка действий и перенос главы",
-    components: [
-      { module: "desk/ActionSheet.tsx", component: "ActionSheet" },
-      { module: "desk/MoveBookSheet.tsx", component: "MoveBookSheet" },
-    ],
-    tests: ["desk/ActionSheet.test.tsx", "desk/MoveBookSheet.test.tsx"],
-    states: [
-      "для книги: поле названия, «Сохранить»/«Отправить в чат»",
-      "для главы: ряд «Выше»/«Ниже»/«В книгу…»",
-      "показывает «Перенести главу в книгу»",
-      "без других книг показывает «Других книг нет — создайте книгу на столе.»",
-      "показывает загрузку и ошибку списка с повтором",
-      "Escape/фон/«✕» закрывают шторку",
-    ],
-  },
-  {
     name: "Прикрепление листа",
     components: [{ module: "desk/AttachPicker.tsx", component: "AttachPicker" }],
     tests: ["desk/AttachPicker.test.tsx"],
@@ -258,7 +242,7 @@ const SCREENS: readonly ScreenGate[] = [
       "drop на строку главы дописывает текст",
       "drop на другую книгу вызывает move-to-book",
       "drop на ленту «Листы» вызывает to-sheet",
-      "действия главы доступны в шторке",
+      "контекстное меню",
     ],
   },
   {
@@ -288,7 +272,6 @@ const SCREEN_NAMES = [
   "Ручная правка главы и абзаца",
   "ИИ-правка главы",
   "Экспорт",
-  "Шторка действий и перенос главы",
   "Прикрепление листа",
   "Поиск",
   "Офлайн и drag-альтернативы",
@@ -687,12 +670,16 @@ describe("initData и ownerId не утекают в DOM и консоль на 
     assertClean("экспорт");
 
     renderGate("/toc");
-    fireEvent.contextMenu(
-      await screen.findByRole("button", { name: "1. Первая глава" }),
-      { button: 2 },
+    const chapterRow = await screen.findByRole("button", {
+      name: "1. Первая глава",
+    });
+    fireEvent.contextMenu(chapterRow, { button: 2 });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "＋ Новая книга" }),
     );
-    await screen.findByRole("dialog", { name: "Название и действия" });
-    assertClean("действия");
+    await screen.findByRole("dialog", { name: "Новая книга" });
+    assertClean("новая книга");
 
     renderGate(`/sheets/${DRAFT_ID}/edit`);
     await screen.findByRole("dialog", { name: "Правка листа" });
@@ -1017,28 +1004,7 @@ describe("состав «Стола» и оверлеев по макету и d
     expectNoForbidden(dialog);
   });
 
-  it("шторка действий, перенос главы и выбор главы показывают свои поля и кнопки", async () => {
-    renderGate("/toc");
-    const chapterRow = await screen.findByRole("button", { name: "1. Первая глава" });
-    fireEvent.contextMenu(chapterRow, { button: 2 });
-    const actions = await screen.findByRole("dialog", { name: "Название и действия" });
-    expect(within(actions).getByLabelText("Название")).toHaveValue("Первая глава");
-    for (const label of ["Сохранить", "Отправить в чат", "Выше", "Ниже", "В книгу…", "Удалить"]) {
-      expect(within(actions).getByRole("button", { name: label })).toBeInTheDocument();
-    }
-    expect(
-      within(actions).queryByRole("button", { name: "Вернуть в листы" }),
-    ).toBeNull();
-    fireEvent.click(within(actions).getByRole("button", { name: "В книгу…" }));
-    const move = await screen.findByRole("dialog", { name: "Перенести главу в книгу" });
-    expect(await within(move).findByText("Вторая книга")).toBeInTheDocument();
-    expect(within(move).getByText("пока без глав")).toBeInTheDocument();
-    const toSheet = within(move).getByRole("button", { name: "Вернуть в листы" });
-    expect(toSheet).toBeEnabled();
-    expect(toSheet).toHaveClass("desk-button", "desk-button--ghost");
-    expectNoForbidden(move);
-
-    cleanup();
+  it("выбор главы и форма новой книги показывают свои поля и кнопки", async () => {
     renderGate("/drafts");
     const sheetOpen = await screen.findByRole("button", { name: "Открыть лист «Поезд»" });
     fireEvent.click(sheetOpen);
@@ -1051,6 +1017,17 @@ describe("состав «Стола» и оверлеев по макету и d
     expect(await within(picker).findByRole("button", { name: /Первая глава/u })).toBeInTheDocument();
     expect(within(picker).getByText("＋ Новая глава в «Тихая книга»")).toBeInTheDocument();
     expectNoForbidden(picker);
+
+    cleanup();
+    renderGate("/toc");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "＋ Новая книга" }),
+    );
+    const form = await screen.findByRole("dialog", { name: "Новая книга" });
+    expect(within(form).getByLabelText("Название книги")).toBeInTheDocument();
+    expect(within(form).getByRole("button", { name: "Создать" })).toBeInTheDocument();
+    expect(within(form).getByRole("button", { name: "Отмена" })).toBeInTheDocument();
+    expectNoForbidden(form);
   });
 
   it("фокус удерживается в диалоге и возвращается на кнопку-триггер", async () => {

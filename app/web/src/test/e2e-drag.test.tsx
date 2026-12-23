@@ -1,9 +1,9 @@
 /**
- * e2e TMA «Стол»: перетаскивание листа на главу и доступные без drag
- * альтернативы на настоящем HTTP API (specs/011-sofia-desk, T-023, T-029,
- * T-030, T-034, WCAG 2.5.7).
+ * e2e TMA «Стол»: перетаскивание листа на главу на настоящем HTTP API
+ * (specs/011-sofia-desk, T-023, T-029, T-030, T-034; 013/T-001 — без шторки
+ * действий и long-press-меню).
  */
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChapterTextResponse, NoteResponse } from "@contracts";
@@ -95,7 +95,7 @@ async function setChapterText(
 }
 
 describe("e2e TMA: drag листа и альтернативы без перетаскивания", () => {
-  it("перетаскивает лист на строку главы, дописывает текст и оставляет доступной шторку действий", async () => {
+  it("перетаскивает лист на строку главы, дописывает текст и не открывает шторку действий по меню", async () => {
     const f = fixture();
     const user = userEvent.setup();
     const book = await createBookViaApi(f.aliceClient, BOOK_TITLE);
@@ -120,7 +120,7 @@ describe("e2e TMA: drag листа и альтернативы без перет
     const view = openTma({ fixture: f, initialEntries: [PATHS.toc] });
     await screen.findByRole("main", { name: "Стол" });
     const chapterButton = await screen.findByRole("button", {
-      name: new RegExp(CHAPTER_TITLE, "u"),
+      name: `1. ${CHAPTER_TITLE}`,
     });
 
     // Открываем ленту «Листы» поверх списка книг и перетаскиваем карточку
@@ -148,8 +148,8 @@ describe("e2e TMA: drag листа и альтернативы без перет
     expect(remaining.items.map((item) => item.id)).not.toContain(note.text.id);
     expect(remaining.items.map((item) => item.id)).toContain(secondNote.text.id);
 
-    // После drop доступна та же операция без перетаскивания: открытая
-    // шторка действий листа/главы и кнопка «Прикрепить к книге или главе…».
+    // После drop шторка действий по контекстному меню не открывается; те же
+    // действия остаются в оверлее листа.
     await view.router.navigate(PATHS.drafts);
     await waitFor(() => {
       expect(screen.getByText("Второй лист для альтернативы.", { selector: ".desk-sheets__text" })).toBeInTheDocument();
@@ -157,17 +157,17 @@ describe("e2e TMA: drag листа и альтернативы без перет
     const secondCard = document
       .querySelector<HTMLElement>(".desk-sheets__open")!;
     fireEvent.contextMenu(secondCard, { button: 2 });
-    const actions = await screen.findByRole("dialog", {
-      name: "Название и действия",
-    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await user.click(secondCard);
+    const sheet = await screen.findByRole("dialog");
     expect(
-      actions.querySelector('input[aria-label="Название"]'),
-    ).not.toBeNull();
+      await within(sheet).findByRole("button", {
+        name: "Прикрепить к книге или главе…",
+      }),
+    ).toBeInTheDocument();
     expect(
-      Array.from(actions.querySelectorAll("button")).some(
-        (button) => button.textContent === "Отправить в чат",
-      ),
-    ).toBe(true);
+      within(sheet).getByRole("button", { name: "Отправить в чат" }),
+    ).toBeInTheDocument();
 
     expectCleanLogs(
       f,

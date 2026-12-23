@@ -38,16 +38,11 @@ function createSwipeTelegram(
   return { context, disable, enable };
 }
 
-interface DragRowProps {
-  readonly onOpen?: (trigger: HTMLElement | null) => void;
-}
-
-function DragRow({ onOpen = vi.fn() }: DragRowProps): ReactNode {
+function DragRow(): ReactNode {
   const { triggerProps } = useDeskDrag({
     kind: "chapter",
     id: "ch-1",
     title: "Глава 1",
-    onOpen,
   });
   return (
     <button

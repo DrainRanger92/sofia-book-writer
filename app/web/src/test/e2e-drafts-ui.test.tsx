@@ -1,7 +1,7 @@
 /**
- * e2e TMA (009/T-017, T-033): «Листы» «Стола» на настоящем HTTP API —
- * серверный поиск `/api/search?q=`, переименование листа через шторку
- * действий (`PATCH /api/dictation/texts/:id`), оверлей листа с вариантами
+ * e2e TMA (009/T-017, T-033, 013/T-005): «Листы» «Стола» на настоящем HTTP
+ * API — серверный поиск `/api/search?q=`, переименование листа карандашом
+ * (`PATCH /api/dictation/texts/:id`), оверлей листа с вариантами
  * «Отформатировал»/«Как сказал», ручная правка текста
  * (`PATCH /api/dictation/texts/:id/text`), прикрепление к главе и удаление с
  * подтверждением.
@@ -70,7 +70,7 @@ async function openSheetCard(
 }
 
 describe("e2e TMA: «Листы» — поиск, название, правка, прикрепление и удаление", () => {
-  it("ищет на сервере, переименовывает, правит текст, прикрепляет вариант и удаляет лист", async () => {
+  it("ищет на сервере, правит текст, прикрепляет вариант и удаляет лист", async () => {
     const f = fixture();
     const user = userEvent.setup();
     const { chapterId } = await seedBookWithChapter(
@@ -136,39 +136,55 @@ describe("e2e TMA: «Листы» — поиск, название, правка
       expect(document.querySelectorAll(".desk-sheets__item")).toHaveLength(3);
     });
 
-    // Переименование листа через шторку действий (PATCH без Idempotency-Key).
+    // Шторки действий больше нет: контекстное меню не переименовывает лист.
     const firstCard = sheetCardByText(RAW_FORMATTED);
     fireEvent.contextMenu(
       firstCard.querySelector<HTMLElement>(".desk-sheets__open")!,
       { button: 2 },
     );
-    const actions = await screen.findByRole("dialog", {
-      name: "Название и действия",
-    });
-    const titleInput = within(actions).getByLabelText("Название");
-    expect(titleInput).toHaveValue("");
-    await user.type(titleInput, RENAMED_TITLE);
-    await user.click(within(actions).getByRole("button", { name: "Сохранить" }));
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog", { name: "Название и действия" })).toBeNull();
-    });
-    await waitFor(() => {
-      expect(
-        requests.some(
-          (entry) =>
-            entry.method === "PATCH" &&
-            entry.path === `/api/dictation/texts/${formatted.text.id}` &&
-            entry.status === 200,
-        ),
-      ).toBe(true);
-    });
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(
       (await dictationTextDetail(f.aliceClient, formatted.text.id)).text.title,
-    ).toBe(RENAMED_TITLE);
+    ).toBeNull();
 
-    // Оверлей листа: заголовок из названия, сегмент вариантов и текст.
+    // Переименование листа карандашом в карточке: PATCH /api/dictation/texts/:id.
     await user.click(
-      await screen.findByRole("button", { name: `Открыть лист «${RENAMED_TITLE}»` }),
+      within(firstCard).getByRole("button", {
+        name: "Переименовать лист «Без названия»",
+      }),
+    );
+    const renameInput = await within(firstCard).findByRole("textbox", {
+      name: "Название листа",
+    });
+    await user.type(renameInput, RENAMED_TITLE);
+    fireEvent.keyDown(renameInput, { key: "Enter" });
+    await waitFor(() => {
+      expect(
+        within(firstCard).getByText(RENAMED_TITLE, {
+          selector: ".desk-sheets__title",
+        }),
+      ).toBeInTheDocument();
+    });
+    await waitFor(async () => {
+      expect(
+        (await dictationTextDetail(f.aliceClient, formatted.text.id)).text
+          .title,
+      ).toBe(RENAMED_TITLE);
+    });
+    expect(
+      requests.some(
+        (entry) =>
+          entry.method === "PATCH" &&
+          entry.path === `/api/dictation/texts/${formatted.text.id}` &&
+          entry.status === 200,
+      ),
+    ).toBe(true);
+
+    // Оверлей листа: название из карточки, сегмент вариантов и текст.
+    await user.click(
+      await within(firstCard).findByRole("button", {
+        name: `Открыть лист «${RENAMED_TITLE}»`,
+      }),
     );
     const firstSheet = await screen.findByRole("dialog", { name: RENAMED_TITLE });
     expect(
@@ -258,7 +274,7 @@ describe("e2e TMA: «Листы» — поиск, название, правка
           entry.status === 200,
       ),
     ).toBe(true);
-    const returnedSheet = await screen.findByRole("dialog", { name: "Новая запись" });
+    const returnedSheet = await screen.findByRole("dialog", { name: "Без названия" });
     await waitFor(() => {
       expect(returnedSheet.querySelector(".sheet-overlay__text")).toHaveTextContent(
         EDITED_RAW,
@@ -313,7 +329,7 @@ describe("e2e TMA: «Листы» — поиск, название, правка
       await within(thirdSheet).findByRole("button", { name: "Удалить" }),
     );
     const confirm = await screen.findByRole("group", {
-      name: "Удалить лист «Новая запись»?",
+      name: "Удалить лист «Без названия»?",
     });
     await user.click(within(confirm).getByRole("button", { name: "Удалить" }));
     await waitFor(() => {

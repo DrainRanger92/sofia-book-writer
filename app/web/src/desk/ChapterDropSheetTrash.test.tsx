@@ -31,6 +31,9 @@ import {
   UNAVAILABLE,
   UUID_PATTERN,
   chapterButton,
+  chapterHandleButton,
+  dropChapterHandleOnForbiddenRect,
+  dropChapterOnChapter,
   dropChapterOnRect,
   findServerChapter,
   makeServer,
@@ -39,24 +42,16 @@ import {
   seedChapterCache,
   serverChapters,
 } from "../test/chapter-drop-helpers";
+import { EXPORT_OVERLAY_TITLE } from "./ChapterOverlay";
 import {
-  ACTION_SHEET_CANCEL_LABEL,
-  ACTION_SHEET_DELETE_LABEL,
-  ACTION_SHEET_DELETED_TOAST,
-  ACTION_SHEET_MOVE_BOOK_LABEL,
-  ACTION_SHEET_MOVE_DOWN_LABEL,
-  ACTION_SHEET_MOVE_UP_LABEL,
-  ACTION_SHEET_NOT_FOUND_MESSAGE,
-  ACTION_SHEET_TITLE,
-} from "./ActionSheet";
-import {
-  ACTION_SHEET_TO_SHEET_LABEL,
-  ACTION_SHEET_TO_SHEET_TOAST,
-  ACTION_SHEET_TO_SHEET_UNDO_DONE_TOAST,
-  ACTION_SHEET_TO_SHEET_UNDO_LABEL,
-} from "./MoveBookSheet";
-import {
+  CHAPTER_DROP_CANCEL_LABEL,
+  CHAPTER_DROP_DELETED_TOAST,
+  CHAPTER_DROP_DELETE_LABEL,
+  CHAPTER_DROP_NOT_FOUND_MESSAGE,
   CHAPTER_DROP_RETRY_LABEL,
+  CHAPTER_DROP_TO_SHEET_TOAST,
+  CHAPTER_DROP_TO_SHEET_UNDO_DONE_TOAST,
+  CHAPTER_DROP_TO_SHEET_UNDO_LABEL,
   chapterDeleteConfirmMessage,
 } from "./chapterDropActions";
 import { DESK_PATH } from "./paths";
@@ -86,7 +81,7 @@ describe("Drop главы: возврат листом", () => {
       height: 80,
     });
 
-    await screen.findByText(ACTION_SHEET_TO_SHEET_TOAST);
+    await screen.findByText(CHAPTER_DROP_TO_SHEET_TOAST);
     expect(
       setTimeoutSpy.mock.calls.some(
         ([, delay]) => delay === TOAST_ACTION_DURATION_MS,
@@ -142,11 +137,11 @@ describe("Drop главы: возврат листом", () => {
     const operationId = server.lastOperationId ?? "";
     expect(operationId).toMatch(UUID_PATTERN);
     const undoButton = screen.getByRole("button", {
-      name: ACTION_SHEET_TO_SHEET_UNDO_LABEL,
+      name: CHAPTER_DROP_TO_SHEET_UNDO_LABEL,
     });
     fireEvent.click(undoButton);
 
-    await screen.findByText(ACTION_SHEET_TO_SHEET_UNDO_DONE_TOAST);
+    await screen.findByText(CHAPTER_DROP_TO_SHEET_UNDO_DONE_TOAST);
     const undoCall = server.callsToPath(
       `/api/operations/${operationId}/undo`,
       "POST",
@@ -236,7 +231,7 @@ describe("Drop главы: возврат листом", () => {
     fireEvent.click(
       screen.getByRole("button", { name: CHAPTER_DROP_RETRY_LABEL }),
     );
-    await screen.findByText(ACTION_SHEET_TO_SHEET_TOAST);
+    await screen.findByText(CHAPTER_DROP_TO_SHEET_TOAST);
     const calls = server.callsToPath(
       `/api/chapters/${ACTION_CHAPTER_A1}/to-sheet`,
       "POST",
@@ -261,7 +256,7 @@ describe("Drop главы: возврат листом", () => {
       width: 300,
       height: 80,
     });
-    await screen.findByText(ACTION_SHEET_TO_SHEET_TOAST);
+    await screen.findByText(CHAPTER_DROP_TO_SHEET_TOAST);
     const operationId = server.lastOperationId ?? "";
     const operation = server.operations.get(operationId);
     expect(operation).toBeDefined();
@@ -271,7 +266,7 @@ describe("Drop главы: возврат листом", () => {
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: ACTION_SHEET_TO_SHEET_UNDO_LABEL,
+        name: CHAPTER_DROP_TO_SHEET_UNDO_LABEL,
       }),
     );
     const alert = await screen.findByRole("alert");
@@ -312,10 +307,10 @@ describe("Drop главы: корзина", () => {
     let confirm = await screen.findByRole("group", { name: message });
     expect(confirm).toHaveClass("confirm-bar", "confirm-bar--danger");
     const cancel = within(confirm).getByRole("button", {
-      name: ACTION_SHEET_CANCEL_LABEL,
+      name: CHAPTER_DROP_CANCEL_LABEL,
     });
     const remove = within(confirm).getByRole("button", {
-      name: ACTION_SHEET_DELETE_LABEL,
+      name: CHAPTER_DROP_DELETE_LABEL,
     });
     expect(cancel).toBeEnabled();
     expect(remove).toHaveClass("desk-button--danger");
@@ -353,7 +348,7 @@ describe("Drop главы: корзина", () => {
     });
     confirm = await screen.findByRole("group", { name: message });
     const removeButton = within(confirm).getByRole("button", {
-      name: ACTION_SHEET_DELETE_LABEL,
+      name: CHAPTER_DROP_DELETE_LABEL,
     });
     fireEvent.click(removeButton);
     fireEvent.click(removeButton);
@@ -366,7 +361,7 @@ describe("Drop главы: корзина", () => {
     gate.resolve();
     server.before = null;
 
-    await screen.findByText(ACTION_SHEET_DELETED_TOAST);
+    await screen.findByText(CHAPTER_DROP_DELETED_TOAST);
     const deleteCall = server.callsToPath(
       `/api/chapters/${ACTION_CHAPTER_A1}`,
       "DELETE",
@@ -398,7 +393,7 @@ describe("Drop главы: корзина", () => {
     });
     expect(screen.queryByRole("group", { name: message })).toBeNull();
     expect(
-      screen.queryByRole("button", { name: ACTION_SHEET_TO_SHEET_UNDO_LABEL }),
+      screen.queryByRole("button", { name: CHAPTER_DROP_TO_SHEET_UNDO_LABEL }),
     ).toBeNull();
   });
 
@@ -429,7 +424,7 @@ describe("Drop главы: корзина", () => {
     });
     let confirm = await screen.findByRole("group", { name: message });
     fireEvent.click(
-      within(confirm).getByRole("button", { name: ACTION_SHEET_DELETE_LABEL }),
+      within(confirm).getByRole("button", { name: CHAPTER_DROP_DELETE_LABEL }),
     );
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(UNAVAILABLE);
@@ -443,14 +438,14 @@ describe("Drop главы: корзина", () => {
       expect(
         within(screen.getByRole("group", { name: message })).getByRole(
           "button",
-          { name: ACTION_SHEET_DELETE_LABEL },
+          { name: CHAPTER_DROP_DELETE_LABEL },
         ),
       ).toBeEnabled();
     });
     fireEvent.click(
-      within(confirm).getByRole("button", { name: ACTION_SHEET_DELETE_LABEL }),
+      within(confirm).getByRole("button", { name: CHAPTER_DROP_DELETE_LABEL }),
     );
-    await screen.findByText(ACTION_SHEET_DELETED_TOAST);
+    await screen.findByText(CHAPTER_DROP_DELETED_TOAST);
     expect(
       server.callsToPath(`/api/chapters/${ACTION_CHAPTER_A1}`, "DELETE"),
     ).toHaveLength(2);
@@ -475,7 +470,7 @@ describe("Drop главы: корзина", () => {
           (chapter) => chapter.id !== ACTION_CHAPTER_A1,
         );
         server.chaptersByBook.set(ACTION_BOOK_A, chapters);
-        return apiError(404, "not_found", ACTION_SHEET_NOT_FOUND_MESSAGE);
+        return apiError(404, "not_found", CHAPTER_DROP_NOT_FOUND_MESSAGE);
       }
       return undefined;
     };
@@ -490,10 +485,10 @@ describe("Drop главы: корзина", () => {
     const message = chapterDeleteConfirmMessage("Первая глава");
     const confirm = await screen.findByRole("group", { name: message });
     fireEvent.click(
-      within(confirm).getByRole("button", { name: ACTION_SHEET_DELETE_LABEL }),
+      within(confirm).getByRole("button", { name: CHAPTER_DROP_DELETE_LABEL }),
     );
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(ACTION_SHEET_NOT_FOUND_MESSAGE);
+    expect(alert).toHaveTextContent(CHAPTER_DROP_NOT_FOUND_MESSAGE);
     expect(screen.queryByRole("group", { name: message })).toBeNull();
     expect(
       queryClient.getQueryData(queryKeys.chapter(ACTION_CHAPTER_A1)),
@@ -506,48 +501,27 @@ describe("Drop главы: корзина", () => {
   });
 });
 
-describe("Drop главы: доступность без drag и границы", () => {
-  it("действия главы доступны в шторке с клавиатуры/контекстного меню, фокус возвращается, innerHTML нет", async () => {
+describe("Drop главы: границы и отсутствие шторки действий", () => {
+  it("контекстное меню, Shift+F10 и «Меню» не открывают шторку, фокус остаётся на строке, innerHTML нет", async () => {
     const server = makeServer();
     renderDesk(server);
     await openBooks();
     const source = chapterButton(1, "Первая глава");
     source.focus();
-    expect(fireEvent.contextMenu(source, { button: 2 })).toBe(false);
-    const dialog = screen.getByRole("dialog", { name: ACTION_SHEET_TITLE });
-    expect(within(dialog).getByLabelText("Название")).toHaveValue(
-      "Первая глава",
-    );
-    for (const label of [
-      ACTION_SHEET_MOVE_UP_LABEL,
-      ACTION_SHEET_MOVE_DOWN_LABEL,
-      ACTION_SHEET_MOVE_BOOK_LABEL,
-      ACTION_SHEET_DELETE_LABEL,
-    ]) {
-      const button = within(dialog).getByRole("button", { name: label });
-      expect(button.tagName).toBe("BUTTON");
-      expect(button).toBeEnabled();
-    }
-    expect(
-      within(dialog).queryByRole("button", {
-        name: ACTION_SHEET_TO_SHEET_LABEL,
-      }),
-    ).toBeNull();
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(source).toHaveFocus();
 
-    // Повторное открытие клавишей «Меню» и Shift+F10 остаётся рабочим.
-    fireEvent.keyDown(source, { key: "ContextMenu" });
-    expect(screen.getByRole("dialog", { name: ACTION_SHEET_TITLE })).toBeInTheDocument();
-    fireEvent.keyDown(document, { key: "Escape" });
-    fireEvent.keyDown(source, { key: "F10", shiftKey: true });
-    expect(screen.getByRole("dialog", { name: ACTION_SHEET_TITLE })).toBeInTheDocument();
-    fireEvent.keyDown(document, { key: "Escape" });
+    expect(fireEvent.contextMenu(source, { button: 2 })).toBe(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(fireEvent.keyDown(source, { key: "ContextMenu" })).toBe(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(fireEvent.keyDown(source, { key: "F10", shiftKey: true })).toBe(
+      true,
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(source).toHaveFocus();
 
     for (const file of [
       "chapterDropActions.tsx",
+      "bookDropActions.tsx",
       "actionCache.ts",
       "DeskScreen.tsx",
     ]) {
@@ -566,7 +540,37 @@ describe("Drop главы: доступность без drag и границы"
     ).toHaveLength(0);
   });
 
-  it("drop главы на неподдерживаемые зоны «в чат» и облачко книги ничего не меняет", async () => {
+  it("drop тела главы на строку своей книги не показывает ins-before/ins-after и не удаляет/не переставляет главу", async () => {
+    const server = makeServer();
+    renderDesk(server);
+    await openBooks();
+    const beforeIds = serverChapters(server, ACTION_BOOK_A).map(
+      (chapter) => chapter.id,
+    );
+    const first = chapterButton(1, "Первая глава");
+    const second = chapterButton(2, "Вторая глава");
+
+    dropChapterOnChapter(first, second, "after", {
+      left: 0,
+      top: 200,
+      width: 300,
+      height: 44,
+    });
+
+    expect(server.moveMethodCalls(ACTION_CHAPTER_A1)).toHaveLength(0);
+    expect(
+      server.callsToPath(`/api/chapters/${ACTION_CHAPTER_A1}`, "DELETE"),
+    ).toHaveLength(0);
+    expect(server.items).toHaveLength(0);
+    expect(serverChapters(server, ACTION_BOOK_A).map((chapter) => chapter.id)).toEqual(
+      beforeIds,
+    );
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("drop главы в «В чат» открывает шторку экспорта главы, облачко книги ничего не меняет", async () => {
     const server = makeServer();
     const { queryClient } = renderDesk(server);
     await openBooks();
@@ -574,31 +578,98 @@ describe("Drop главы: доступность без drag и границы"
     const beforeStructure = JSON.stringify(
       queryClient.getQueryData(queryKeys.structure(ACTION_BOOK_A)),
     );
-    dropChapterOnRect(source, '[data-drop="send"]', {
-      left: 300,
-      top: 300,
-      width: 78,
-      height: 78,
-    });
     dropChapterOnRect(source, '[data-drop="cloud"]', {
       left: 0,
       top: 100,
       width: 200,
       height: 72,
     });
-    await waitFor(() => {
-      expect(
-        server.calls.filter(
-          (call) => call.method === "POST" || call.method === "DELETE",
-        ),
-      ).toHaveLength(0);
-    });
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(
       JSON.stringify(queryClient.getQueryData(queryKeys.structure(ACTION_BOOK_A))),
     ).toBe(beforeStructure);
-    expect(document.querySelector(".toast-host")).toBeNull();
+
+    dropChapterOnRect(source, '[data-drop="send"]', {
+      left: 300,
+      top: 300,
+      width: 78,
+      height: 78,
+    });
+    const dialog = await screen.findByRole("dialog", {
+      name: EXPORT_OVERLAY_TITLE,
+    });
+    expect(dialog).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        dialog.querySelector(".export-sheet__preview")?.textContent ?? "",
+      ).toContain("Будет отправлен: ");
+    });
+    expect(
+      server.calls.filter(
+        (call) => call.method === "POST" || call.method === "DELETE",
+      ),
+    ).toHaveLength(0);
+    expect(
+      JSON.stringify(queryClient.getQueryData(queryKeys.structure(ACTION_BOOK_A))),
+    ).toBe(beforeStructure);
     expect(
       serverChapters(server, ACTION_BOOK_A).map((chapter) => chapter.id),
     ).toEqual([ACTION_CHAPTER_A1, ACTION_CHAPTER_A2, ACTION_CHAPTER_A3]);
+  });
+});
+
+describe("Ручка главы: корзина, «В чат» и «Листы» не срабатывают", () => {
+  it("drop ручки в корзину, «В чат», облачко и ленту «Листы» ничего не удаляет, не экспортирует и не возвращает листом", async () => {
+    const server = makeServer();
+    const { queryClient } = renderDesk(server);
+    await openBooks();
+    seedChapterCache(queryClient, server, ACTION_CHAPTER_A1);
+    const handle = chapterHandleButton("Первая глава");
+    const beforeStructure = JSON.stringify(
+      queryClient.getQueryData(queryKeys.structure(ACTION_BOOK_A)),
+    );
+    const beforeCalls = server.calls.length;
+
+    for (const target of [
+      {
+        selector: '[data-drop="trash"]',
+        rect: { left: 600, top: 600, width: 86, height: 96 },
+      },
+      {
+        selector: '[data-drop="send"]',
+        rect: { left: 700, top: 700, width: 78, height: 78 },
+      },
+      {
+        selector: '[data-drop="cloud"]',
+        rect: { left: 0, top: 100, width: 300, height: 96 },
+      },
+      {
+        selector: '[data-drop="drafts"]',
+        rect: { left: 0, top: 400, width: 300, height: 80 },
+      },
+    ] as const) {
+      dropChapterHandleOnForbiddenRect(handle, target.selector, target.rect);
+      expect(screen.queryByRole("group")).toBeNull();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(server.calls).toHaveLength(beforeCalls);
+    }
+
+    expect(server.items).toHaveLength(0);
+    expect(
+      server.callsToPath(`/api/chapters/${ACTION_CHAPTER_A1}`, "DELETE"),
+    ).toHaveLength(0);
+    expect(
+      server.callsToPath(
+        `/api/chapters/${ACTION_CHAPTER_A1}/to-sheet`,
+        "POST",
+      ),
+    ).toHaveLength(0);
+    expect(findServerChapter(server, ACTION_CHAPTER_A1)?.text).toBe(
+      "Текст первой главы.",
+    );
+    expect(
+      JSON.stringify(queryClient.getQueryData(queryKeys.structure(ACTION_BOOK_A))),
+    ).toBe(beforeStructure);
   });
 });

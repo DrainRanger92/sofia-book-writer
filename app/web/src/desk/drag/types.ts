@@ -9,6 +9,10 @@ export interface DeskDragState {
   readonly kind: DeskDragKind;
   readonly id: string;
   readonly title: string | undefined;
+  /** Ручка порядка главы (только вставка в своей книге). */
+  readonly handle: boolean;
+  /** Книга главы для проверки own-book у ручки порядка. */
+  readonly bookId: string | null;
   readonly source: HTMLElement;
   readonly x: number;
   readonly y: number;

@@ -31,15 +31,17 @@ function sanitizeGhostClone(clone: HTMLElement): void {
   clone.setAttribute("inert", "");
   clone.removeAttribute("data-drop");
   clone.removeAttribute("data-drag");
+  clone.removeAttribute("data-drag-handle");
   clone.removeAttribute("data-id");
   for (const element of Array.from(
     clone.querySelectorAll<HTMLElement>(
-      "[id],[data-drop],[data-drag],[data-id],[data-book-id],[data-chapter-id]",
+      "[id],[data-drop],[data-drag],[data-drag-handle],[data-id],[data-book-id],[data-chapter-id]",
     ),
   )) {
     element.removeAttribute("id");
     element.removeAttribute("data-drop");
     element.removeAttribute("data-drag");
+    element.removeAttribute("data-drag-handle");
     element.removeAttribute("data-id");
     element.removeAttribute("data-book-id");
     element.removeAttribute("data-chapter-id");
@@ -123,6 +125,7 @@ export function DragLayer({ drag }: DragLayerProps): ReactNode {
         data-drag-ghost={drag.kind}
         data-drag-kind={drag.kind}
         data-drag-id={drag.id}
+        data-lift="true"
         aria-hidden="true"
         style={{
           left: `${String(left)}px`,

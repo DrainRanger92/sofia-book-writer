@@ -202,6 +202,13 @@ export function applyRenamedBook(
         ? { ...current, book: { ...current.book, ...renamed } }
         : current,
   );
+  queryClient.setQueriesData<ChapterTextResponse>(
+    { queryKey: ["chapter"] },
+    (current) =>
+      current && current.book.id === bookId
+        ? { ...current, book: { ...current.book, ...renamed } }
+        : current,
+  );
   queryClient.setQueryData<SessionInfo>(queryKeys.session, (current) =>
     current && current.activeBook?.id === bookId
       ? {
@@ -209,6 +216,44 @@ export function applyRenamedBook(
           activeBook: { ...current.activeBook, title: renamed.title },
         }
       : current,
+  );
+}
+
+/**
+ * Переименование главы: ответ `PATCH /api/chapters/:chapterId` содержит
+ * структуру книги. Кладём её в `structure`/`session` через `applyStructure`
+ * (активная глава/книга согласуются) и обновляем заголовок в уже загруженном
+ * кэше `chapter`, чтобы оверлей главы сразу показал новое название.
+ */
+export function applyRenamedChapter(
+  queryClient: QueryClient,
+  bookId: string,
+  chapterId: string,
+  structure: ChapterStructure,
+): void {
+  applyStructure(queryClient, bookId, structure);
+  const summary = structure.chapters.find((entry) => entry.id === chapterId);
+  queryClient.setQueryData<ChapterTextResponse>(
+    queryKeys.chapter(chapterId),
+    (current) => {
+      if (!current) {
+        return current;
+      }
+      return {
+        ...current,
+        book:
+          current.book.id === structure.book.id
+            ? structure.book
+            : current.book,
+        chapter: {
+          ...current.chapter,
+          title: summary?.title ?? current.chapter.title,
+          position: summary?.position ?? current.chapter.position,
+          wordCount: summary?.wordCount ?? current.chapter.wordCount,
+        },
+        activeChapterId: structure.activeChapterId,
+      };
+    },
   );
 }
 

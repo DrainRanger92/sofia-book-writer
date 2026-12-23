@@ -10,9 +10,16 @@
  * времени и группировка по локальным датам («Сегодня», «Вчера», «12 марта»);
  * заголовки групп sticky к верху ленты.
  *
- * Карточка: название (`title || "Новая запись"`), две строки сырого текста
+ * Карточка: название (`title || "Без названия"`), две строки сырого текста
  * (`-webkit-line-clamp: 2`), мета — «форматируется…» для `queued`/`running`,
  * «не удалось расшифровать · Повторить» для `failed`, иначе время `HH:MM`.
+ * Рядом с названием — карандаш «Переименовать лист «…»» (`type="button"`,
+ * тач-цель ≥44×44 px, сосед кнопки открытия, не вложен в неё): название
+ * заменяется инлайн-полем на месте без кнопки «Сохранить», сохранение —
+ * `blur`/`Enter`/`compositionend` через `PATCH /api/dictation/texts/:textId`
+ * с `{ title: string | null }`; пустое/пробельное — `null`, неизменённое не
+ * отправляется, `Escape` отменяет, ошибка сохраняет ввод и показывает русскую
+ * ошибку с повтором. В шапке открытого листа (`SheetOverlay`) карандаша нет.
  * Тап по карточке открывает будущий оверлей листа через стек «Стола»
  * (`DeskOverlayStack`), а «Повторить» вызывает существующий
  * `POST /api/dictation/texts/:textId/format` с `Idempotency-Key`, обновляет
@@ -37,19 +44,33 @@ import { useDictationTextsApi } from "../api/context";
 import {
   dictationTextsListQueryKey,
 } from "../api/dictation-texts";
+import { Icon } from "../components";
 import { EmptyState, ErrorState, Loading } from "../components/States";
 import { describeError } from "../lib/errors";
 import { newIdempotencyKey } from "../lib/uuid";
+import { validateSheetTitle } from "../lib/validation";
 import { useDeskDrag } from "./drag/useDeskDrag";
 import { useDeskOverlays } from "./DeskOverlayStack";
-import { applySheetUpdate, invalidateSheets } from "./sheetCache";
+import {
+  SHEET_RENAME_FAILED_MESSAGE,
+  SHEET_RENAME_INPUT_LABEL,
+  InlineRenameField,
+  sheetRenameLabel,
+  useInlineRename,
+} from "./InlineRename";
+import {
+  applySheetUpdate,
+  invalidateSheetQueries,
+  invalidateSheets,
+} from "./sheetCache";
 
 export const DESK_TRAY_LABEL = "Листы";
 export const DESK_TRAY_EMPTY = "Листов нет — нажмите микрофон.";
-export const DESK_SHEET_FALLBACK_TITLE = "Новая запись";
+export const DESK_SHEET_FALLBACK_TITLE = "Без названия";
 export const DESK_SHEET_FORMATTING = "форматируется…";
 export const DESK_SHEET_FAILED_TEXT = "не удалось расшифровать";
 export const DESK_SHEET_RETRY_LABEL = "Повторить";
+export { sheetRenameLabel } from "./InlineRename";
 export const DESK_SHEETS_LOADING = "Загрузка листов…";
 export const DESK_SHEETS_LOAD_ERROR =
   "Не удалось загрузить листы. Попробуйте ещё раз.";
@@ -176,16 +197,9 @@ interface SheetCardProps {
     item: DictationTextListItem,
     trigger: HTMLButtonElement,
   ) => void;
-  readonly onOpenActions?:
-    | ((item: DictationTextListItem, trigger: HTMLElement | null) => void)
-    | undefined;
 }
 
-function SheetCard({
-  item,
-  onOpen,
-  onOpenActions,
-}: SheetCardProps): ReactNode {
+function SheetCard({ item, onOpen }: SheetCardProps): ReactNode {
   const api = useDictationTextsApi();
   const queryClient = useQueryClient();
   const [retrying, setRetrying] = useState(false);
@@ -203,20 +217,31 @@ function SheetCard({
 
   const openButtonRef = useRef<HTMLButtonElement | null>(null);
   const title = sheetTitle(item);
+  const currentTitle = item.title ?? "";
+  const rename = useInlineRename({
+    title: currentTitle,
+    validate: validateSheetTitle,
+    onSave: async (value) => {
+      const response = await api.rename(
+        item.id,
+        value === "" ? null : value,
+      );
+      applySheetUpdate(queryClient, response.text);
+      invalidateSheetQueries(queryClient);
+    },
+    fallbackError: SHEET_RENAME_FAILED_MESSAGE,
+    returnFocusRef: openButtonRef,
+  });
   const { triggerProps } = useDeskDrag({
     kind: "sheet",
     id: item.id,
     title,
-    onOpen: (trigger) => {
-      onOpenActions?.(item, trigger);
-    },
     primaryAction: () => {
       const trigger = openButtonRef.current;
       if (trigger) {
         onOpen(item, trigger);
       }
     },
-    hasPrimaryAction: true,
   });
   const formatting =
     item.formatStatus === "queued" || item.formatStatus === "running";
@@ -267,9 +292,14 @@ function SheetCard({
         }
         data-sheet-id={item.id}
         onClick={(event) => {
+          if (rename.editing) {
+            return;
+          }
           if (
             event.target instanceof Element &&
-            event.target.closest(".desk-sheets__retry") !== null
+            event.target.closest(
+              ".desk-sheets__retry, .desk-sheets__rename, .desk-inline-rename",
+            ) !== null
           ) {
             return;
           }
@@ -281,29 +311,56 @@ function SheetCard({
           }
         }}
       >
-        <button
-          type="button"
-          ref={openButtonRef}
-          className="desk-sheets__open long-press-target"
-          aria-label={`Открыть лист «${title}»`}
-          data-drag="sheet"
-          data-id={item.id}
-          {...triggerProps}
-          onClick={(event) => {
-            event.stopPropagation();
-            onOpen(item, event.currentTarget);
-          }}
-        >
-          <span className="desk-sheets__title">{title}</span>
-          <span className="desk-sheets__text">{item.preview}</span>
-          {failed ? null : (
-            <span className="desk-sheets__meta">
-              {formatting
-                ? DESK_SHEET_FORMATTING
-                : formatSheetTime(item.createdAt)}
-            </span>
-          )}
-        </button>
+        {rename.editing ? (
+          <div className="desk-sheets__open desk-sheets__open--editing">
+            <InlineRenameField
+              rename={rename}
+              label={SHEET_RENAME_INPUT_LABEL}
+              className="desk-sheets__rename-field"
+            />
+            <span className="desk-sheets__text">{item.preview}</span>
+          </div>
+        ) : (
+          <button
+            type="button"
+            ref={openButtonRef}
+            className="desk-sheets__open long-press-target"
+            aria-label={`Открыть лист «${title}»`}
+            data-drag="sheet"
+            data-id={item.id}
+            {...triggerProps}
+            onClick={(event) => {
+              event.stopPropagation();
+              onOpen(item, event.currentTarget);
+            }}
+          >
+            <span className="desk-sheets__title">{title}</span>
+            <span className="desk-sheets__text">{item.preview}</span>
+            {failed ? null : (
+              <span className="desk-sheets__meta">
+                {formatting
+                  ? DESK_SHEET_FORMATTING
+                  : formatSheetTime(item.createdAt)}
+              </span>
+            )}
+          </button>
+        )}
+        {!rename.editing ? (
+          <button
+            type="button"
+            className="desk-rename-button desk-sheets__rename"
+            aria-label={sheetRenameLabel(title)}
+            onPointerDown={(event) => {
+              event.stopPropagation();
+            }}
+            onClick={(event) => {
+              event.stopPropagation();
+              rename.start();
+            }}
+          >
+            <Icon name="edit" />
+          </button>
+        ) : null}
         {failed ? (
           <div className="desk-sheets__meta desk-sheets__meta--error">
             <span className="desk-sheets__error-text">
@@ -338,10 +395,6 @@ export interface SheetsRibbonProps {
   readonly open: boolean;
   /** Тап по кнопке «Листы»: раскрыть/свернуть панель. */
   readonly onToggle: () => void;
-  /** Долгое нажатие/контекстное меню карточки листа (T-027). */
-  readonly onOpenActions?:
-    | ((item: DictationTextListItem, trigger: HTMLElement | null) => void)
-    | undefined;
 }
 
 /**
@@ -352,7 +405,6 @@ export interface SheetsRibbonProps {
 export function SheetsRibbon({
   open,
   onToggle,
-  onOpenActions,
 }: SheetsRibbonProps): ReactNode {
   const api = useDictationTextsApi();
   const overlays = useDeskOverlays();
@@ -421,12 +473,7 @@ export function SheetsRibbon({
             <h3 className="desk-sheets__group-title">{group.label}</h3>
             <ul className="desk-sheets__list" aria-label={group.label}>
               {group.items.map((item) => (
-                <SheetCard
-                  key={item.id}
-                  item={item}
-                  onOpen={openSheet}
-                  onOpenActions={onOpenActions}
-                />
+                <SheetCard key={item.id} item={item} onOpen={openSheet} />
               ))}
             </ul>
           </section>

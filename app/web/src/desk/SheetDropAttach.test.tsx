@@ -53,7 +53,6 @@ import {
   SHEET_OVERLAY_SHARE_LABEL,
   SHEET_OVERLAY_TITLE_ATTACH,
 } from "./SheetOverlay";
-import { ACTION_SHEET_SHARE_LABEL, ACTION_SHEET_TITLE } from "./ActionSheet";
 import { targetForSheetDrop } from "./sheetDropActions";
 
 const UUID_PATTERN =
@@ -152,6 +151,10 @@ function dropSheetOn(
   const y = targetRect.top + targetRect.height / 2;
   fireEvent.pointerMove(window, { pointerId: 1, clientX: x, clientY: y });
   expect(document.querySelector("[data-desk-drag-layer]")).not.toBeNull();
+  // Лист сохраняет все прежние зоны: цель подсвечивается без индикаторов
+  // вставки порядка (их у тела главы и листа нет).
+  expect(target).toHaveClass("over");
+  expect(target).not.toHaveClass("ins-before", "ins-after");
   fireEvent.pointerUp(window, { pointerId: 1, clientX: x, clientY: y });
   expect(document.querySelector("[data-desk-drag-layer]")).toBeNull();
 }
@@ -397,7 +400,7 @@ describe("Drop листа: глава и книга", () => {
       formatStatus: "ready",
     });
     const { queryClient } = renderDesk(server);
-    const source = await loadSheetCard("Новая запись");
+    const source = await loadSheetCard("Без названия");
     const emptyCloud = screen.getByRole("button", { name: "Создать книгу" });
     expect(emptyCloud).toHaveAttribute("data-drop", "newbook");
 
@@ -722,7 +725,7 @@ describe("Drop листа: ошибки newBook и cloud", () => {
     });
     const storage = new InMemoryOutboxStorage();
     renderDesk(server, { storage });
-    const source = await loadSheetCard("Новая запись");
+    const source = await loadSheetCard("Без названия");
     const emptyCloud = screen.getByRole("button", { name: "Создать книгу" });
 
     server.attachError = apiError(
@@ -974,7 +977,7 @@ describe("Drop листа: чистые правила и альтернатив
     expect(targetForSheetDrop({ zone: "trash", id: null })).toBeNull();
   });
 
-  it("те же действия доступны без drag: «Прикрепить к…» в листе и «Отправить в чат» в шторке действий", async () => {
+  it("те же действия доступны без drag в оверлее листа, а контекстное меню не открывает шторку действий", async () => {
     const server = makeServer();
     renderDesk(server);
     const source = await loadSheetCard("Поезд");
@@ -1003,17 +1006,7 @@ describe("Drop листа: чистые правила и альтернатив
       name: "Открыть лист «Поезд»",
     });
     fireEvent.contextMenu(card);
-    const actionSheet = await screen.findByRole("dialog", {
-      name: ACTION_SHEET_TITLE,
-    });
-    expect(
-      within(actionSheet).getByRole("button", {
-        name: ACTION_SHEET_SHARE_LABEL,
-      }),
-    ).toBeInTheDocument();
-    expect(
-      within(actionSheet).getByRole("button", { name: "Удалить" }),
-    ).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(server.attachCalls()).toHaveLength(0);
   });
 });

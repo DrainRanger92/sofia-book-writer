@@ -38,6 +38,8 @@ import {
 import {
   applyBookSelection,
   applyCreatedBook,
+  applyRenamedBook,
+  applyRenamedChapter,
   applyStructure,
   putSessionActiveChapter,
 } from "./bookCache";
@@ -102,17 +104,6 @@ export interface DeskBooksProps {
   readonly onToggleBooks: () => void;
   readonly onOpenBooks: () => void;
   readonly onCloseBooks: () => void;
-  /** Шторка «Название и действия» книги (T-027). */
-  readonly onOpenBookActions?: (
-    book: ApiBook,
-    trigger: HTMLElement | null,
-  ) => void;
-  /** Шторка «Название и действия» главы (T-027). */
-  readonly onOpenChapterActions?: (
-    book: ApiBook,
-    chapter: ApiChapterSummary,
-    trigger: HTMLElement | null,
-  ) => void;
 }
 
 /**
@@ -123,8 +114,8 @@ export interface DeskBooksProps {
  * книги/главы и открытия главы выполняет через существующие `BooksApi`/
  * `ChaptersApi` с прежними русскими ошибками, `Idempotency-Key` на создающих
  * запросах и обновлением кэшей `books`/`structure`/`session`/`chapter`.
- * Переименование, перемещение, удаление и перенос в книгу открывает шторка
- * действий `ActionSheet` (T-027) из `DeskScreen`.
+ * Действия книги, главы и листа выполняются перетаскиванием (drop-действия
+ * `DeskScreen`), без шторок действий.
  */
 export function DeskBooks({
   booksOpen,
@@ -133,8 +124,6 @@ export function DeskBooks({
   onToggleBooks,
   onOpenBooks,
   onCloseBooks,
-  onOpenBookActions,
-  onOpenChapterActions,
 }: DeskBooksProps): ReactNode {
   const booksApi = useBooksApi();
   const chaptersApi = useChaptersApi();
@@ -453,6 +442,20 @@ export function DeskBooks({
     });
   }
 
+  async function handleRenameBook(bookId: string, title: string): Promise<void> {
+    const response = await booksApi.rename(bookId, title);
+    applyRenamedBook(queryClient, response, bookId);
+  }
+
+  async function handleRenameChapter(
+    bookId: string,
+    chapterId: string,
+    title: string,
+  ): Promise<void> {
+    const response = await chaptersApi.rename(chapterId, title);
+    applyRenamedChapter(queryClient, bookId, chapterId, response.structure);
+  }
+
   const cloudBook: ApiBook | null =
     activeBookFromState ??
     (books.length > 0
@@ -510,11 +513,18 @@ export function DeskBooks({
         hasBooks={hasBooks}
         activeBookTitle={cloudBook?.title ?? null}
         activeMeta={cloudMeta}
+        dragBookId={cloudBook?.id ?? null}
+        dragBookTitle={cloudBook?.title ?? null}
         open={booksOpen}
         onToggle={onToggleBooks}
         onCreateBook={() => {
           openSheet({ kind: "new-book" });
         }}
+        onRenameBook={
+          cloudBook
+            ? (title) => handleRenameBook(cloudBook.id, title)
+            : undefined
+        }
       />
 
       <div
@@ -534,19 +544,14 @@ export function DeskBooks({
           onCollapse={onCloseBooks}
           disabled={busy}
           onToggleBook={handleToggleBook}
-          onOpenBookActions={(book, trigger) => {
-            onOpenBookActions?.(book, trigger);
-          }}
           onOpenChapter={handleOpenChapter}
-          onOpenChapterActions={(book, chapter, trigger) => {
-            onOpenChapterActions?.(book, chapter, trigger);
-          }}
           onAddChapter={(book) => {
             openSheet({ kind: "add-chapter", book });
           }}
           onAddBook={() => {
             openSheet({ kind: "new-book" });
           }}
+          onRenameChapter={handleRenameChapter}
         />
       </div>
 

@@ -1379,6 +1379,44 @@ describe("вёрстка компонентов", () => {
     expect(COMPONENTS).toMatch(/\.screen\s*\{[^}]*var\(--safe-right\)/s);
   });
 
+  it("берёт высоту корня и «Стола» из viewportStableHeight с fallback 100dvh", () => {
+    // T-006: App выставляет `--viewport-stable-height` из `viewportStableHeight`,
+    // а без/с невалидным значением CSS откатывается на существующий `100dvh`.
+    expect(GLOBAL).toMatch(
+      /#root\s*\{[^}]*min-height:\s*var\(--viewport-stable-height,\s*100dvh\)/s,
+    );
+    expect(COMPONENTS).toMatch(
+      /\.desk-screen\s*\{[^}]*min-height:\s*var\(--viewport-stable-height,\s*100dvh\)/s,
+    );
+    for (const selector of [
+      ".screen",
+      ".app-layout",
+      ".desk-overlay-stack",
+      ".desk-overlay-stack__content",
+    ]) {
+      expect(ruleBody(COMPONENTS, selector), selector).toMatch(
+        /min-height:\s*var\(--viewport-stable-height,\s*100dvh\)/u,
+      );
+    }
+    // Существующие 100dvh сохранены как fallback, фиксированная высота не задана.
+    expect(GLOBAL).toContain("100dvh");
+    expect(COMPONENTS).toContain("100dvh");
+    const rootBody = /#root\s*\{([^}]*)\}/su.exec(GLOBAL)?.[1] ?? "";
+    for (const [selector, body] of [
+      ["#root", rootBody],
+      [".desk-screen", ruleBody(COMPONENTS, ".desk-screen")],
+    ] as const) {
+      expect(body, selector).toContain("100dvh");
+      expect(body, selector).not.toMatch(/(?:^|[;\s])height:\s*100dvh/u);
+    }
+    // Верхний UI отступает от safe-top, снизу — только safe-bottom.
+    const deskScreen = ruleBody(COMPONENTS, ".desk-screen");
+    expect(deskScreen).toContain("var(--safe-top)");
+    expect(deskScreen).toContain("var(--safe-right)");
+    expect(deskScreen).toContain("var(--safe-bottom)");
+    expect(deskScreen).toContain("var(--safe-left)");
+  });
+
   it("держит кнопки и поля не меньше 44 px", () => {
     expect(COMPONENTS).toMatch(/\.button\s*\{[^}]*min-height: var\(--tap-min\)/s);
     expect(COMPONENTS).toMatch(/\.field__control\s*\{[^}]*min-height: var\(--tap-min\)/s);
@@ -2321,6 +2359,33 @@ describe("переходы, микро-анимации и reduced-motion", () =
     expect(detailsSelectors).toContain(".drafts__picker[open] > :not(summary)");
   });
 
+  it("оформляет подъём перетаскивания на токенах «Рукописи» и отключает его в prefers-reduced-motion", () => {
+    const lift = ruleBody(COMPONENTS, '.long-press-target[data-lift="true"]');
+    expect(lift).toMatch(/box-shadow:\s*var\(--shadow-md\)/u);
+    expect(lift).toMatch(/transform:\s*scale\(1\.02\)/u);
+    expect(lift).toMatch(
+      /transition:[\s\S]*transform var\(--motion-state\) var\(--ease-state\)/u,
+    );
+    expect(lift).toMatch(
+      /box-shadow var\(--motion-state\) var\(--ease-state\)/u,
+    );
+    expect(lift).not.toMatch(/\b\d+(?:\.\d+)?m?s\b/u);
+    expect(lift).not.toMatch(/#[0-9a-f]{3,8}\b/iu);
+
+    const reducedStart = COMPONENTS.indexOf(
+      "@media (prefers-reduced-motion: reduce)",
+    );
+    expect(reducedStart).toBeGreaterThan(-1);
+    const reduced = stripComments(COMPONENTS.slice(reducedStart));
+    expect(reduced).toContain('.long-press-target[data-lift="true"]');
+    expect(reduced).toMatch(
+      /\.long-press-target\[data-lift="true"\]\s*\{[^}]*transition:\s*none/su,
+    );
+    expect(reduced).toMatch(
+      /\.long-press-target\[data-lift="true"\]\s*\{[^}]*transform:\s*none/su,
+    );
+  });
+
   it("в prefers-reduced-motion отключает движение и масштаб, оставляя индикатор загрузки", () => {
     const globalStart = GLOBAL.indexOf("@media (prefers-reduced-motion: reduce)");
     expect(globalStart).toBeGreaterThan(-1);
@@ -3259,15 +3324,22 @@ describe("слой темы «Рукопись»", () => {
     expect(ruleBody(COMPONENTS, ".desk-pill:focus-visible")).toMatch(
       /outline:\s*var\(--focus-ring\)/u,
     );
+    expect(
+      ruleBody(COMPONENTS, ".desk-book__grip-button:focus-visible"),
+    ).toMatch(/outline:\s*var\(--focus-ring\)/u);
+    expect(
+      ruleBody(COMPONENTS, ".desk-rename-button:focus-visible"),
+    ).toMatch(/outline:\s*var\(--focus-ring\)/u);
     for (const [selector, minHeight] of [
       [".desk-book__head", "--tap-row"],
       [".desk-book__chapter", "--tap-row"],
+      [".desk-book__grip-button", "--tap-min"],
+      [".desk-rename-button", "--tap-min"],
+      [".desk-inline-rename__input", "--tap-min"],
       [".desk-tray__button", "--tap-min"],
       [".desk-sheets__open", "--tap-min"],
       [".desk-search__chip", "--tap-chip"],
       [".desk-search__card", "--tap-min"],
-      [".desk-move-book__row", "--tap-min"],
-      [".desk-action-sheet__row > .desk-button", "--tap-min"],
     ] as const) {
       expect(ruleBody(COMPONENTS, selector), `${selector}: min-height`).toMatch(
         new RegExp(`min-height:\\s*var\\(${minHeight}\\)`, "u"),
@@ -3277,7 +3349,6 @@ describe("слой темы «Рукопись»", () => {
       ".sheet-overlay__retry",
       ".desk-sheets__retry",
       ".desk-booklist__collapse",
-      ".desk-move-book__retry",
       ".attach-picker__retry",
     ]) {
       expect(ruleBody(COMPONENTS, selector), `${selector}: min-width`).toMatch(
@@ -3516,11 +3587,6 @@ describe("слой темы «Рукопись»", () => {
     ).toMatch(/outline:\s*var\(--focus-ring\)/u);
 
     for (const selector of [
-      ".desk-action-sheet",
-      ".desk-action-sheet__row",
-      ".desk-action-sheet__delete",
-      ".desk-move-book",
-      ".desk-move-book__row",
       ".desk-booklist__form",
       ".desk-booklist__form-actions",
       ".desk-booklist__input",
@@ -3541,39 +3607,7 @@ describe("слой темы «Рукопись»", () => {
     expect(reduced).toContain(".desk-overlay__backdrop");
   });
 
-  it("оформляет шторку действий, перенос главы, прикрепление и конфликт очереди на токенах §3–§5", () => {
-    expect(ruleBody(COMPONENTS, ".desk-action-sheet")).toMatch(/min-width:\s*0/u);
-    const actionRow = ruleBody(COMPONENTS, ".desk-action-sheet__row");
-    expect(actionRow).toMatch(/flex-wrap:\s*wrap/u);
-    expect(actionRow).toMatch(/min-width:\s*0/u);
-    expect(
-      ruleBody(COMPONENTS, ".desk-action-sheet__row > .desk-button"),
-    ).toMatch(/min-height:\s*var\(--tap-min\)/u);
-    expect(
-      ruleBody(COMPONENTS, ".desk-move-book__to-sheet"),
-    ).toMatch(/min-height:\s*var\(--tap-min\)/u);
-    expect(ruleBody(COMPONENTS, ".desk-action-sheet__input")).toMatch(
-      /min-height:\s*var\(--tap-min\)/u,
-    );
-
-    const moveRow = ruleBody(COMPONENTS, ".desk-move-book__row");
-    expect(moveRow).toMatch(/min-height:\s*var\(--tap-min\)/u);
-    expect(moveRow).toMatch(/border:\s*1px solid var\(--line\)/u);
-    expect(moveRow).toMatch(/background-color:\s*var\(--surface-2\)/u);
-    expect(moveRow).toMatch(/color:\s*var\(--ink\)/u);
-    expect(ruleBody(COMPONENTS, ".desk-move-book__row:focus-visible")).toMatch(
-      /outline:\s*var\(--focus-ring\)/u,
-    );
-    expect(ruleBody(COMPONENTS, ".desk-move-book__meta")).toMatch(
-      /color:\s*var\(--muted\)/u,
-    );
-    expect(ruleBody(COMPONENTS, ".desk-move-book__empty")).toMatch(
-      /color:\s*var\(--muted\)/u,
-    );
-    expect(ruleBody(COMPONENTS, ".desk-move-book__error")).toMatch(
-      /border:\s*1px solid var\(--line-strong\)/u,
-    );
-
+  it("оформляет прикрепление и конфликт очереди на токенах §3–§5", () => {
     expect(ruleBody(COMPONENTS, ".attach-picker__row:focus-visible")).toMatch(
       /outline:\s*var\(--focus-ring\)/u,
     );

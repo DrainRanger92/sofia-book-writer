@@ -42,6 +42,12 @@ export function useDeskDragging(): boolean {
   return useContext(DeskDragActiveContext);
 }
 
+function readElementBookId(element: HTMLElement): string | null {
+  const value =
+    element.closest<HTMLElement>("[data-book-id]")?.dataset.bookId?.trim() ?? "";
+  return value === "" ? null : value;
+}
+
 interface SourceSnapshot {
   readonly element: HTMLElement;
   readonly addedClass: boolean;
@@ -219,6 +225,10 @@ export function DeskDragProvider({
       const rect = source.getBoundingClientRect();
       const width = rect.width > 0 ? rect.width : source.offsetWidth;
       const height = rect.height > 0 ? rect.height : source.offsetHeight;
+      const handle = item.handle === true;
+      const requestedBookId = item.bookId?.trim() ?? "";
+      const bookId =
+        requestedBookId === "" ? readElementBookId(source) : requestedBookId;
       const previousOpacity = source.style.getPropertyValue("opacity");
       const previousPriority = source.style.getPropertyPriority("opacity");
       const hadClass = source.classList.contains(DESK_DRAG_SOURCE_CLASS);
@@ -235,6 +245,8 @@ export function DeskDragProvider({
         kind: item.kind,
         id: item.id,
         title: item.title,
+        handle,
+        bookId,
         source,
         x,
         y,
@@ -264,6 +276,8 @@ export function DeskDragProvider({
       const drop = resolveDropTarget(x, y, {
         kind: current.kind,
         id: current.id,
+        handle: current.handle,
+        bookId: current.bookId,
       });
       applyHover(drop);
       autoScrollAt(x, y);
@@ -286,6 +300,8 @@ export function DeskDragProvider({
       const drop = resolveDropTarget(x, y, {
         kind: current.kind,
         id: current.id,
+        handle: current.handle,
+        bookId: current.bookId,
       });
       unlockVerticalSwipes();
       cleanupDom();
@@ -298,7 +314,13 @@ export function DeskDragProvider({
         return null;
       }
       const result: DeskDropResult = {
-        item: { kind: current.kind, id: current.id, title: current.title },
+        item: {
+          kind: current.kind,
+          id: current.id,
+          title: current.title,
+          handle: current.handle,
+          bookId: current.bookId,
+        },
         drop,
         x,
         y,

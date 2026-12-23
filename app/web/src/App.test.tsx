@@ -2,7 +2,11 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { ApiClient, ApiError, notifyUnauthorized } from "./api/client";
-import { createTelegramContext, type TelegramContext } from "./telegram/adapter";
+import {
+  VIEWPORT_STABLE_HEIGHT_VARIABLE,
+  createTelegramContext,
+  type TelegramContext,
+} from "./telegram/adapter";
 import { LAMP_STORAGE_KEY } from "./theme/lamp";
 import { TEST_SESSION_CHAPTER_ID, sessionInfoBody } from "./test/session";
 import { apiError, fakeTelegramWithBack, jsonResponse } from "./test/fakes";
@@ -10,11 +14,15 @@ import { apiError, fakeTelegramWithBack, jsonResponse } from "./test/fakes";
 const TEST_INIT_DATA = "test-init-data";
 const BOOK_ID = "11111111-1111-4111-8111-111111111111";
 
-const fakeContext = (initData: string): TelegramContext => ({
+const fakeContext = (
+  initData: string,
+  overrides: Partial<TelegramContext> = {},
+): TelegramContext => ({
   initData,
   colorScheme: "light",
   themeParams: {},
   safeArea: { top: 0, right: 0, bottom: 0, left: 0 },
+  viewportStableHeight: 0,
   ready: vi.fn(),
   expand: vi.fn(),
   requestFullscreen: vi.fn(() => false),
@@ -26,6 +34,7 @@ const fakeContext = (initData: string): TelegramContext => ({
   onBackButton: () => () => undefined,
   openBot: vi.fn(),
   close: vi.fn(),
+  ...overrides,
 });
 
 const createClient = (fetchImpl: typeof fetch, initData: string): ApiClient =>
@@ -107,6 +116,15 @@ function deskFetch(options: { sessionError?: boolean } = {}) {
 afterEach(() => {
   window.sessionStorage.clear();
   window.history.replaceState({}, "", "/");
+  document.documentElement.style.removeProperty(VIEWPORT_STABLE_HEIGHT_VARIABLE);
+  for (const variable of [
+    "--safe-top",
+    "--safe-right",
+    "--safe-bottom",
+    "--safe-left",
+  ]) {
+    document.documentElement.style.removeProperty(variable);
+  }
   vi.restoreAllMocks();
 });
 
@@ -289,6 +307,125 @@ describe("App: корень приложения после cutover", () => {
     expect(await screen.findByRole("main", { name: "Стол" })).toBeInTheDocument();
     expect(oldCalls).toEqual(["ready", "expand"]);
     expect(oldWebApp.requestFullscreen).not.toHaveBeenCalled();
+  });
+
+  it("применяет высоту из viewportStableHeight, обновляет её по событиям и снимает для fallback 100dvh", async () => {
+    window.history.replaceState({}, "", "/");
+    const spies = (["log", "warn", "info", "debug"] as const).map((method) =>
+      vi.spyOn(console, method).mockImplementation(() => undefined),
+    );
+
+    const withHeight = fakeContext(TEST_INIT_DATA, {
+      viewportStableHeight: 812,
+    });
+    const first = render(
+      <App
+        telegram={withHeight}
+        client={createClient(deskFetch(), TEST_INIT_DATA)}
+      />,
+    );
+    expect(await screen.findByRole("main", { name: "Стол" })).toBeInTheDocument();
+    expect(
+      document.documentElement.style.getPropertyValue(
+        VIEWPORT_STABLE_HEIGHT_VARIABLE,
+      ),
+    ).toBe("812px");
+    first.unmount();
+    expect(
+      document.documentElement.style.getPropertyValue(
+        VIEWPORT_STABLE_HEIGHT_VARIABLE,
+      ),
+    ).toBe("");
+
+    // Отсутствующее/невалидное значение снимает переменную — работает 100dvh.
+    document.documentElement.style.setProperty(
+      VIEWPORT_STABLE_HEIGHT_VARIABLE,
+      "700px",
+    );
+    const fallback = render(
+      <App
+        telegram={fakeContext(TEST_INIT_DATA, { viewportStableHeight: 0 })}
+        client={createClient(deskFetch(), TEST_INIT_DATA)}
+      />,
+    );
+    expect(await screen.findByRole("main", { name: "Стол" })).toBeInTheDocument();
+    expect(
+      document.documentElement.style.getPropertyValue(
+        VIEWPORT_STABLE_HEIGHT_VARIABLE,
+      ),
+    ).toBe("");
+    fallback.unmount();
+
+    // Динамическое обновление по viewportChanged, fullscreenChanged и resize.
+    const handlers = new Map<string, () => void>();
+    const offEvent = vi.fn();
+    const webApp: {
+      initData: string;
+      viewportStableHeight?: number;
+      onEvent: (event: string, handler: () => void) => void;
+      offEvent: typeof offEvent;
+    } = {
+      initData: TEST_INIT_DATA,
+      viewportStableHeight: 700,
+      onEvent: (event, handler) => {
+        handlers.set(event, handler);
+      },
+      offEvent,
+    };
+    const dynamic = createTelegramContext({ Telegram: { WebApp: webApp } });
+    const view = render(
+      <App
+        telegram={dynamic}
+        client={createClient(deskFetch(), TEST_INIT_DATA)}
+      />,
+    );
+    expect(await screen.findByRole("main", { name: "Стол" })).toBeInTheDocument();
+    expect(
+      document.documentElement.style.getPropertyValue(
+        VIEWPORT_STABLE_HEIGHT_VARIABLE,
+      ),
+    ).toBe("700px");
+
+    webApp.viewportStableHeight = 812;
+    act(() => {
+      handlers.get("viewportChanged")?.();
+    });
+    expect(
+      document.documentElement.style.getPropertyValue(
+        VIEWPORT_STABLE_HEIGHT_VARIABLE,
+      ),
+    ).toBe("812px");
+
+    webApp.viewportStableHeight = 760;
+    act(() => {
+      handlers.get("fullscreenChanged")?.();
+    });
+    expect(
+      document.documentElement.style.getPropertyValue(
+        VIEWPORT_STABLE_HEIGHT_VARIABLE,
+      ),
+    ).toBe("760px");
+
+    webApp.viewportStableHeight = 640;
+    act(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    expect(
+      document.documentElement.style.getPropertyValue(
+        VIEWPORT_STABLE_HEIGHT_VARIABLE,
+      ),
+    ).toBe("640px");
+
+    view.unmount();
+    expect(offEvent).toHaveBeenCalledTimes(4);
+    expect(
+      document.documentElement.style.getPropertyValue(
+        VIEWPORT_STABLE_HEIGHT_VARIABLE,
+      ),
+    ).toBe("");
+    for (const spy of spies) {
+      expect(spy).not.toHaveBeenCalled();
+    }
   });
 
   it("в браузере без Telegram открывается на безопасной заглушке без падений", async () => {

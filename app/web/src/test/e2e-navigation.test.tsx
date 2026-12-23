@@ -193,7 +193,7 @@ describe("e2e TMA: «Стол», лампа, стек оверлеев и ред
     });
     await user.click(document.querySelector<HTMLElement>(".desk-sheets__open")!);
     const sheetDialog = await screen.findByRole("dialog", {
-      name: "Новая запись",
+      name: "Без названия",
     });
     expect(sheetDialog).toHaveAttribute("aria-modal", "true");
     expect(telegram.isBackVisible()).toBe(true);

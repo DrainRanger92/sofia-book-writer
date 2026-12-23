@@ -21,8 +21,10 @@ import {
  *
  * При открытии провайдер применяет начальные safe-area к CSS-переменным
  * `--safe-*` на корне документа и подписывается на события
- * `fullscreenChanged`/`safeAreaChanged`/`contentSafeAreaChanged`; при
- * размонтировании подписки снимаются.
+ * `fullscreenChanged`/`safeAreaChanged`/`contentSafeAreaChanged`/
+ * `viewportChanged`; размер окна (`resize`) тоже перечитывает значения.
+ * `viewportStableHeight` обновляется в контексте для высоты корневого
+ * контейнера; при размонтировании подписки снимаются.
  *
  * Режим оформления (Evening Lamp по умолчанию / Daylight) не зависит от
  * Telegram `colorScheme` и `themeParams`: провайдер не пишет `data-theme`,
@@ -55,29 +57,45 @@ export function TelegramProvider({
 }: TelegramProviderProps): ReactNode {
   const base = useMemo(() => context ?? getTelegramContext(), [context]);
   const [safeArea, setSafeArea] = useState<SafeAreaInsets>(() => base.safeArea);
+  const [viewportStableHeight, setViewportStableHeight] = useState<number>(
+    () => base.viewportStableHeight,
+  );
 
   useEffect(() => {
     const sync = (): void => {
-      const next = base.safeArea;
-      applySafeAreaCssVariables(next);
+      const nextSafeArea = base.safeArea;
+      applySafeAreaCssVariables(nextSafeArea);
       setSafeArea((previous) =>
-        sameSafeArea(previous, next) ? previous : next,
+        sameSafeArea(previous, nextSafeArea) ? previous : nextSafeArea,
+      );
+      const nextViewportStableHeight = base.viewportStableHeight;
+      setViewportStableHeight((previous) =>
+        previous === nextViewportStableHeight
+          ? previous
+          : nextViewportStableHeight,
       );
     };
     sync();
     const unsubscribes = TELEGRAM_EVENTS.map((event) =>
       base.onEvent(event, sync),
     );
+    const canResize = typeof window !== "undefined";
+    if (canResize) {
+      window.addEventListener("resize", sync);
+    }
     return () => {
       for (const unsubscribe of unsubscribes) {
         unsubscribe();
+      }
+      if (canResize) {
+        window.removeEventListener("resize", sync);
       }
     };
   }, [base]);
 
   const value = useMemo<TelegramContext>(
-    () => ({ ...base, safeArea }),
-    [base, safeArea],
+    () => ({ ...base, safeArea, viewportStableHeight }),
+    [base, safeArea, viewportStableHeight],
   );
 
   return (

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   FocusEvent as ReactFocusEvent,
   KeyboardEvent as ReactKeyboardEvent,
@@ -7,14 +7,14 @@ import type {
   TouchEvent as ReactTouchEvent,
 } from "react";
 
-/** Задержка долгого нажатия: ≈500 мс по механике скрытых действий (010, FR-9). */
+/** Исторический порог удержания; меню действий по нему больше не открывается. */
 export const LONG_PRESS_DELAY_MS = 500;
-/** Смещение основного указателя в px, после которого удержание отменяется. */
+/** Смещение основного указателя, после которого удержание отменяется. */
 export const LONG_PRESS_MOVE_TOLERANCE_PX = 10;
 /**
  * Короткое удержание пальца перед началом touch-drag (150–250 мс): отделяет
- * намерение тащить от быстрого свайпа-прокрутки и остаётся ниже порога меню
- * 500/520 мс. До его срабатывания смещение >8 px считается прокруткой.
+ * намерение тащить от быстрого свайпа-прокрутки. До его срабатывания
+ * смещение >8 px считается прокруткой.
  */
 export const TOUCH_DRAG_HOLD_MS = 200;
 /**
@@ -22,6 +22,41 @@ export const TOUCH_DRAG_HOLD_MS = 200;
  * но не переопределяет `touch-action`, поэтому прокрутка списков остаётся живой.
  */
 export const LONG_PRESS_CLASS = "long-press-target";
+/** Атрибут визуального подъёма источника после короткого удержания (тач). */
+export const LONG_PRESS_LIFT_ATTR = "data-lift";
+
+/**
+ * Интерактивные потомки (карандаш, кнопки, поля ввода), которые не запускают
+ * drag и обрабатывают собственный клик/жест.
+ */
+const INTERACTIVE_DESCENDANT_SELECTOR = [
+  "button",
+  "a[href]",
+  "input",
+  "select",
+  "textarea",
+  "label",
+  "summary",
+  "[contenteditable]",
+  "[role='button']",
+  "[role='link']",
+  "[data-drag-ignore]",
+].join(", ");
+
+function isInteractiveDescendant(
+  target: EventTarget | null,
+  currentTarget: HTMLElement,
+): boolean {
+  if (
+    typeof Element === "undefined" ||
+    !(target instanceof Element) ||
+    target === currentTarget
+  ) {
+    return false;
+  }
+  const interactive = target.closest(INTERACTIVE_DESCENDANT_SELECTOR);
+  return interactive !== null && interactive !== currentTarget;
+}
 
 /** Точка старта перетаскивания после пересечения порога смещения. */
 export interface LongPressDragStartInfo {
@@ -38,19 +73,9 @@ export interface LongPressDragMoveInfo {
 }
 
 export interface UseLongPressOptions {
-  /** Открыть шторку действий; получает элемент-триггер для возврата фокуса. */
-  readonly onOpen: (trigger: HTMLElement | null) => void;
-  /** Основное действие строки (например, переход к главе). */
+  /** Основное действие строки: короткий тап/клик/Enter/Space. */
   readonly primaryAction?: (() => void) | undefined;
-  /**
-   * Есть ли у элемента основное действие. По умолчанию — если передан
-   * `primaryAction`: короткий Enter/Space сохраняет основное действие, долгое
-   * удержание (≥500 мс) открывает шторку. Без основного действия Enter/Space
-   * сразу открывает шторку.
-   */
-  readonly hasPrimaryAction?: boolean | undefined;
   readonly disabled?: boolean | undefined;
-  readonly delayMs?: number | undefined;
   readonly moveTolerancePx?: number | undefined;
   /** Порог смещения, после которого стартует drag (по умолчанию — как удержание). */
   readonly dragThresholdPx?: number | undefined;
@@ -71,12 +96,15 @@ export interface LongPressTriggerProps {
   readonly onTouchMove: (event: ReactTouchEvent<HTMLElement>) => void;
   readonly onTouchEnd: (event: ReactTouchEvent<HTMLElement>) => void;
   readonly onTouchCancel: (event: ReactTouchEvent<HTMLElement>) => void;
-  readonly onContextMenu: (event: ReactMouseEvent<HTMLElement>) => void;
   readonly onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
   readonly onKeyUp: (event: ReactKeyboardEvent<HTMLElement>) => void;
   readonly onBlur: (event: ReactFocusEvent<HTMLElement>) => void;
-  /** Подавляет следующий одиночный `click` после долгого нажатия/перетаскивания. */
+  /** Подавляет следующий одиночный `click` после перетаскивания. */
   readonly onClickCapture: (event: ReactMouseEvent<HTMLElement>) => void;
+  /** Видимое состояние подъёма после короткого удержания на таче. */
+  readonly "data-lift": "true" | undefined;
+  /** Доступное состояние подъёма для вспомогательных технологий. */
+  readonly "aria-grabbed": boolean | undefined;
 }
 
 export interface UseLongPressResult {
@@ -178,9 +206,6 @@ const isActivationKey = (event: ReactKeyboardEvent<HTMLElement>): boolean =>
   event.key === "Spacebar" ||
   event.code === "Space";
 
-const isContextMenuKey = (event: ReactKeyboardEvent<HTMLElement>): boolean =>
-  event.key === "ContextMenu" || (event.shiftKey && event.key === "F10");
-
 /**
  * `pointerId` события или `undefined` для синтетических/legacy-событий:
  * конструктор `PointerEvent` без `pointerId` (jsdom) отдаёт 0, поэтому 0
@@ -192,50 +217,28 @@ const pointerNumber = (value: unknown): number | undefined =>
     : undefined;
 
 /**
- * Переиспользуемый клиентский помощник скрытых действий без видимых кнопок.
+ * Жест строки «Стола»: drag по смещению указателя и основное действие по
+ * короткому тапу/клику/Enter/Space.
  *
- * - Основной указатель: `pointerdown` запускает таймер ≈500 мс; `pointerup`,
- *   `pointercancel`, `pointerleave`, потеря указателя и смещение больше порога
- *   (~10 px) отменяют его. По истечении таймера вызывается `onOpen`, а
- *   следующий одиночный `click` подавляется; короткий тап/клик доходит до
- *   прежнего основного действия. Прокрутка не блокируется: `pointerdown` не
- *   вызывает `preventDefault`, `touch-action` не переопределяется.
- * - Перетаскивание (опционально, `onDragStart`/`onDragMove`/`onDragEnd`/
- *   `onDragCancel`): смещение основного указателя больше порога отменяет
- *   long-press и переводит жест в drag; дальнейшие `pointermove`/`pointerup`/
- *   `pointercancel`/потеря указателя приходят с `window` и завершают drag.
- *   События других указателей (второй палец) игнорируются по `pointerId`.
- *   `pointerleave` активный drag не отменяет, `click` после drag подавляется.
- * - Тач-указатель (`pointerType === "touch"` или `TouchEvent`) идёт отдельным
- *   путём: после касания запускается короткое удержание
- *   `TOUCH_DRAG_HOLD_MS` (150–250 мс, ниже порога меню). Смещение > порога до
- *   удержания считается быстрым свайпом-прокруткой: drag не стартует,
- *   `preventDefault` не вызывается, long-press отменяется, слушатели
- *   снимаются. После удержания смещение > порога начинает drag; на время
- *   касания висит non-passive `touchmove` на `window`, который до активации
- *   drag не вмешивается, а при активном touch-drag вызывает `preventDefault`
- *   и двигает ghost. `touch-action` не переопределяется, поэтому быстрый
- *   свайп списков остаётся нативной прокруткой. `touchend`/`touchcancel`/
- *   `pointercancel`/Escape/потеря указателя/blur/скрытие вкладки/размонтирование
- *   очищают состояние и снимают слушатели.
- * - Контекстное меню: `contextmenu` (правая кнопка, клавиша «Меню»/Shift+F10)
- *   и `keydown` ContextMenu/Shift+F10 открывают шторку; нативное меню
- *   предотвращается.
- * - Клавиатура: на элементе без основного действия Enter/Space открывает
- *   шторку; на строке с основным действием короткий Enter/Space выполняет
- *   `primaryAction` (или нативный `click` элемента), а удержание ≥500 мс
- *   открывает шторку.
- *
- * Хук не делает API-вызовов и не содержит бизнес-логики: только распознавание
- * жестов и клавиш и вызов переданных обработчиков.
+ * - Мышь/десктоп: смещение основного указателя больше порога (`8 px`)
+ *   начинает drag; `pointerup`/`pointercancel`/потеря указателя/Escape/
+ *   скрытие вкладки/blur/размонтирование очищают состояние. `click` после
+ *   drag подавляется.
+ * - Тач-указатель: после касания запускается короткое удержание
+ *   `TOUCH_DRAG_HOLD_MS` (200 мс). Смещение > порога до удержания считается
+ *   быстрым свайпом-прокруткой: drag не стартует, `preventDefault` не
+ *   вызывается, удержание отменяется. После удержания смещение > порога
+ *   начинает drag; при активном touch-drag `touchmove` подавляет прокрутку
+ *   (`preventDefault`). `touch-action` не переопределяется.
+ * - События других указателей (второй палец) игнорируются по `pointerId`.
+ * - Меню/шторки по удержанию, контекстному меню, Shift+F10/«Меню» и долгим
+ *   Enter/Space не открываются; короткий Enter/Space выполняет прежнее
+ *   основное действие. Хук не делает API-вызовов и не содержит бизнес-логики.
  */
 export function useLongPress(options: UseLongPressOptions): UseLongPressResult {
   const {
-    onOpen,
     primaryAction,
-    hasPrimaryAction,
     disabled = false,
-    delayMs = LONG_PRESS_DELAY_MS,
     moveTolerancePx = LONG_PRESS_MOVE_TOLERANCE_PX,
     dragThresholdPx,
     onDragStart,
@@ -244,21 +247,18 @@ export function useLongPress(options: UseLongPressOptions): UseLongPressResult {
     onDragCancel,
   } = options;
 
-  const onOpenRef = useRef(onOpen);
   const primaryActionRef = useRef(primaryAction);
   const disabledRef = useRef(disabled);
-  const delayRef = useRef(delayMs);
-  const toleranceRef = useRef(moveTolerancePx);
   const dragThresholdRef = useRef(dragThresholdPx ?? moveTolerancePx);
   const dragEnabledRef = useRef(onDragStart !== undefined);
   const onDragStartRef = useRef(onDragStart);
   const onDragMoveRef = useRef(onDragMove);
   const onDragEndRef = useRef(onDragEnd);
   const onDragCancelRef = useRef(onDragCancel);
-  const withPrimaryRef = useRef(
-    hasPrimaryAction ?? primaryAction !== undefined,
-  );
 
+  const [lifted, setLifted] = useState(false);
+  const liftedRef = useRef(false);
+  const mountedRef = useRef(true);
   const triggerRef = useRef<HTMLElement | null>(null);
   const suppressClickRef = useRef(false);
   const pointerStartRef = useRef<{ readonly x: number; readonly y: number } | null>(
@@ -269,7 +269,6 @@ export function useLongPress(options: UseLongPressOptions): UseLongPressResult {
   const attachedHandlersRef = useRef<DragWindowHandlers | null>(null);
   const attachedTouchHandlersRef = useRef<TouchWindowHandlers | null>(null);
   const lastNativeEventRef = useRef<Event | null>(null);
-  const pointerTimerRef = useRef<TimerHandle | null>(null);
   const touchHoldTimerRef = useRef<TimerHandle | null>(null);
   const touchPressRef = useRef<TouchPressState | null>(null);
   const activeTouchIdentifierRef = useRef<number | undefined>(undefined);
@@ -279,28 +278,32 @@ export function useLongPress(options: UseLongPressOptions): UseLongPressResult {
     readonly y: number;
   } | null>(null);
   const keyboardHeldRef = useRef(false);
-  const keyboardOpenedRef = useRef(false);
-  const keyboardTimerRef = useRef<TimerHandle | null>(null);
+
+  const setLiftState = (next: boolean): void => {
+    if (liftedRef.current === next) {
+      return;
+    }
+    liftedRef.current = next;
+    if (mountedRef.current) {
+      setLifted(next);
+    }
+  };
 
   useEffect(() => {
-    onOpenRef.current = onOpen;
     primaryActionRef.current = primaryAction;
     disabledRef.current = disabled;
-    delayRef.current = delayMs;
-    toleranceRef.current = moveTolerancePx;
     dragThresholdRef.current = dragThresholdPx ?? moveTolerancePx;
     dragEnabledRef.current = onDragStart !== undefined;
     onDragStartRef.current = onDragStart;
     onDragMoveRef.current = onDragMove;
     onDragEndRef.current = onDragEnd;
     onDragCancelRef.current = onDragCancel;
-    withPrimaryRef.current = hasPrimaryAction ?? primaryAction !== undefined;
   });
 
   /**
    * События жеста обрабатываются только для активного указателя: второй
-   * палец не стартует/не двигает drag и не отменяет long-press первого.
-   * Отсутствие `pointerId` (синтетические/legacy-события) не фильтруется.
+   * палец не стартует/не двигает drag. Отсутствие `pointerId`
+   * (синтетические/legacy-события) не фильтруется.
    */
   const matchesActivePointer = (pointerId: number | undefined): boolean => {
     const active = activePointerIdRef.current;
@@ -310,24 +313,10 @@ export function useLongPress(options: UseLongPressOptions): UseLongPressResult {
     return pointerId === active;
   };
 
-  const clearPointerTimer = (): void => {
-    if (pointerTimerRef.current !== null) {
-      globalThis.clearTimeout(pointerTimerRef.current);
-      pointerTimerRef.current = null;
-    }
-  };
-
   const clearTouchHoldTimer = (): void => {
     if (touchHoldTimerRef.current !== null) {
       globalThis.clearTimeout(touchHoldTimerRef.current);
       touchHoldTimerRef.current = null;
-    }
-  };
-
-  const clearKeyboardTimer = (): void => {
-    if (keyboardTimerRef.current !== null) {
-      globalThis.clearTimeout(keyboardTimerRef.current);
-      keyboardTimerRef.current = null;
     }
   };
 
@@ -352,6 +341,7 @@ export function useLongPress(options: UseLongPressOptions): UseLongPressResult {
     activeTouchIdentifierRef.current = undefined;
     lastTouchPointRef.current = null;
     isTouchDragRef.current = false;
+    setLiftState(false);
     detachTouchWindowListeners();
   };
 
@@ -381,7 +371,6 @@ export function useLongPress(options: UseLongPressOptions): UseLongPressResult {
     clientY: number,
     fromTouch: boolean,
   ): void => {
-    clearPointerTimer();
     pointerStartRef.current = null;
     if (trigger === null) {
       resetTouchPress();
@@ -399,12 +388,17 @@ export function useLongPress(options: UseLongPressOptions): UseLongPressResult {
   };
 
   const abortTouchScrollGesture = (): void => {
-    clearPointerTimer();
     pointerStartRef.current = null;
     activePointerIdRef.current = undefined;
     lastNativeEventRef.current = null;
     resetTouchPress();
     detachDragWindowListeners();
+  };
+
+  const cancelPointerPress = (): void => {
+    pointerStartRef.current = null;
+    activePointerIdRef.current = undefined;
+    resetTouchPress();
   };
 
   const processPointerMove = (
@@ -427,7 +421,7 @@ export function useLongPress(options: UseLongPressOptions): UseLongPressResult {
       return;
     }
     const start = pointerStartRef.current;
-    if (start === null || pointerTimerRef.current === null) {
+    if (start === null) {
       return;
     }
     const dx = clientX - start.x;
@@ -439,7 +433,7 @@ export function useLongPress(options: UseLongPressOptions): UseLongPressResult {
     if (touchPressRef.current !== null && dragEnabledRef.current) {
       if (!touchPressRef.current.holdReady) {
         // Быстрый свайп-прокрутка: drag не стартует, preventDefault не
-        // вызывается, long-press отменяется, слушатели снимаются.
+        // вызывается, удержание отменяется, слушатели снимаются.
         abortTouchScrollGesture();
         return;
       }
@@ -477,7 +471,6 @@ export function useLongPress(options: UseLongPressOptions): UseLongPressResult {
       dragActiveRef.current = false;
       activePointerIdRef.current = undefined;
       pointerStartRef.current = null;
-      clearPointerTimer();
       resetTouchPress();
       detachDragWindowListeners();
       onDragEndRef.current?.({ pointerId, clientX, clientY });
@@ -499,7 +492,6 @@ export function useLongPress(options: UseLongPressOptions): UseLongPressResult {
     const wasDragging = dragActiveRef.current;
     dragActiveRef.current = false;
     activePointerIdRef.current = undefined;
-    clearPointerTimer();
     pointerStartRef.current = null;
     resetTouchPress();
     detachDragWindowListeners();
@@ -589,12 +581,9 @@ export function useLongPress(options: UseLongPressOptions): UseLongPressResult {
     if (!disabled) {
       return;
     }
-    clearPointerTimer();
-    clearKeyboardTimer();
     pointerStartRef.current = null;
     activePointerIdRef.current = undefined;
     keyboardHeldRef.current = false;
-    keyboardOpenedRef.current = false;
     const wasDragging = dragActiveRef.current;
     dragActiveRef.current = false;
     resetTouchPress();
@@ -604,14 +593,13 @@ export function useLongPress(options: UseLongPressOptions): UseLongPressResult {
     }
   }, [disabled]);
 
-  useEffect(
-    () => () => {
-      clearPointerTimer();
-      clearKeyboardTimer();
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
       pointerStartRef.current = null;
       activePointerIdRef.current = undefined;
       keyboardHeldRef.current = false;
-      keyboardOpenedRef.current = false;
       const wasDragging = dragActiveRef.current;
       dragActiveRef.current = false;
       resetTouchPress();
@@ -619,20 +607,8 @@ export function useLongPress(options: UseLongPressOptions): UseLongPressResult {
       if (wasDragging) {
         onDragCancelRef.current?.();
       }
-    },
-    [],
-  );
-
-  const openFromTrigger = (trigger: HTMLElement | null): void => {
-    if (typeof window !== "undefined") {
-      try {
-        window.getSelection()?.removeAllRanges();
-      } catch {
-        // Среда без Selection не должна мешать открытию шторки.
-      }
-    }
-    onOpenRef.current(trigger);
-  };
+    };
+  }, []);
 
   const startTouchHoldTimer = (): void => {
     clearTouchHoldTimer();
@@ -647,23 +623,8 @@ export function useLongPress(options: UseLongPressOptions): UseLongPressResult {
         return;
       }
       press.holdReady = true;
+      setLiftState(true);
     }, TOUCH_DRAG_HOLD_MS);
-  };
-
-  const startLongPressTimer = (): void => {
-    clearPointerTimer();
-    pointerTimerRef.current = globalThis.setTimeout(() => {
-      pointerTimerRef.current = null;
-      if (disabledRef.current || pointerStartRef.current === null) {
-        return;
-      }
-      pointerStartRef.current = null;
-      activePointerIdRef.current = undefined;
-      resetTouchPress();
-      detachDragWindowListeners();
-      suppressClickRef.current = true;
-      openFromTrigger(triggerRef.current);
-    }, delayRef.current);
   };
 
   const finishTouchGesture = (eventLike: TouchEventLike): void => {
@@ -687,9 +648,10 @@ export function useLongPress(options: UseLongPressOptions): UseLongPressResult {
         : undefined) ??
       changed[0] ??
       selectTouch(eventLike, activeId);
-    const coords = ended === undefined || ended === null
-      ? null
-      : touchCoordinates(ended);
+    const coords =
+      ended === undefined || ended === null
+        ? null
+        : touchCoordinates(ended);
     const fallback = lastTouchPointRef.current;
     const x = coords?.x ?? fallback?.x ?? 0;
     const y = coords?.y ?? fallback?.y ?? 0;
@@ -765,7 +727,6 @@ export function useLongPress(options: UseLongPressOptions): UseLongPressResult {
     source: "pointer" | "touch",
     pointerId: number | undefined,
   ): void => {
-    clearPointerTimer();
     resetTouchPress();
     detachDragWindowListeners();
     const coords = touchCoordinates(touch) ?? { x: 0, y: 0 };
@@ -783,11 +744,13 @@ export function useLongPress(options: UseLongPressOptions): UseLongPressResult {
       startTouchHoldTimer();
     }
     attachTouchWindowListeners(dragEnabledRef.current);
-    startLongPressTimer();
   };
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLElement>): void => {
     if (disabledRef.current) {
+      return;
+    }
+    if (isInteractiveDescendant(event.target, event.currentTarget)) {
       return;
     }
     const button = event.button as number | undefined;
@@ -799,11 +762,14 @@ export function useLongPress(options: UseLongPressOptions): UseLongPressResult {
     }
     const pointerId = pointerNumber(event.pointerId);
     const activeId = activePointerIdRef.current;
-    if (activeId !== undefined && pointerId !== undefined && pointerId !== activeId) {
+    if (
+      activeId !== undefined &&
+      pointerId !== undefined &&
+      pointerId !== activeId
+    ) {
       return;
     }
     const isTouch = event.pointerType === "touch";
-    clearPointerTimer();
     resetTouchPress();
     detachDragWindowListeners();
     pointerStartRef.current = { x: event.clientX, y: event.clientY };
@@ -814,8 +780,7 @@ export function useLongPress(options: UseLongPressOptions): UseLongPressResult {
     isTouchDragRef.current = false;
     lastNativeEventRef.current = null;
     if (isTouch) {
-      // Для тач-указателя короткое удержание отделяет drag от свайпа-скролла;
-      // long-press 500/520 мс продолжает идти своим таймером до меню.
+      // Для тач-указателя короткое удержание отделяет drag от свайпа-скролла.
       touchPressRef.current = { source: "pointer", holdReady: false };
       activeTouchIdentifierRef.current = undefined;
     }
@@ -828,14 +793,6 @@ export function useLongPress(options: UseLongPressOptions): UseLongPressResult {
     if (isTouch) {
       attachTouchWindowListeners(dragEnabledRef.current);
     }
-    startLongPressTimer();
-  };
-
-  const cancelPointerPress = (): void => {
-    clearPointerTimer();
-    pointerStartRef.current = null;
-    activePointerIdRef.current = undefined;
-    resetTouchPress();
   };
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLElement>): void => {
@@ -890,7 +847,13 @@ export function useLongPress(options: UseLongPressOptions): UseLongPressResult {
     if (disabledRef.current) {
       return;
     }
-    const touch = selectTouch(event.nativeEvent as unknown as TouchEventLike, undefined);
+    if (isInteractiveDescendant(event.target, event.currentTarget)) {
+      return;
+    }
+    const touch = selectTouch(
+      event.nativeEvent as unknown as TouchEventLike,
+      undefined,
+    );
     if (touch === null) {
       return;
     }
@@ -904,9 +867,10 @@ export function useLongPress(options: UseLongPressOptions): UseLongPressResult {
           (event.nativeEvent as unknown as TouchEventLike).touches,
         );
         if (touches.length <= 1) {
-          const started = readTouchList(
-            (event.nativeEvent as unknown as TouchEventLike).changedTouches,
-          )[0] ?? touch;
+          const started =
+            readTouchList(
+              (event.nativeEvent as unknown as TouchEventLike).changedTouches,
+            )[0] ?? touch;
           activeTouchIdentifierRef.current = touchIdentifier(started);
         }
       }
@@ -930,11 +894,7 @@ export function useLongPress(options: UseLongPressOptions): UseLongPressResult {
     if (coords === null) {
       return;
     }
-    processPointerMove(
-      coords.x,
-      coords.y,
-      activePointerIdRef.current,
-    );
+    processPointerMove(coords.x, coords.y, activePointerIdRef.current);
   };
 
   const handleTouchEnd = (event: ReactTouchEvent<HTMLElement>): void => {
@@ -945,90 +905,31 @@ export function useLongPress(options: UseLongPressOptions): UseLongPressResult {
     cancelTouchGesture(event.nativeEvent as unknown as TouchEventLike);
   };
 
-  const handleContextMenu = (event: ReactMouseEvent<HTMLElement>): void => {
-    event.preventDefault();
-    if (disabledRef.current) {
-      return;
-    }
-    cancelPointerPress();
-    detachDragWindowListeners();
-    triggerRef.current = event.currentTarget;
-    openFromTrigger(triggerRef.current);
-  };
-
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLElement>): void => {
-    if (isContextMenuKey(event)) {
-      event.preventDefault();
-      if (disabledRef.current || event.repeat) {
-        return;
-      }
-      triggerRef.current = event.currentTarget;
-      openFromTrigger(triggerRef.current);
-      return;
-    }
-    if (!isActivationKey(event)) {
-      return;
-    }
-    if (disabledRef.current) {
-      return;
-    }
-    if (!withPrimaryRef.current) {
-      event.preventDefault();
-      if (event.repeat) {
-        return;
-      }
-      triggerRef.current = event.currentTarget;
-      suppressClickRef.current = true;
-      openFromTrigger(triggerRef.current);
+    if (!isActivationKey(event) || disabledRef.current) {
       return;
     }
     event.preventDefault();
-    if (event.repeat || keyboardHeldRef.current) {
+    if (event.repeat) {
       return;
     }
-    triggerRef.current = event.currentTarget;
-    suppressClickRef.current = false;
     keyboardHeldRef.current = true;
-    keyboardOpenedRef.current = false;
-    clearKeyboardTimer();
-    keyboardTimerRef.current = globalThis.setTimeout(() => {
-      keyboardTimerRef.current = null;
-      if (disabledRef.current || !keyboardHeldRef.current) {
-        return;
-      }
-      keyboardHeldRef.current = false;
-      keyboardOpenedRef.current = true;
-      suppressClickRef.current = true;
-      openFromTrigger(triggerRef.current);
-    }, delayRef.current);
   };
 
   const handleKeyUp = (event: ReactKeyboardEvent<HTMLElement>): void => {
     if (!isActivationKey(event)) {
       return;
     }
-    if (!withPrimaryRef.current) {
-      event.preventDefault();
-      return;
-    }
-    if (!keyboardHeldRef.current && !keyboardOpenedRef.current) {
-      return;
-    }
     event.preventDefault();
-    const opened = keyboardOpenedRef.current;
-    keyboardOpenedRef.current = false;
-    if (opened) {
-      keyboardHeldRef.current = false;
-      clearKeyboardTimer();
-      return;
-    }
     if (!keyboardHeldRef.current) {
       return;
     }
     keyboardHeldRef.current = false;
-    clearKeyboardTimer();
+    if (disabledRef.current) {
+      return;
+    }
     const primary = primaryActionRef.current;
-    if (primary) {
+    if (primary !== undefined) {
       primary();
     } else {
       event.currentTarget.click();
@@ -1036,11 +937,7 @@ export function useLongPress(options: UseLongPressOptions): UseLongPressResult {
   };
 
   const handleBlur = (): void => {
-    if (!keyboardHeldRef.current) {
-      return;
-    }
     keyboardHeldRef.current = false;
-    clearKeyboardTimer();
   };
 
   const handleClickCapture = (event: ReactMouseEvent<HTMLElement>): void => {
@@ -1063,11 +960,12 @@ export function useLongPress(options: UseLongPressOptions): UseLongPressResult {
       onTouchMove: handleTouchMove,
       onTouchEnd: handleTouchEnd,
       onTouchCancel: handleTouchCancel,
-      onContextMenu: handleContextMenu,
       onKeyDown: handleKeyDown,
       onKeyUp: handleKeyUp,
       onBlur: handleBlur,
       onClickCapture: handleClickCapture,
+      "data-lift": lifted ? "true" : undefined,
+      "aria-grabbed": lifted ? true : undefined,
     },
   };
 }

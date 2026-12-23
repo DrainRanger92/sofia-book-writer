@@ -4,6 +4,7 @@
  * прямоугольники/жесты указателя и проверка порядка глав.
  */
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { expect, vi } from "vitest";
@@ -20,7 +21,16 @@ import {
 } from "./desk-actions-fakes";
 import { testChapter } from "./drafts-fakes";
 import { DeskScreen } from "../desk/DeskScreen";
-import type { DeskOfflineEnvironment } from "../desk/offline";
+import { DeskOverlayStack } from "../desk/DeskOverlayStack";
+import {
+  DeskOfflineProvider,
+  type DeskOfflineEnvironment,
+} from "../desk/offline";
+import {
+  useChapterDropActions,
+  type ChapterDropActions,
+} from "../desk/chapterDropActions";
+import type { PushDeskToast } from "../desk/attachFlow";
 import { DESK_PATH } from "../desk/paths";
 
 export const ACTION_CHAPTER_A3 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3";
@@ -78,6 +88,134 @@ export function renderDesk(
   return { ...result, queryClient, server };
 }
 
+export type TestToast = Parameters<PushDeskToast>[0];
+
+interface ChapterDropProbeProps {
+  readonly onActions: (actions: ChapterDropActions) => void;
+  readonly pushToast: (toast: TestToast) => void;
+}
+
+function ChapterDropProbe({
+  onActions,
+  pushToast,
+}: ChapterDropProbeProps): ReactNode {
+  const actions = useChapterDropActions({ pushToast });
+  onActions(actions);
+  return null;
+}
+
+/**
+ * Прямой харнесс `useChapterDropActions` для проверки drop-логики главы без
+ * UI-источника drag: используется для перестановки по `ins-before`/`ins-after`
+ * (ручка порядка — T-003), пока тело главы порядок не меняет.
+ */
+export function renderChapterDropActions(
+  server: DeskActionFakeServer,
+  offlineEnvironment?: DeskOfflineEnvironment,
+) {
+  const telegram = {
+    ...fakeTelegramWithBack(TEST_INIT_DATA),
+    ownerScope: TEST_OWNER_SCOPE,
+  };
+  const client = new ApiClient({
+    getInitData: () => TEST_INIT_DATA,
+    fetchImpl: server.fetch as typeof fetch,
+  });
+  const queryClient = createAppQueryClient();
+  const toasts: TestToast[] = [];
+  let current: ChapterDropActions | null = null;
+  const result = render(
+    <TelegramProvider context={telegram}>
+      <ApiClientProvider client={client}>
+        <QueryClientProvider client={queryClient}>
+          <DeskOverlayStack renderOverlay={() => null}>
+            <DeskOfflineProvider
+              environment={offlineEnvironment}
+              onToast={(toast) => {
+                toasts.push(toast);
+              }}
+            >
+              <ChapterDropProbe
+                onActions={(actions) => {
+                  current = actions;
+                }}
+                pushToast={(toast) => {
+                  toasts.push(toast);
+                }}
+              />
+            </DeskOfflineProvider>
+          </DeskOverlayStack>
+        </QueryClientProvider>
+      </ApiClientProvider>
+    </TelegramProvider>,
+  );
+  return {
+    ...result,
+    server,
+    queryClient,
+    toasts,
+    actions: (): ChapterDropActions => {
+      if (current === null) {
+        throw new Error("Харнесс drop-действий главы не отрисован");
+      }
+      return current;
+    },
+  };
+}
+
+/** Кэш структуры книги из состояния фейкового сервера (для прямого drop). */
+export function seedStructureCache(
+  queryClient: ReturnType<typeof createAppQueryClient>,
+  server: DeskActionFakeServer,
+  bookId: string,
+): void {
+  const book = server.books.find((entry) => entry.id === bookId);
+  if (book === undefined) {
+    throw new Error(`Нет книги ${bookId}`);
+  }
+  const chapters = [...(server.chaptersByBook.get(bookId) ?? [])]
+    .sort((left, right) => left.position - right.position)
+    .map((chapter) => ({
+      id: chapter.id,
+      title: chapter.title,
+      position: chapter.position,
+      wordCount: chapter.wordCount,
+    }));
+  queryClient.setQueryData(queryKeys.structure(bookId), {
+    book: { ...book, isActive: book.id === server.activeBookId },
+    activeChapterId: server.activeChapterByBook.get(bookId) ?? null,
+    chapters,
+    totalWords: chapters.reduce((sum, chapter) => sum + chapter.wordCount, 0),
+  });
+}
+
+/** Синтетический результат drop ручки главы на позицию вставки (T-003). */
+export function chapterDropOnPosition(
+  chapterId: string,
+  targetId: string,
+  insert: "before" | "after",
+  bookId = ACTION_BOOK_A,
+): Parameters<ChapterDropActions["handleDrop"]>[0] {
+  const source = document.createElement("button");
+  source.dataset.bookId = bookId;
+  const target = document.createElement("button");
+  target.dataset.bookId = bookId;
+  target.dataset.id = targetId;
+  target.dataset.chapterId = targetId;
+  return {
+    item: { kind: "chapter", id: chapterId, title: "Глава", handle: true },
+    drop: {
+      zone: "chapter",
+      element: target,
+      id: targetId,
+      insert,
+    },
+    x: 0,
+    y: 0,
+    source,
+  };
+}
+
 export function mockRect(element: Element, rect: SimpleRect): void {
   const full: DOMRect = {
     x: rect.left,
@@ -103,6 +241,13 @@ export async function openBooks(): Promise<void> {
 
 export function chapterButton(position: number, title: string): HTMLElement {
   return screen.getByRole("button", { name: `${position}. ${title}` });
+}
+
+/** Кнопка-ручка порядка у строки главы: «Переставить главу «…»». */
+export function chapterHandleButton(title: string): HTMLElement {
+  return screen.getByRole("button", {
+    name: `Переставить главу «${title}»`,
+  });
 }
 
 export async function bookHead(title: string): Promise<HTMLElement> {
@@ -133,6 +278,44 @@ export function startChapterDrag(source: HTMLElement): void {
   expect(document.querySelector("[data-desk-drag-layer]")).not.toBeNull();
 }
 
+/** Drop ручки порядка на позицию главы своей книги (ждёт ins-before/after). */
+export function dropChapterHandleOnChapter(
+  source: HTMLElement,
+  target: HTMLElement,
+  side: "before" | "after",
+  targetRect: SimpleRect = { left: 0, top: 200, width: 300, height: 44 },
+): void {
+  startChapterDrag(source);
+  mockRect(target, targetRect);
+  const x = targetRect.left + targetRect.width / 2;
+  const y =
+    side === "before"
+      ? targetRect.top + 8
+      : targetRect.top + targetRect.height - 8;
+  fireEvent.pointerMove(window, { pointerId: 1, clientX: x, clientY: y });
+  expect(target).toHaveClass("over", `ins-${side}`);
+  fireEvent.pointerUp(window, { pointerId: 1, clientX: x, clientY: y });
+  expect(document.querySelector("[data-desk-drag-layer]")).toBeNull();
+}
+
+/** Drop ручки на запрещённую зону: без подсветки/индикаторов и без действий. */
+export function dropChapterHandleOnForbiddenRect(
+  source: HTMLElement,
+  selector: string,
+  rect: SimpleRect,
+): void {
+  startChapterDrag(source);
+  const target = document.querySelector<HTMLElement>(selector);
+  expect(target, selector).not.toBeNull();
+  mockRect(target!, rect);
+  const x = rect.left + rect.width / 2;
+  const y = rect.top + rect.height / 2;
+  fireEvent.pointerMove(window, { pointerId: 1, clientX: x, clientY: y });
+  expect(target!).not.toHaveClass("over", "ins-before", "ins-after");
+  fireEvent.pointerUp(window, { pointerId: 1, clientX: x, clientY: y });
+  expect(document.querySelector("[data-desk-drag-layer]")).toBeNull();
+}
+
 export function dropChapterOnChapter(
   source: HTMLElement,
   target: HTMLElement,
@@ -147,13 +330,10 @@ export function dropChapterOnChapter(
       ? targetRect.top + 8
       : targetRect.top + targetRect.height - 8;
   fireEvent.pointerMove(window, { pointerId: 1, clientX: x, clientY: y });
-  expect(target).toHaveClass(
-    "over",
-    side === "before" ? "ins-before" : "ins-after",
-  );
-  expect(target).not.toHaveClass(
-    side === "before" ? "ins-after" : "ins-before",
-  );
+  // Тело главы подсвечивает зону, но не показывает ins-before/ins-after:
+  // перестановка доступна только ручке (T-003).
+  expect(target).toHaveClass("over");
+  expect(target).not.toHaveClass("ins-before", "ins-after");
   fireEvent.pointerUp(window, { pointerId: 1, clientX: x, clientY: y });
   expect(document.querySelector("[data-desk-drag-layer]")).toBeNull();
 }

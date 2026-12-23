@@ -111,7 +111,6 @@ interface DragButtonProps {
   readonly label: string;
   readonly drop?: string | undefined;
   readonly className?: string | undefined;
-  readonly onOpen: (trigger: HTMLElement | null) => void;
   readonly onPrimary?: () => void;
   readonly disabled?: boolean;
 }
@@ -123,7 +122,6 @@ function DragButton({
   label,
   drop,
   className,
-  onOpen,
   onPrimary,
   disabled,
 }: DragButtonProps): ReactNode {
@@ -131,7 +129,6 @@ function DragButton({
     kind,
     id,
     title,
-    onOpen,
     primaryAction: onPrimary,
     disabled,
   });
@@ -152,14 +149,12 @@ function DragButton({
 }
 
 interface HarnessProps {
-  readonly onOpen?: (trigger: HTMLElement | null) => void;
   readonly onPrimary?: () => void;
   readonly onDrop?: Parameters<typeof DeskDragProvider>[0]["onDrop"];
   readonly disabled?: boolean;
 }
 
 function Harness({
-  onOpen = vi.fn(),
   onPrimary = vi.fn(),
   onDrop,
   disabled = false,
@@ -178,7 +173,6 @@ function Harness({
           label="Книга"
           drop="book"
           className="desk-book__head"
-          onOpen={onOpen}
           onPrimary={onPrimary}
           disabled={disabled}
         />
@@ -197,7 +191,6 @@ function Harness({
           title="Глава 1"
           label="Глава 1"
           drop="chapter"
-          onOpen={onOpen}
           onPrimary={onPrimary}
           disabled={disabled}
         />
@@ -207,7 +200,6 @@ function Harness({
           title="Глава 2"
           label="Глава 2"
           drop="chapter"
-          onOpen={onOpen}
           onPrimary={onPrimary}
           disabled={disabled}
         />
@@ -216,13 +208,97 @@ function Harness({
           id="sheet-1"
           title="Лист"
           label="Лист"
-          onOpen={onOpen}
           onPrimary={onPrimary}
           disabled={disabled}
         />
       </div>
     </DeskDragProvider>
   );
+}
+
+interface HandleDragButtonProps {
+  readonly id: string;
+  readonly title: string;
+  readonly bookId: string;
+}
+
+function HandleDragButton({
+  id,
+  title,
+  bookId,
+}: HandleDragButtonProps): ReactNode {
+  const { triggerProps } = useDeskDrag({
+    kind: "chapter",
+    id,
+    title,
+    handle: true,
+    bookId,
+  });
+  return (
+    <button
+      type="button"
+      className="desk-book__grip-button long-press-target"
+      aria-label={`Переставить главу «${title}»`}
+      data-drag-handle="chapter"
+      {...triggerProps}
+    >
+      ⋮⋮
+    </button>
+  );
+}
+
+function HandleHarness({
+  onDrop,
+}: {
+  readonly onDrop?: Parameters<typeof DeskDragProvider>[0]["onDrop"];
+}): ReactNode {
+  return (
+    <DeskDragProvider onDrop={onDrop}>
+      <div className="desk-booklist" data-testid="handle-list">
+        <div data-book-id="book-a">
+          <button type="button" data-drop="chapter" data-id="ch-1">
+            Глава 1
+          </button>
+          <HandleDragButton id="ch-1" title="Глава 1" bookId="book-a" />
+          <button type="button" data-drop="chapter" data-id="ch-2">
+            Глава 2
+          </button>
+          <HandleDragButton id="ch-2" title="Глава 2" bookId="book-a" />
+        </div>
+        <div data-book-id="book-b">
+          <button type="button" data-drop="chapter" data-id="ch-3">
+            Чужая глава
+          </button>
+        </div>
+        <button type="button" data-drop="book" data-id="book-a">
+          Книга A
+        </button>
+        <button type="button" data-drop="book" data-id="book-b">
+          Книга B
+        </button>
+        <button type="button" data-drop="cloud">
+          Облако
+        </button>
+        <button type="button" data-drop="drafts">
+          Листы
+        </button>
+        <button type="button" data-drop="newbook">
+          Новая книга
+        </button>
+      </div>
+    </DeskDragProvider>
+  );
+}
+
+function startHandleDrag(title = "Глава 1"): HTMLElement {
+  const handle = screen.getByRole("button", {
+    name: `Переставить главу «${title}»`,
+  });
+  mockRect(handle, { left: 0, top: 480, width: 44, height: 44 });
+  pointerDown(handle, 20, 20);
+  fireEvent.pointerMove(window, { clientX: 29, clientY: 20, pointerId: 1 });
+  expect(document.querySelector("[data-desk-drag-layer]")).not.toBeNull();
+  return handle;
 }
 
 function startChapterDrag(chapter = "Глава 1"): HTMLElement {
@@ -233,75 +309,69 @@ function startChapterDrag(chapter = "Глава 1"): HTMLElement {
   return trigger;
 }
 
-describe("useDeskDrag: long-press 520 мс и отмена", () => {
-  it("открывает шторку через 520 мс без смещения и подавляет следующий click", async () => {
+describe("useDeskDrag: удержание 520 мс и отмена", () => {
+  it("удержание 520 мс без смещения не открывает шторку, а короткий тап сохраняет основное действие", async () => {
     vi.useFakeTimers();
     try {
-      const onOpen = vi.fn();
       const onPrimary = vi.fn();
-      render(<Harness onOpen={onOpen} onPrimary={onPrimary} />);
+      render(<Harness onPrimary={onPrimary} />);
       const trigger = screen.getByRole("button", { name: "Глава 1" });
       expect(DESK_DRAG_LONG_PRESS_MS).toBe(520);
       expect(DESK_DRAG_THRESHOLD_PX).toBe(8);
 
       pointerDown(trigger, 20, 20);
       await advance(519);
-      expect(onOpen).not.toHaveBeenCalled();
       await advance(1);
-      expect(onOpen).toHaveBeenCalledTimes(1);
-      expect(onOpen).toHaveBeenCalledWith(trigger);
-
-      fireEvent.pointerUp(trigger);
-      fireEvent.click(trigger);
-      expect(onPrimary).not.toHaveBeenCalled();
       expect(document.querySelector("[data-desk-drag-layer]")).toBeNull();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(onPrimary).not.toHaveBeenCalled();
 
-      // Следующий указатель сбрасывает подавление: обычный клик снова работает.
-      pointerDown(trigger, 20, 20);
       fireEvent.pointerUp(trigger);
       fireEvent.click(trigger);
       expect(onPrimary).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("dialog")).toBeNull();
     } finally {
       finishFakeTimers();
     }
   });
 
-  it("игнорирует события второго указателя: long-press первого не отменяется и drag не стартует", async () => {
-    vi.useFakeTimers();
-    try {
-      const onOpen = vi.fn();
-      const onPrimary = vi.fn();
-      render(<Harness onOpen={onOpen} onPrimary={onPrimary} />);
-      const trigger = screen.getByRole("button", { name: "Глава 1" });
+  it("игнорирует события второго указателя: drag не стартует и не завершается", () => {
+    const onDrop = vi.fn();
+    const onPrimary = vi.fn();
+    render(<Harness onDrop={onDrop} onPrimary={onPrimary} />);
+    const trigger = screen.getByRole("button", { name: "Глава 1" });
+    const target = screen.getByRole("button", { name: "Глава 2" });
+    mockRect(trigger, { left: 0, top: 480, width: 200, height: 44 });
+    mockRect(target, { left: 0, top: 100, width: 200, height: 40 });
 
-      pointerDown(trigger, 20, 20, 1);
-      // Второй палец далеко за порогом двигается, отпускается и отменяется.
-      fireEvent.pointerMove(window, {
-        clientX: 200,
-        clientY: 200,
-        pointerId: 2,
-      });
-      fireEvent.pointerMove(trigger, {
-        clientX: 200,
-        clientY: 200,
-        pointerId: 2,
-      });
-      fireEvent.pointerUp(trigger, {
-        clientX: 200,
-        clientY: 200,
-        pointerId: 2,
-      });
-      fireEvent.pointerCancel(trigger, { pointerId: 2 });
+    pointerDown(trigger, 20, 20, 1);
+    fireEvent.pointerMove(window, {
+      clientX: 200,
+      clientY: 200,
+      pointerId: 2,
+    });
+    fireEvent.pointerMove(trigger, {
+      clientX: 200,
+      clientY: 200,
+      pointerId: 2,
+    });
+    fireEvent.pointerUp(trigger, {
+      clientX: 200,
+      clientY: 200,
+      pointerId: 2,
+    });
+    fireEvent.pointerCancel(trigger, { pointerId: 2 });
 
-      expect(document.querySelector("[data-desk-drag-layer]")).toBeNull();
-      expect(trigger).not.toHaveClass(DESK_DRAG_SOURCE_CLASS);
-      await advance(DESK_DRAG_LONG_PRESS_MS);
-      expect(onOpen).toHaveBeenCalledTimes(1);
-      expect(onOpen).toHaveBeenCalledWith(trigger);
-      expect(onPrimary).not.toHaveBeenCalled();
-    } finally {
-      finishFakeTimers();
-    }
+    expect(document.querySelector("[data-desk-drag-layer]")).toBeNull();
+    expect(trigger).not.toHaveClass(DESK_DRAG_SOURCE_CLASS);
+    expect(onDrop).not.toHaveBeenCalled();
+
+    // Первый указатель продолжает работать: смещение >8 px начинает drag.
+    fireEvent.pointerMove(window, { clientX: 31, clientY: 20, pointerId: 1 });
+    expect(document.querySelector("[data-desk-drag-layer]")).not.toBeNull();
+    fireEvent.pointerUp(window, { clientX: 50, clientY: 110, pointerId: 1 });
+    expect(onDrop).toHaveBeenCalledTimes(1);
+    expect(onPrimary).not.toHaveBeenCalled();
   });
 
   it("не завершает и не двигает drag первого указателя событиями второго", () => {
@@ -331,9 +401,14 @@ describe("useDeskDrag: long-press 520 мс и отмена", () => {
     expect(ghost?.style.top).toBe(top);
     expect(onDrop).not.toHaveBeenCalled();
 
-    // Первый указатель завершает жест как обычно.
+    // Первый указатель завершает жест как обычно; тело главы не показывает
+    // ins-before/ins-after и не применяет перестановку.
     fireEvent.pointerMove(window, { clientX: 50, clientY: 110, pointerId: 1 });
-    expect(target).toHaveClass("over", DESK_INSERT_BEFORE_CLASS);
+    expect(target).toHaveClass("over");
+    expect(target).not.toHaveClass(
+      DESK_INSERT_BEFORE_CLASS,
+      DESK_INSERT_AFTER_CLASS,
+    );
     fireEvent.pointerUp(window, { clientX: 50, clientY: 110, pointerId: 1 });
     expect(document.querySelector("[data-desk-drag-layer]")).toBeNull();
     expect(onDrop).toHaveBeenCalledTimes(1);
@@ -343,64 +418,58 @@ describe("useDeskDrag: long-press 520 мс и отмена", () => {
     expect(result?.drop).toMatchObject({
       zone: "chapter",
       id: "ch-2",
-      insert: "before",
+      insert: null,
     });
   });
 
-  it("отменяет long-press при движении больше 8 px, pointerup, pointercancel, pointerleave и blur", async () => {
+  it("смещение до 8 px не начинает drag, больше 8 px начинает; pointerup/cancel/leave/blur очищают состояние", async () => {
     vi.useFakeTimers();
     try {
-      const onOpen = vi.fn();
-      render(<Harness onOpen={onOpen} />);
+      const onDrop = vi.fn();
+      render(<Harness onDrop={onDrop} />);
       const trigger = screen.getByRole("button", { name: "Глава 1" });
+      mockRect(trigger, { left: 0, top: 0, width: 200, height: 44 });
 
-      // Смещение ровно 8 px удержание не отменяет.
+      // Смещение ровно 8 px drag не начинает.
       pointerDown(trigger, 20, 20);
       fireEvent.pointerMove(trigger, { clientX: 28, clientY: 20 });
       await advance(520);
-      expect(onOpen).toHaveBeenCalledTimes(1);
+      expect(document.querySelector("[data-desk-drag-layer]")).toBeNull();
+      fireEvent.pointerUp(trigger);
 
-      // Движение больше порога переводит в drag и отменяет long-press.
-      onOpen.mockClear();
-      mockRect(trigger, { left: 0, top: 0, width: 200, height: 44 });
+      // Движение больше порога переводит в drag.
       pointerDown(trigger, 20, 20);
       fireEvent.pointerMove(window, { clientX: 29, clientY: 20, pointerId: 1 });
-      await advance(600);
-      expect(onOpen).not.toHaveBeenCalled();
       expect(document.querySelector("[data-desk-drag-layer]")).not.toBeNull();
       fireEvent.pointerUp(window, { clientX: 29, clientY: 20, pointerId: 1 });
       expect(document.querySelector("[data-desk-drag-layer]")).toBeNull();
 
       pointerDown(trigger, 20, 20);
-      fireEvent.pointerUp(trigger);
-      await advance(600);
-      expect(onOpen).not.toHaveBeenCalled();
-
-      pointerDown(trigger, 20, 20);
+      fireEvent.pointerMove(window, { clientX: 29, clientY: 20, pointerId: 1 });
       fireEvent.pointerCancel(trigger);
-      await advance(600);
-      expect(onOpen).not.toHaveBeenCalled();
+      expect(document.querySelector("[data-desk-drag-layer]")).toBeNull();
 
       pointerDown(trigger, 20, 20);
+      fireEvent.pointerMove(window, { clientX: 29, clientY: 20, pointerId: 1 });
       fireEvent.pointerLeave(trigger);
-      await advance(600);
-      expect(onOpen).not.toHaveBeenCalled();
+      expect(document.querySelector("[data-desk-drag-layer]")).not.toBeNull();
+      expect(trigger).toHaveClass(DESK_DRAG_SOURCE_CLASS);
+      fireEvent.pointerUp(window, { clientX: 29, clientY: 20, pointerId: 1 });
 
       pointerDown(trigger, 20, 20);
+      fireEvent.pointerMove(window, { clientX: 29, clientY: 20, pointerId: 1 });
       fireEvent.blur(window);
-      await advance(600);
-      expect(onOpen).not.toHaveBeenCalled();
+      expect(document.querySelector("[data-desk-drag-layer]")).toBeNull();
     } finally {
       finishFakeTimers();
     }
   });
 
-  it("короткий тап и Enter/Space сохраняют основное действие", async () => {
+  it("короткий тап и Enter/Space сохраняют основное действие, долгие Enter/Space не открывают шторку", async () => {
     vi.useFakeTimers();
     try {
-      const onOpen = vi.fn();
       const onPrimary = vi.fn();
-      render(<Harness onOpen={onOpen} onPrimary={onPrimary} />);
+      render(<Harness onPrimary={onPrimary} />);
       const trigger = screen.getByRole("button", { name: "Глава 1" });
 
       pointerDown(trigger, 20, 20);
@@ -408,23 +477,25 @@ describe("useDeskDrag: long-press 520 мс и отмена", () => {
       fireEvent.pointerUp(trigger);
       fireEvent.click(trigger);
       expect(onPrimary).toHaveBeenCalledTimes(1);
-      expect(onOpen).not.toHaveBeenCalled();
 
       fireEvent.keyDown(trigger, { key: "Enter" });
       fireEvent.keyUp(trigger, { key: "Enter" });
       expect(onPrimary).toHaveBeenCalledTimes(2);
-      expect(onOpen).not.toHaveBeenCalled();
 
       fireEvent.keyDown(trigger, { key: " " });
       fireEvent.keyUp(trigger, { key: " " });
       expect(onPrimary).toHaveBeenCalledTimes(3);
 
-      // Долгий Enter (520 мс) открывает шторку, не выполняя основное действие.
+      // Долгий Enter не открывает шторку и не добавляет клавиатурных альтернатив.
       fireEvent.keyDown(trigger, { key: "Enter" });
       await advance(520);
-      expect(onOpen).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("dialog")).toBeNull();
       fireEvent.keyUp(trigger, { key: "Enter" });
-      expect(onPrimary).toHaveBeenCalledTimes(3);
+      expect(onPrimary).toHaveBeenCalledTimes(4);
+      fireEvent.keyDown(trigger, { key: "F10", shiftKey: true });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      fireEvent.keyDown(trigger, { key: "ContextMenu" });
+      expect(screen.queryByRole("dialog")).toBeNull();
     } finally {
       finishFakeTimers();
     }
@@ -446,6 +517,219 @@ describe("useDeskDrag: long-press 520 мс и отмена", () => {
     fireEvent.pointerUp(trigger);
     fireEvent.click(trigger);
     expect(onPrimary).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("useDeskDrag: ручка порядка главы", () => {
+  it("показывает ins-before/ins-after только на главах своей книги и возвращает handle в drop-результате", () => {
+    const onDrop = vi.fn();
+    render(<HandleHarness onDrop={onDrop} />);
+    const first = screen.getByRole("button", { name: "Глава 1" });
+    const second = screen.getByRole("button", { name: "Глава 2" });
+    const foreign = screen.getByRole("button", { name: "Чужая глава" });
+    mockRect(first, { left: 0, top: 100, width: 200, height: 40 });
+    mockRect(second, { left: 0, top: 150, width: 200, height: 40 });
+    mockRect(foreign, { left: 0, top: 200, width: 200, height: 40 });
+
+    const handle = startHandleDrag();
+    // Своя строка не цель вставки: индикатора и подсветки на ней нет.
+    fireEvent.pointerMove(window, { clientX: 50, clientY: 106, pointerId: 1 });
+    expect(first).not.toHaveClass("over", DESK_INSERT_BEFORE_CLASS, DESK_INSERT_AFTER_CLASS);
+    fireEvent.pointerMove(window, { clientX: 50, clientY: 156, pointerId: 1 });
+    expect(second).toHaveClass("over", DESK_INSERT_BEFORE_CLASS);
+    expect(second).not.toHaveClass(DESK_INSERT_AFTER_CLASS);
+    fireEvent.pointerMove(window, { clientX: 50, clientY: 184, pointerId: 1 });
+    expect(second).toHaveClass("over", DESK_INSERT_AFTER_CLASS);
+    expect(second).not.toHaveClass(DESK_INSERT_BEFORE_CLASS);
+
+    // Чужая книга: ни подсветки, ни индикатора вставки.
+    fireEvent.pointerMove(window, { clientX: 50, clientY: 210, pointerId: 1 });
+    expect(second).not.toHaveClass("over", DESK_INSERT_BEFORE_CLASS, DESK_INSERT_AFTER_CLASS);
+    expect(foreign).not.toHaveClass("over", DESK_INSERT_BEFORE_CLASS, DESK_INSERT_AFTER_CLASS);
+
+    // Возврат на свою строку снова даёт индикатор, drop передаёт handle.
+    fireEvent.pointerMove(window, { clientX: 50, clientY: 184, pointerId: 1 });
+    fireEvent.pointerUp(window, { clientX: 50, clientY: 184, pointerId: 1 });
+    expect(handle).not.toHaveClass(DESK_DRAG_SOURCE_CLASS);
+    expect(onDrop).toHaveBeenCalledTimes(1);
+    const result = onDrop.mock.calls[0]?.[0] as
+      | {
+          item: { kind: string; id: string; handle?: boolean; bookId?: string };
+          drop: { zone: string; id: string | null; insert: string | null };
+        }
+      | undefined;
+    expect(result?.item).toMatchObject({
+      kind: "chapter",
+      id: "ch-1",
+      handle: true,
+      bookId: "book-a",
+    });
+    expect(result?.drop).toMatchObject({
+      zone: "chapter",
+      id: "ch-2",
+      insert: "after",
+    });
+  });
+
+  it("отменяет drop ручки в корзину, чат, книгу, облачко, листы и новую книгу", () => {
+    const onDrop = vi.fn();
+    render(<HandleHarness onDrop={onDrop} />);
+    const bookA = screen.getByRole("button", { name: "Книга A" });
+    const bookB = screen.getByRole("button", { name: "Книга B" });
+    const cloud = screen.getByRole("button", { name: "Облако" });
+    const drafts = screen.getByRole("button", { name: "Листы" });
+    const newbook = screen.getByRole("button", { name: "Новая книга" });
+    mockRect(bookA, { left: 0, top: 100, width: 200, height: 40 });
+    mockRect(bookB, { left: 0, top: 150, width: 200, height: 40 });
+    mockRect(cloud, { left: 0, top: 200, width: 200, height: 40 });
+    mockRect(drafts, { left: 0, top: 250, width: 200, height: 40 });
+    mockRect(newbook, { left: 0, top: 300, width: 200, height: 40 });
+
+    startHandleDrag();
+    const layer = document.querySelector<HTMLElement>(
+      "[data-desk-drag-layer]",
+    )!;
+    const trash = layer.querySelector<HTMLElement>('[data-drop="trash"]')!;
+    const send = layer.querySelector<HTMLElement>('[data-drop="send"]')!;
+    mockRect(trash, { left: 220, top: 320, width: 86, height: 96 });
+    mockRect(send, { left: 320, top: 40, width: 78, height: 78 });
+
+    for (const [element, x, y] of [
+      [trash, 240, 340],
+      [send, 350, 70],
+      [bookA, 50, 120],
+      [bookB, 50, 170],
+      [cloud, 50, 220],
+      [drafts, 50, 270],
+      [newbook, 50, 320],
+    ] as const) {
+      fireEvent.pointerMove(window, { clientX: x, clientY: y, pointerId: 1 });
+      expect(element).not.toHaveClass(
+        "over",
+        DESK_INSERT_BEFORE_CLASS,
+        DESK_INSERT_AFTER_CLASS,
+      );
+      expect(trash).not.toHaveClass("over");
+      expect(send).not.toHaveClass("over");
+      expect(trash).not.toHaveAttribute("data-zone-active");
+      expect(send).not.toHaveAttribute("data-zone-active");
+    }
+    fireEvent.pointerUp(window, { clientX: 50, clientY: 320, pointerId: 1 });
+    expect(document.querySelector("[data-desk-drag-layer]")).toBeNull();
+    expect(onDrop).not.toHaveBeenCalled();
+  });
+
+  it("отменяет drop ручки в зоны DragLayer, даже если под ними строка своей книги", () => {
+    const onDrop = vi.fn();
+    render(<HandleHarness onDrop={onDrop} />);
+    const second = screen.getByRole("button", { name: "Глава 2" });
+    startHandleDrag();
+    // Строка своей книги лежит под `pointer-events: none` зонами слоя.
+    mockRect(second, { left: 0, top: 30, width: 420, height: 400 });
+    const layer = document.querySelector<HTMLElement>(
+      "[data-desk-drag-layer]",
+    )!;
+    const trash = layer.querySelector<HTMLElement>('[data-drop="trash"]')!;
+    const send = layer.querySelector<HTMLElement>('[data-drop="send"]')!;
+    mockRect(trash, { left: 200, top: 300, width: 86, height: 96 });
+    mockRect(send, { left: 300, top: 40, width: 78, height: 78 });
+    const restore = installElementFromPoint(() => second);
+    try {
+      expect(
+        resolveDropTarget(220, 320, {
+          kind: "chapter",
+          id: "ch-1",
+          handle: true,
+          bookId: "book-a",
+        }),
+      ).toBeNull();
+      expect(
+        resolveDropTarget(320, 60, {
+          kind: "chapter",
+          id: "ch-1",
+          handle: true,
+          bookId: "book-a",
+        }),
+      ).toBeNull();
+
+      for (const [x, y] of [
+        [220, 320],
+        [320, 60],
+      ] as const) {
+        fireEvent.pointerMove(window, { clientX: x, clientY: y, pointerId: 1 });
+        expect(second).not.toHaveClass(
+          "over",
+          DESK_INSERT_BEFORE_CLASS,
+          DESK_INSERT_AFTER_CLASS,
+        );
+        expect(trash).not.toHaveClass("over");
+        expect(send).not.toHaveClass("over");
+      }
+      fireEvent.pointerUp(window, { clientX: 320, clientY: 60, pointerId: 1 });
+      expect(onDrop).not.toHaveBeenCalled();
+    } finally {
+      restore();
+    }
+  });
+
+  it("resolveDropTarget различает ручку и тело: insert только у ручки своей книги", () => {
+    render(<HandleHarness />);
+    const first = screen.getByRole("button", { name: "Глава 1" });
+    const second = screen.getByRole("button", { name: "Глава 2" });
+    const foreign = screen.getByRole("button", { name: "Чужая глава" });
+    mockRect(first, { left: 0, top: 100, width: 200, height: 40 });
+    mockRect(second, { left: 0, top: 150, width: 200, height: 40 });
+    mockRect(foreign, { left: 0, top: 200, width: 200, height: 40 });
+
+    const before = resolveDropTarget(50, 156, {
+      kind: "chapter",
+      id: "ch-1",
+      handle: true,
+      bookId: "book-a",
+    });
+    expect(before).toMatchObject({
+      zone: "chapter",
+      id: "ch-2",
+      insert: "before",
+    });
+    expect(
+      resolveDropTarget(50, 184, {
+        kind: "chapter",
+        id: "ch-1",
+        handle: true,
+        bookId: "book-a",
+      })?.insert,
+    ).toBe("after");
+    expect(
+      resolveDropTarget(50, 210, {
+        kind: "chapter",
+        id: "ch-1",
+        handle: true,
+        bookId: "book-a",
+      }),
+    ).toBeNull();
+    expect(
+      resolveDropTarget(50, 156, {
+        kind: "chapter",
+        id: "ch-1",
+        handle: true,
+        bookId: "book-b",
+      }),
+    ).toBeNull();
+    expect(
+      resolveDropTarget(50, 110, {
+        kind: "chapter",
+        id: "ch-1",
+        handle: true,
+        bookId: "book-a",
+      }),
+    ).toBeNull();
+    expect(
+      resolveDropTarget(50, 156, {
+        kind: "chapter",
+        id: "ch-1",
+      })?.insert,
+    ).toBeNull();
   });
 });
 
@@ -505,7 +789,7 @@ describe("useDeskDrag: ghost, зоны, индикаторы и автопрок
     expect(send).toHaveClass("desk-dropzone", "desk-dropzone--send");
   });
 
-  it("определяет зоны броска и показывает ins-before/ins-after и активную подсветку", () => {
+  it("определяет зоны броска и активную подсветку, а тело главы не показывает ins-before/ins-after", () => {
     const onDrop = vi.fn();
     render(<Harness onDrop={onDrop} />);
     const first = screen.getByRole("button", { name: "Глава 1" });
@@ -521,23 +805,32 @@ describe("useDeskDrag: ghost, зоны, индикаторы и автопрок
     mockRect(trash, { left: 200, top: 300, width: 86, height: 96 });
     mockRect(send, { left: 300, top: 40, width: 78, height: 78 });
 
-    // Верхняя половина строки главы — ins-before.
+    // Тело главы над строкой главы подсвечивает зону, но не показывает
+    // ins-before/ins-after: порядок меняет только ручка (T-003).
     fireEvent.pointerMove(window, { clientX: 50, clientY: 110, pointerId: 1 });
-    expect(second).toHaveClass("over", DESK_INSERT_BEFORE_CLASS);
-    expect(second).not.toHaveClass(DESK_INSERT_AFTER_CLASS);
+    expect(second).toHaveClass("over");
+    expect(second).not.toHaveClass(
+      DESK_INSERT_BEFORE_CLASS,
+      DESK_INSERT_AFTER_CLASS,
+    );
     expect(trash).not.toHaveClass("over");
 
-    // Нижняя половина — ins-after.
     fireEvent.pointerMove(window, { clientX: 50, clientY: 135, pointerId: 1 });
-    expect(second).toHaveClass("over", DESK_INSERT_AFTER_CLASS);
-    expect(second).not.toHaveClass(DESK_INSERT_BEFORE_CLASS);
+    expect(second).toHaveClass("over");
+    expect(second).not.toHaveClass(
+      DESK_INSERT_BEFORE_CLASS,
+      DESK_INSERT_AFTER_CLASS,
+    );
 
-    // Корзина: подсветка --accent-soft-2 и снятие индикаторов со строки.
+    // Корзина: подсветка --accent-soft-2 и снятие подсветки со строки.
     fireEvent.pointerMove(window, { clientX: 220, clientY: 320, pointerId: 1 });
     expect(trash).toHaveClass("over");
     expect(trash).toHaveAttribute("data-zone-active", "true");
     expect(second).not.toHaveClass("over");
-    expect(second).not.toHaveClass(DESK_INSERT_AFTER_CLASS);
+    expect(second).not.toHaveClass(
+      DESK_INSERT_BEFORE_CLASS,
+      DESK_INSERT_AFTER_CLASS,
+    );
 
     // Зона «в чат».
     fireEvent.pointerMove(window, { clientX: 320, clientY: 60, pointerId: 1 });
@@ -551,6 +844,73 @@ describe("useDeskDrag: ghost, зоны, индикаторы и автопрок
       | { item: { kind: string; id: string }; drop: { zone: string } }
       | undefined;
     expect(result?.item).toMatchObject({ kind: "chapter", id: "ch-1" });
+    expect(result?.drop.zone).toBe("send");
+  });
+
+  it("книга бросается только в корзину и «В чат»: чужие зоны игнорируются и не подсвечиваются", () => {
+    const onDrop = vi.fn();
+    render(<Harness onDrop={onDrop} />);
+    const book = screen.getByRole("button", { name: "Книга" });
+    const chapter = screen.getByRole("button", { name: "Глава 2" });
+    const cloud = screen.getByRole("button", { name: "Облако" });
+    const drafts = screen.getByRole("button", { name: "Листы" });
+    const newbook = screen.getByRole("button", { name: "Новая книга" });
+    mockRect(book, { left: 0, top: 480, width: 200, height: 44 });
+    mockRect(chapter, { left: 0, top: 200, width: 200, height: 44 });
+    mockRect(cloud, { left: 0, top: 20, width: 200, height: 44 });
+    mockRect(drafts, { left: 0, top: 400, width: 200, height: 44 });
+    mockRect(newbook, { left: 0, top: 300, width: 200, height: 44 });
+
+    pointerDown(book, 20, 20);
+    fireEvent.pointerMove(window, { clientX: 29, clientY: 20, pointerId: 1 });
+    const layer = document.querySelector<HTMLElement>(
+      "[data-desk-drag-layer]",
+    )!;
+    const trash = layer.querySelector<HTMLElement>('[data-drop="trash"]')!;
+    const send = layer.querySelector<HTMLElement>('[data-drop="send"]')!;
+    mockRect(trash, { left: 220, top: 300, width: 86, height: 96 });
+    mockRect(send, { left: 320, top: 40, width: 78, height: 78 });
+
+    for (const [element, x, y] of [
+      [chapter, 50, 220],
+      [cloud, 50, 40],
+      [drafts, 50, 420],
+      [newbook, 50, 320],
+    ] as const) {
+      fireEvent.pointerMove(window, { clientX: x, clientY: y, pointerId: 1 });
+      expect(element).not.toHaveClass("over");
+      expect(element).not.toHaveClass(
+        DESK_INSERT_BEFORE_CLASS,
+        DESK_INSERT_AFTER_CLASS,
+      );
+      expect(trash).not.toHaveClass("over");
+      expect(send).not.toHaveClass("over");
+    }
+    // Бросок на чужую зону книгу не меняет и onDrop не вызывает.
+    fireEvent.pointerMove(window, { clientX: 50, clientY: 420, pointerId: 1 });
+    fireEvent.pointerUp(window, { clientX: 50, clientY: 420, pointerId: 1 });
+    expect(onDrop).not.toHaveBeenCalled();
+    expect(document.querySelector("[data-desk-drag-layer]")).toBeNull();
+
+    // Разрешённые зоны: «В чат» и корзина.
+    pointerDown(book, 20, 20);
+    fireEvent.pointerMove(window, { clientX: 29, clientY: 20, pointerId: 1 });
+    const layer2 = document.querySelector<HTMLElement>(
+      "[data-desk-drag-layer]",
+    )!;
+    const trash2 = layer2.querySelector<HTMLElement>('[data-drop="trash"]')!;
+    const send2 = layer2.querySelector<HTMLElement>('[data-drop="send"]')!;
+    mockRect(trash2, { left: 220, top: 300, width: 86, height: 96 });
+    mockRect(send2, { left: 320, top: 40, width: 78, height: 78 });
+    fireEvent.pointerMove(window, { clientX: 350, clientY: 70, pointerId: 1 });
+    expect(send2).toHaveClass("over");
+    expect(trash2).not.toHaveClass("over");
+    fireEvent.pointerUp(window, { clientX: 350, clientY: 70, pointerId: 1 });
+    expect(onDrop).toHaveBeenCalledTimes(1);
+    const result = onDrop.mock.calls[0]?.[0] as
+      | { item: { kind: string; id: string }; drop: { zone: string } }
+      | undefined;
+    expect(result?.item).toMatchObject({ kind: "book", id: "book-1" });
     expect(result?.drop.zone).toBe("send");
   });
 
@@ -601,10 +961,15 @@ describe("useDeskDrag: ghost, зоны, индикаторы и автопрок
     }
     // Скрытая зона не выбирается даже в своей области (rect по умолчанию 0).
     expect(resolveDropTarget(10, 10)?.id).not.toBe("hidden");
-    // Своя же строка не даёт индикатор вставки.
+    // Тело главы не даёт индикатор вставки ни на своей, ни на чужой строке.
     expect(
       resolveDropTarget(10, 10, { kind: "chapter", id: "c1" })?.insert,
     ).toBeNull();
+    expect(
+      resolveDropTarget(10, 10, { kind: "chapter", id: "other" })?.insert,
+    ).toBeNull();
+    // Книга не находит чужих зон: только корзина и «в чат».
+    expect(resolveDropTarget(10, 10, { kind: "book", id: "b1" })).toBeNull();
   });
 
   it("в браузере зоны DragLayer приоритетнее элемента под pointer-events: none", () => {
@@ -734,8 +1099,7 @@ describe("useDeskDrag: ghost, зоны, индикаторы и автопрок
 
 describe("useDeskDrag: отмена, потеря указателя, контекстное меню и клавиатура", () => {
   it("очищает drag при Escape, pointercancel, потере указателя и размонтировании", () => {
-    const onOpen = vi.fn();
-    const { unmount } = render(<Harness onOpen={onOpen} />);
+    const { unmount } = render(<Harness />);
     const trigger = screen.getByRole("button", { name: "Глава 1" });
     mockRect(trigger, { left: 0, top: 480, width: 200, height: 44 });
     trigger.focus();
@@ -771,31 +1135,27 @@ describe("useDeskDrag: отмена, потеря указателя, конте
     expect(document.querySelector("[data-desk-drag-layer]")).toBeNull();
   });
 
-  it("предотвращает нативное контекстное меню, открывает шторку по Shift+F10/«Меню» и не блокирует прокрутку", () => {
-    const onOpen = vi.fn();
-    render(<Harness onOpen={onOpen} />);
+  it("контекстное меню, Shift+F10, «Меню» и долгий Enter/Space не открывают шторку и не блокируют прокрутку", () => {
+    const onPrimary = vi.fn();
+    render(<Harness onPrimary={onPrimary} />);
     const trigger = screen.getByRole("button", { name: "Глава 1" });
 
-    expect(fireEvent.contextMenu(trigger, { button: 2 })).toBe(false);
-    expect(onOpen).toHaveBeenCalledTimes(1);
-    expect(onOpen).toHaveBeenCalledWith(trigger);
+    expect(fireEvent.contextMenu(trigger, { button: 2 })).toBe(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
 
     fireEvent.keyDown(trigger, { key: "F10", shiftKey: true });
-    expect(onOpen).toHaveBeenCalledTimes(2);
-
     fireEvent.keyDown(trigger, { key: "ContextMenu" });
-    expect(onOpen).toHaveBeenCalledTimes(3);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(onPrimary).not.toHaveBeenCalled();
 
-    // Долгое удержание Enter без основного действия открывает шторку.
-    const onPrimary = vi.fn();
     render(
       <DeskDragProvider>
-        <NoPrimaryTrigger onOpen={onOpen} />
+        <NoPrimaryTrigger />
       </DeskDragProvider>,
     );
     const bare = screen.getByRole("button", { name: "Без действия" });
     fireEvent.keyDown(bare, { key: "Enter" });
-    expect(onOpen).toHaveBeenCalledTimes(4);
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(onPrimary).not.toHaveBeenCalled();
 
     const longPressRule = /\.long-press-target\s*\{([^}]*)\}/u.exec(
@@ -864,12 +1224,8 @@ describe("useDeskDrag: отмена, потеря указателя, конте
   });
 });
 
-function NoPrimaryTrigger({
-  onOpen,
-}: {
-  readonly onOpen: (trigger: HTMLElement | null) => void;
-}): ReactNode {
-  const { triggerProps } = useLongPress({ onOpen });
+function NoPrimaryTrigger(): ReactNode {
+  const { triggerProps } = useLongPress({});
   return (
     <button type="button" data-drop="chapter" {...triggerProps}>
       Без действия

@@ -187,7 +187,7 @@ describe("e2e TMA: ручная правка главы, абзаца и лис�
       fixture: f,
       initialEntries: [PATHS.sheet(note.text.id)],
     });
-    const sheet = await screen.findByRole("dialog", { name: "Новая запись" });
+    const sheet = await screen.findByRole("dialog", { name: "Без названия" });
     expect(await within(sheet).findByText(INITIAL_SHEET_TEXT)).toBeInTheDocument();
     await user.click(
       within(sheet).getByRole("button", { name: SHEET_OVERLAY_EDIT_LABEL }),

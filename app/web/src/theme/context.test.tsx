@@ -23,6 +23,7 @@ function fakeTelegram(colorScheme: "light" | "dark"): TelegramContext {
       bg_color: colorScheme === "light" ? "#ffffff" : "#101010",
     },
     safeArea: { top: 0, right: 0, bottom: 0, left: 0 },
+    viewportStableHeight: 0,
     ready: vi.fn(),
     expand: vi.fn(),
     requestFullscreen: vi.fn(() => false),

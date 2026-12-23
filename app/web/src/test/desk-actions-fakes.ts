@@ -1,6 +1,5 @@
 /**
- * Фейковый сервер действий «Стола» для тестов T-027
- * (`ActionSheet.test.tsx`, `MoveBookSheet.test.tsx`).
+ * Фейковый сервер действий «Стола» для drag/drop-тестов T-030/T-031/T-032.
  *
  * Наследует `DraftsFakeServer` (листы/книги/структуры) и добавляет контракты
  * книг/глав: переименование и удаление, `move`, `move-to-book`, `to-sheet`,
@@ -47,8 +46,6 @@ export const ACTION_BOOK_C = "33333333-3333-4333-8333-333333333333";
 export const ACTION_CHAPTER_A1 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1";
 export const ACTION_CHAPTER_A2 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2";
 export const ACTION_CHAPTER_B1 = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1";
-export const ACTION_SHEET_1 = "cccccccc-cccc-4ccc-8ccc-ccccccccccc1";
-export const ACTION_SHEET_2 = "cccccccc-cccc-4ccc-8ccc-ccccccccccc2";
 
 const NOT_FOUND = "Не найдено.";
 const IDEMPOTENCY_MISSING = "Не хватает ключа идемпотентности.";

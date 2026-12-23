@@ -65,7 +65,7 @@ async function openSheetCard(
   });
   const card = preview.closest(".desk-sheets__item") as HTMLElement;
   await user.click(card.querySelector<HTMLElement>(".desk-sheets__open")!);
-  return screen.findByRole("dialog", { name: "Новая запись" });
+  return screen.findByRole("dialog", { name: "Без названия" });
 }
 
 describe("e2e TMA: листы — удалённая глава, busy и идемпотентность", () => {

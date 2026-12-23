@@ -520,7 +520,7 @@ describe("Быстрый свайп по ленте «Листы» сохран�
 });
 
 describe("Карточка листа: long-press и короткий тап касанием", () => {
-  it("долгое нажатие 520 мс без смещения открывает шторку действий и не запускает drag", async () => {
+  it("долгое нажатие 520 мс без смещения не открывает шторку и не запускает drag", async () => {
     const server = makeServer();
     renderDesk(server);
     const source = await loadSheetCard();
@@ -533,14 +533,12 @@ describe("Карточка листа: long-press и короткий тап к�
       );
       expect(screen.queryByRole("dialog")).toBeNull();
       await advanceTimers(1);
-      const dialog = screen.getByRole("dialog", {
-        name: "Название и действия",
-      });
-      expect(within(dialog).getByLabelText("Название")).toHaveValue("Поезд");
+      expect(screen.queryByRole("dialog")).toBeNull();
       expect(dragLayer()).toBeNull();
       expect(source).not.toHaveClass(DESK_DRAG_SOURCE_CLASS);
       expect(server.attachCalls()).toHaveLength(0);
       touchRelease(30, 430);
+      expect(screen.queryByRole("dialog")).toBeNull();
     } finally {
       finishFakeTimers();
     }

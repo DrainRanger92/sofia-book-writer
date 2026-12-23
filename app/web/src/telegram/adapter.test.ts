@@ -47,6 +47,8 @@ interface EmittingWebApp {
   contentSafeAreaInset?:
     | { top?: number; right?: number; bottom?: number; left?: number }
     | undefined;
+  viewportHeight?: unknown;
+  viewportStableHeight?: unknown;
   requestFullscreen?: (() => void) | undefined;
   isVersionAtLeast?: ((version: string) => boolean) | undefined;
   expand?: (() => void) | undefined;
@@ -95,10 +97,11 @@ function createEventWebApp(
 }
 
 describe("адаптер Telegram: браузерная заглушка", () => {
-  it("без Telegram возвращает пустой initData и нулевую safe-area", () => {
+  it("без Telegram возвращает пустой initData, нулевую safe-area и высоту 0", () => {
     const context = createTelegramContext({});
     expect(context.initData).toBe("");
     expect(context.safeArea).toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
+    expect(context.viewportStableHeight).toBe(0);
     expect(context.themeParams).toEqual({});
     expect(context.colorScheme).toBe("light");
   });
@@ -190,13 +193,91 @@ describe("адаптер Telegram: window.Telegram.WebApp", () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 
-  it("берёт fallback safe-area из contentSafeAreaInset и чистит значения", () => {
+  it("суммирует safeAreaInset и contentSafeAreaInset, снизу берёт только safeArea.bottom", () => {
     const context = createTelegramContext(
+      host({
+        safeAreaInset: { top: 47, right: 4, bottom: 34, left: 6 },
+        contentSafeAreaInset: { top: 58, right: 5, bottom: 20, left: 7 },
+      }),
+    );
+    expect(context.safeArea).toEqual({ top: 105, right: 9, bottom: 34, left: 13 });
+  });
+
+  it("санитизирует отсутствующие, частичные и нечисловые поля insets в 0", () => {
+    const contentOnly = createTelegramContext(
       host({
         contentSafeAreaInset: { top: 12, bottom: "8", left: 9999 },
       }),
     );
-    expect(context.safeArea).toEqual({ top: 12, right: 0, bottom: 8, left: 400 });
+    expect(contentOnly.safeArea).toEqual({
+      top: 12,
+      right: 0,
+      bottom: 0,
+      left: 400,
+    });
+
+    const messy = createTelegramContext(
+      host({
+        safeAreaInset: { top: "10", right: -5, bottom: undefined, left: NaN },
+        contentSafeAreaInset: {
+          top: "abc",
+          right: true,
+          bottom: 50,
+          left: 300,
+        },
+      }),
+    );
+    expect(messy.safeArea).toEqual({
+      top: 10,
+      right: 0,
+      bottom: 0,
+      left: 300,
+    });
+
+    const capped = createTelegramContext(
+      host({
+        safeAreaInset: { top: 300, right: 10, bottom: 500 },
+        contentSafeAreaInset: { top: 300, right: 300, left: 9999 },
+      }),
+    );
+    expect(capped.safeArea).toEqual({
+      top: 400,
+      right: 310,
+      bottom: 400,
+      left: 400,
+    });
+
+    const empty = createTelegramContext(host({}));
+    expect(empty.safeArea).toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
+  });
+
+  it("читает viewportStableHeight безопасно: отсутствие и невалидные значения дают 0", () => {
+    expect(
+      createTelegramContext(host({ viewportStableHeight: 812 }))
+        .viewportStableHeight,
+    ).toBe(812);
+    expect(
+      createTelegramContext(host({ viewportStableHeight: 811.6 }))
+        .viewportStableHeight,
+    ).toBe(812);
+    for (const bad of [
+      undefined,
+      null,
+      0,
+      -10,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      "abc",
+      true,
+      {},
+    ]) {
+      expect(
+        createTelegramContext(host({ viewportStableHeight: bad }))
+          .viewportStableHeight,
+        String(bad),
+      ).toBe(0);
+    }
+    expect(createTelegramContext({}).viewportStableHeight).toBe(0);
   });
 
   it("без BackButton возвращает безопасную отписку", () => {
@@ -241,6 +322,29 @@ describe("адаптер Telegram: мост нативной оболочки", 
     expect(bridgeHandler).toHaveBeenCalledWith(handler);
     off();
     expect(unsubscribe).toHaveBeenCalledTimes(1);
+  });
+
+  it("мост __SOFIA_NATIVE__ считает insets как WebApp и читает viewportStableHeight", () => {
+    const bridge: SofiaNativeBridge = {
+      initData: "bridge",
+      safeArea: { top: 10, right: 2, bottom: 34, left: 3 },
+      contentSafeAreaInset: { top: 20, right: 4, bottom: 11, left: 5 },
+      viewportStableHeight: 720.6,
+    };
+    const context = createTelegramContext({ __SOFIA_NATIVE__: bridge });
+    expect(context.safeArea).toEqual({ top: 30, right: 6, bottom: 34, left: 8 });
+    expect(context.viewportStableHeight).toBe(721);
+
+    const partial = createTelegramContext({
+      __SOFIA_NATIVE__: {
+        initData: "bridge",
+        safeArea: { top: 5 },
+        contentSafeAreaInset: { top: "7" as unknown as number, bottom: 9 },
+        viewportStableHeight: "bad" as unknown as number,
+      },
+    });
+    expect(partial.safeArea).toEqual({ top: 12, right: 0, bottom: 0, left: 0 });
+    expect(partial.viewportStableHeight).toBe(0);
   });
 });
 
@@ -436,18 +540,21 @@ describe("адаптер Telegram: события safe-area, CSS-перемен�
     const b = vi.fn();
     const c = vi.fn();
     const d = vi.fn();
+    const e = vi.fn();
 
     const offA1 = context.onEvent("fullscreenChanged", a);
     const offA2 = context.onEvent("fullscreenChanged", a);
     const offB = context.onEvent("fullscreenChanged", b);
     const offC = context.onEvent("safeAreaChanged", c);
     const offD = context.onEvent("contentSafeAreaChanged", d);
+    const offE = context.onEvent("viewportChanged", e);
 
-    expect(webApp.onEvent).toHaveBeenCalledTimes(3);
+    expect(webApp.onEvent).toHaveBeenCalledTimes(4);
     expect(webApp.onEvent.mock.calls.map(([event]) => event)).toEqual([
       "fullscreenChanged",
       "safeAreaChanged",
       "contentSafeAreaChanged",
+      "viewportChanged",
     ]);
 
     emit("fullscreenChanged");
@@ -455,6 +562,7 @@ describe("адаптер Telegram: события safe-area, CSS-перемен�
     expect(b).toHaveBeenCalledTimes(1);
     expect(c).not.toHaveBeenCalled();
     expect(d).not.toHaveBeenCalled();
+    expect(e).not.toHaveBeenCalled();
 
     offA1();
     emit("fullscreenChanged");
@@ -476,11 +584,13 @@ describe("адаптер Telegram: события safe-area, CSS-перемен�
 
     offC();
     offD();
-    expect(webApp.offEvent).toHaveBeenCalledTimes(3);
+    offE();
+    expect(webApp.offEvent).toHaveBeenCalledTimes(4);
     expect(webApp.offEvent.mock.calls.map(([event]) => event)).toEqual([
       "fullscreenChanged",
       "safeAreaChanged",
       "contentSafeAreaChanged",
+      "viewportChanged",
     ]);
 
     emit("fullscreenChanged");
@@ -489,7 +599,7 @@ describe("адаптер Telegram: события safe-area, CSS-перемен�
       const unsubscribe = context.onEvent(event, () => undefined);
       unsubscribe();
     }
-    expect(webApp.onEvent).toHaveBeenCalledTimes(6);
+    expect(webApp.onEvent).toHaveBeenCalledTimes(8);
   });
 
   it("обновляет safe-area и CSS-переменные по safeAreaChanged, contentSafeAreaChanged и fullscreenChanged", () => {
@@ -514,31 +624,44 @@ describe("адаптер Telegram: события safe-area, CSS-перемен�
       "--safe-left": "0px",
     });
 
-    // contentSafeAreaInset используется, когда safeAreaInset не задан;
-    // значения по-прежнему санитизируются и ограничиваются 400.
-    webApp.safeAreaInset = undefined;
+    // contentSafeAreaInset суммируется с safeAreaInset по top/right/left,
+    // снизу остаётся только safeAreaInset.bottom; значения санитизируются.
+    webApp.safeAreaInset = { top: 10, bottom: 20, left: 2 };
     webApp.contentSafeAreaInset = { top: 12, bottom: 8, left: 9999 };
     emit("safeAreaChanged");
-    expect(context.safeArea).toEqual({ top: 12, right: 0, bottom: 8, left: 400 });
+    expect(context.safeArea).toEqual({
+      top: 22,
+      right: 0,
+      bottom: 20,
+      left: 400,
+    });
     expect(rootSafeArea()).toEqual({
-      "--safe-top": "12px",
+      "--safe-top": "22px",
       "--safe-right": "0px",
-      "--safe-bottom": "8px",
+      "--safe-bottom": "20px",
       "--safe-left": "400px",
     });
 
-    // fullscreenChanged тоже обновляет safe-area и переменные корня.
+    // fullscreenChanged тоже обновляет safe-area, переменные корня и высоту.
     webApp.safeAreaInset = { top: 3, right: 4, bottom: 5, left: 6 };
-    webApp.contentSafeAreaInset = undefined;
+    webApp.contentSafeAreaInset = { top: 1, right: 2, bottom: 30, left: 3 };
+    webApp.viewportStableHeight = 700;
     emit("fullscreenChanged");
     expect(handler).toHaveBeenCalledTimes(2);
     expect(fullscreenHandler).toHaveBeenCalledTimes(1);
+    expect(context.viewportStableHeight).toBe(700);
     expect(rootSafeArea()).toEqual({
-      "--safe-top": "3px",
-      "--safe-right": "4px",
+      "--safe-top": "4px",
+      "--safe-right": "6px",
       "--safe-bottom": "5px",
-      "--safe-left": "6px",
+      "--safe-left": "9px",
     });
+
+    // viewportChanged обновляет высоту и CSS-переменные корня.
+    webApp.viewportStableHeight = 640;
+    emit("viewportChanged");
+    expect(context.viewportStableHeight).toBe(640);
+    expect(rootSafeArea()["--safe-top"]).toBe("4px");
 
     unsubscribe();
     unsubscribeFullscreen();
@@ -548,6 +671,7 @@ describe("адаптер Telegram: события safe-area, CSS-перемен�
     clearRootSafeArea();
     const { webApp, emit } = createEventWebApp({
       safeAreaInset: { top: 47, bottom: 34 },
+      contentSafeAreaInset: { top: 10, bottom: 50 },
     });
     const context = createTelegramContext(host(webApp));
     const view = render(
@@ -558,23 +682,25 @@ describe("адаптер Telegram: события safe-area, CSS-перемен�
     );
 
     expect(rootSafeArea()).toEqual({
-      "--safe-top": "47px",
+      "--safe-top": "57px",
       "--safe-right": "0px",
       "--safe-bottom": "34px",
       "--safe-left": "0px",
     });
-    expect(webApp.onEvent).toHaveBeenCalledTimes(3);
+    expect(webApp.onEvent).toHaveBeenCalledTimes(4);
 
     webApp.safeAreaInset = { top: 20, right: 7 };
+    webApp.contentSafeAreaInset = { top: 5, left: 3, bottom: 40 };
     act(() => {
       emit("safeAreaChanged");
     });
-    expect(rootSafeArea()["--safe-top"]).toBe("20px");
+    expect(rootSafeArea()["--safe-top"]).toBe("25px");
     expect(rootSafeArea()["--safe-right"]).toBe("7px");
     expect(rootSafeArea()["--safe-bottom"]).toBe("0px");
+    expect(rootSafeArea()["--safe-left"]).toBe("3px");
 
     view.unmount();
-    expect(webApp.offEvent).toHaveBeenCalledTimes(3);
+    expect(webApp.offEvent).toHaveBeenCalledTimes(4);
   });
 
   it("мост __SOFIA_NATIVE__ обновляет safe-area и не падает без событий", () => {
@@ -587,6 +713,8 @@ describe("адаптер Telegram: события safe-area, CSS-перемен�
     const bridge: SofiaNativeBridge = {
       initData: "bridge",
       safeArea: { top: 5 },
+      contentSafeAreaInset: { top: 2, bottom: 9 },
+      viewportStableHeight: 700,
       onEvent: (event, handler) => {
         handlers.set(event, handler);
       },
@@ -595,13 +723,17 @@ describe("адаптер Telegram: события safe-area, CSS-перемен�
     const context = createTelegramContext({ __SOFIA_NATIVE__: bridge });
     const handler = vi.fn();
     const unsubscribe = context.onEvent("safeAreaChanged", handler);
-    expect(context.safeArea).toEqual({ top: 5, right: 0, bottom: 0, left: 0 });
+    expect(context.safeArea).toEqual({ top: 7, right: 0, bottom: 0, left: 0 });
+    expect(context.viewportStableHeight).toBe(700);
 
     bridge.safeArea = { top: 20, right: 3 };
+    bridge.contentSafeAreaInset = { top: 4, bottom: 15 };
+    bridge.viewportStableHeight = 812;
     handlers.get("safeAreaChanged")?.();
     expect(handler).toHaveBeenCalledTimes(1);
-    expect(context.safeArea).toEqual({ top: 20, right: 3, bottom: 0, left: 0 });
-    expect(rootSafeArea()["--safe-top"]).toBe("20px");
+    expect(context.safeArea).toEqual({ top: 24, right: 3, bottom: 0, left: 0 });
+    expect(context.viewportStableHeight).toBe(812);
+    expect(rootSafeArea()["--safe-top"]).toBe("24px");
     expect(rootSafeArea()["--safe-right"]).toBe("3px");
 
     unsubscribe();

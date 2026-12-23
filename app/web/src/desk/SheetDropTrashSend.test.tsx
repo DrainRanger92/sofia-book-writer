@@ -88,6 +88,8 @@ async function loadSheetCard(title: string): Promise<HTMLElement> {
 }
 
 function startSheetDrag(source: HTMLElement): void {
+  expect(source).toHaveAttribute("data-drag", "sheet");
+  expect(source).toHaveClass("long-press-target");
   mockRect(source, { left: 10, top: 400, width: 240, height: 72 });
   fireEvent.pointerDown(source, {
     button: 0,
@@ -98,6 +100,9 @@ function startSheetDrag(source: HTMLElement): void {
   });
   fireEvent.pointerMove(window, { pointerId: 1, clientX: 70, clientY: 380 });
   expect(document.querySelector("[data-desk-drag-layer]")).not.toBeNull();
+  // Мышь начинает drag сразу при >8 px, без короткого удержания и подъёма.
+  expect(source).toHaveClass("drag-src");
+  expect(source).not.toHaveAttribute("data-lift");
 }
 
 function dropOnLayerZone(

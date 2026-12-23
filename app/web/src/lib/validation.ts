@@ -76,6 +76,23 @@ export function validateEditInstruction(raw: string): InstructionValidation {
 }
 
 /**
+ * Название черновика/листа: серверный предел и текст — те же, что у
+ * `DICTATION_TITLE_MAX_LENGTH`/`DICTATION_TITLE_TOO_LONG_MESSAGE` в
+ * `src/domain/dictation-texts.ts`. Пустое/пробельное значение допустимо:
+ * оно сохраняется как `null` (UI-фолбэк остаётся у карточки).
+ */
+export const SHEET_TITLE_MAX_LENGTH = 200;
+export const SHEET_TITLE_TOO_LONG_MESSAGE = `Название черновика длиннее ${SHEET_TITLE_MAX_LENGTH} символов`;
+
+export function validateSheetTitle(raw: string): TitleValidation {
+  const value = raw.trim();
+  if ([...value].length > SHEET_TITLE_MAX_LENGTH) {
+    return { ok: false, value, error: SHEET_TITLE_TOO_LONG_MESSAGE };
+  }
+  return { ok: true, value };
+}
+
+/**
  * Проверяет название главы до запроса: одна строка 1…200 символов после
  * `trim`. Перевод строки проверяется до `trim`, как в серверной схеме, и
  * значение возвращается без потери ввода — автор исправляет его, а не набирает

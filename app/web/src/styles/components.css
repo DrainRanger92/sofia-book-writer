@@ -8,7 +8,7 @@
   width: 100%;
   max-width: var(--content-max);
   min-width: var(--content-min);
-  min-height: 100dvh;
+  min-height: var(--viewport-stable-height, 100dvh);
   margin: 0 auto;
   padding: calc(var(--space-4) + var(--safe-top))
     calc(var(--space-4) + var(--safe-right))
@@ -2882,7 +2882,7 @@ textarea.field__control {
 .app-layout {
   display: flex;
   flex-direction: column;
-  min-height: 100dvh;
+  min-height: var(--viewport-stable-height, 100dvh);
   min-width: 0;
 }
 
@@ -4355,7 +4355,7 @@ input[type="search"].lamp-shadow-card::placeholder {
   width: 100%;
   max-width: var(--content-max);
   min-width: 0;
-  min-height: 100dvh;
+  min-height: var(--viewport-stable-height, 100dvh);
   margin: 0 auto;
   gap: var(--space-4);
   padding: calc(var(--space-3) + var(--safe-top))
@@ -4470,6 +4470,99 @@ input[type="search"].lamp-shadow-card::placeholder {
 
 .desk-cloud--empty .desk-cloud__face {
   border-style: dashed;
+}
+
+.desk-cloud-wrap {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.desk-cloud--rename .desk-cloud__face {
+  padding-right: calc(var(--tap-min) + var(--space-2));
+}
+
+.desk-cloud--editing {
+  cursor: default;
+  touch-action: auto;
+}
+
+.desk-cloud--editing:active {
+  transform: none;
+}
+
+.desk-cloud--editing .desk-cloud__face {
+  padding-right: var(--space-4);
+}
+
+.desk-rename-button.desk-cloud__rename {
+  position: absolute;
+  top: calc(var(--space-4) + var(--space-2));
+  right: var(--space-2);
+  color: var(--paper-ink);
+}
+
+.desk-rename-button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--muted);
+  font-size: var(--font-size-body);
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    background-color var(--motion-state) var(--ease-state),
+    color var(--motion-state) var(--ease-state);
+}
+
+.desk-rename-button:active {
+  background-color: var(--accent-soft);
+}
+
+.desk-rename-button:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.desk-rename-button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.desk-inline-rename {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: 100%;
+  min-width: 0;
+}
+
+.desk-inline-rename__input {
+  min-height: var(--tap-min);
+  padding: var(--space-2) var(--space-3);
+}
+
+.desk-inline-rename__error {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.desk-cloud__rename-field {
+  width: 100%;
+}
+
+.desk-cloud__rename-field .desk-inline-rename__input {
+  font-family: var(--font-display);
+  font-weight: var(--font-weight-bold);
 }
 
 .desk-cloud__title {
@@ -4617,6 +4710,11 @@ input[type="search"].lamp-shadow-card::placeholder {
   outline-offset: var(--focus-ring-offset);
 }
 
+.desk-book__grip-button:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
 .desk-book__info {
   display: flex;
   flex: 1 1 auto;
@@ -4676,14 +4774,46 @@ input[type="search"].lamp-shadow-card::placeholder {
 }
 
 .desk-booklist__chapter-row {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-1);
   min-width: 0;
+}
+
+.desk-book__grip-button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--faint);
+  font-size: var(--font-size-body);
+  line-height: 1;
+  cursor: grab;
+  touch-action: manipulation;
+  transition:
+    background-color var(--motion-state) var(--ease-state),
+    color var(--motion-state) var(--ease-state);
+}
+
+.desk-book__grip-button:active {
+  background-color: var(--accent-soft);
+}
+
+.desk-book__grip-button:disabled {
+  cursor: default;
 }
 
 .desk-book__chapter {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
   gap: var(--space-2);
-  width: 100%;
   min-width: 0;
   min-height: var(--tap-row);
   padding: var(--space-2) var(--space-3);
@@ -4747,6 +4877,32 @@ input[type="search"].lamp-shadow-card::placeholder {
   font-size: var(--font-size-sheet-item);
   line-height: 1;
   color: var(--faint);
+}
+.desk-book__chapter--editing {
+  align-items: flex-start;
+  gap: var(--space-1);
+  cursor: default;
+}
+
+.desk-book__chapter--editing:active {
+  background-color: transparent;
+}
+
+.desk-book__chapter--editing .desk-book__chapter-num {
+  padding-top: var(--space-2);
+  line-height: var(--line-height-body-md);
+}
+
+.desk-book__chapter-rename-field {
+  width: 100%;
+}
+
+.desk-book__chapter--editing .desk-inline-rename {
+  width: auto;
+}
+
+.desk-booklist__chapter-row > .desk-rename-button {
+  align-self: center;
 }
 
 .desk-booklist__add {
@@ -5032,6 +5188,7 @@ input[type="search"].lamp-shadow-card::placeholder {
 }
 
 .desk-sheets__card {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -5053,7 +5210,8 @@ input[type="search"].lamp-shadow-card::placeholder {
   width: 100%;
   min-width: 0;
   min-height: var(--tap-min);
-  padding: var(--space-3) var(--space-3) var(--space-2);
+  padding: var(--space-3) calc(var(--tap-min) + var(--space-2)) var(--space-2)
+    var(--space-3);
   border: 0;
   border-radius: var(--radius-lg);
   background-color: transparent;
@@ -5070,9 +5228,34 @@ input[type="search"].lamp-shadow-card::placeholder {
   background-color: var(--accent-soft);
 }
 
+.desk-sheets__open--editing {
+  padding-right: var(--space-3);
+  cursor: default;
+}
+
+.desk-sheets__open--editing:active {
+  background-color: transparent;
+}
+
 .desk-sheets__open:focus-visible {
   outline: var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
+}
+
+.desk-sheets__rename {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+  z-index: 1;
+}
+
+.desk-sheets__rename-field {
+  width: 100%;
+}
+
+.desk-sheets__rename-field .desk-inline-rename__input {
+  font-family: var(--font-body);
+  font-weight: var(--font-weight-bold);
 }
 
 .desk-sheets__title {
@@ -5220,7 +5403,7 @@ input[type="search"].lamp-shadow-card::placeholder {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  min-height: 100dvh;
+  min-height: var(--viewport-stable-height, 100dvh);
 }
 
 .desk-overlay-stack__content {
@@ -5228,7 +5411,7 @@ input[type="search"].lamp-shadow-card::placeholder {
   flex: 1 1 auto;
   flex-direction: column;
   min-width: 0;
-  min-height: 100dvh;
+  min-height: var(--viewport-stable-height, 100dvh);
 }
 
 .desk-overlay-stack__content[aria-hidden="true"] {
@@ -6357,233 +6540,6 @@ input[type="search"].lamp-shadow-card::placeholder {
   min-height: var(--tap-min);
 }
 
-/* Шторка «Название и действия», перенос главы в книгу и тосты действий
-   (specs/011-sofia-desk, design-system.md §6.9, §6.12, T-027): поле названия,
-   ряды кнопок, danger-ghost «Удалить», список других книг и ошибки. Цвета,
-   радиусы, тени и движение — только из токенов; зоны ≥44×44 px, длинные
-   названия переносятся на 320–430 px. */
-.desk-button--danger-ghost {
-  border-color: var(--danger);
-  background-color: transparent;
-  color: var(--ink-danger);
-}
-
-.desk-button--danger-ghost:hover:not(:disabled) {
-  background-color: var(--danger-soft);
-  color: var(--ink-danger);
-}
-
-.desk-action-sheet {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  min-width: 0;
-}
-
-.desk-action-sheet__input {
-  width: 100%;
-  min-width: 0;
-  min-height: var(--tap-min);
-}
-
-.desk-action-sheet__error {
-  margin: 0;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  text-wrap: pretty;
-}
-
-.desk-action-sheet__row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.desk-action-sheet__row > .desk-button {
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: var(--tap-min);
-  padding-inline: var(--space-3);
-}
-
-.desk-action-sheet__move-row > .desk-button {
-  min-height: var(--tap-min);
-  padding-inline: var(--space-2);
-}
-
-.desk-action-sheet__delete {
-  width: 100%;
-  min-width: 0;
-  min-height: var(--tap-min);
-}
-
-.desk-action-sheet__share {
-  min-height: var(--tap-min);
-}
-
-.desk-action-sheet__confirm {
-  position: relative;
-  z-index: var(--z-sheet);
-}
-
-.desk-move-book {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  min-width: 0;
-}
-
-.desk-move-book__list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.desk-move-book__item {
-  min-width: 0;
-}
-
-.desk-move-book__row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  width: 100%;
-  min-width: 0;
-  min-height: var(--tap-min);
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-field);
-  background-color: var(--surface-2);
-  color: var(--ink);
-  font-family: var(--font-body);
-  font-size: var(--font-size-body);
-  font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-body-md);
-  text-align: left;
-  cursor: pointer;
-  touch-action: manipulation;
-  transition:
-    background-color var(--motion-state) var(--ease-state),
-    border-color var(--motion-state) var(--ease-state);
-}
-
-.desk-move-book__row:hover:not(:disabled) {
-  border-color: var(--line-strong);
-}
-
-.desk-move-book__row:active:not(:disabled) {
-  transform: scale(var(--motion-press-scale));
-}
-
-.desk-move-book__row:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-ring-offset);
-}
-
-.desk-move-book__row:disabled {
-  cursor: progress;
-  opacity: 0.6;
-}
-
-.desk-move-book__title {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  text-wrap: pretty;
-}
-
-.desk-move-book__meta {
-  flex: 0 0 auto;
-  max-width: 45%;
-  min-width: 0;
-  color: var(--muted);
-  font-size: var(--font-size-meta-sm);
-  font-weight: var(--font-weight-medium);
-  line-height: var(--line-height-meta-sm);
-  overflow-wrap: anywhere;
-  text-align: right;
-}
-
-.desk-move-book__empty {
-  margin: 0;
-  min-width: 0;
-  color: var(--muted);
-  font-family: var(--font-body);
-  font-size: var(--font-size-body);
-  line-height: var(--line-height-body-md);
-  text-wrap: pretty;
-  overflow-wrap: anywhere;
-}
-
-.desk-move-book__error {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-  padding: var(--space-3);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-field);
-  background-color: var(--surface-2);
-}
-
-.desk-move-book__error-text {
-  flex: 1 1 auto;
-  min-width: 0;
-  margin: 0;
-  color: var(--ink-danger);
-  font-family: var(--font-body);
-  font-size: var(--font-size-min);
-  line-height: var(--line-height-meta-sm);
-  overflow-wrap: anywhere;
-}
-
-.desk-move-book__retry {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  min-width: var(--tap-min);
-  min-height: var(--tap-min);
-  padding: 0 var(--space-2);
-  border: 0;
-  border-radius: var(--radius-pill);
-  background-color: transparent;
-  color: var(--accent);
-  font-family: var(--font-body);
-  font-size: var(--font-size-min);
-  font-weight: var(--font-weight-bold);
-  line-height: var(--line-height-meta-sm);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
-  touch-action: manipulation;
-  overflow-wrap: anywhere;
-}
-
-.desk-move-book__retry:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-ring-offset);
-}
-
-.desk-move-book__retry:disabled {
-  color: var(--muted);
-  cursor: default;
-  opacity: 0.6;
-  text-decoration: none;
-}
-
-.desk-move-book__to-sheet {
-  width: 100%;
-  min-width: 0;
-  min-height: var(--tap-min);
-}
-
 /* Оверлей поиска «Стола» (specs/011-sofia-desk/spec.md FR-12,
    design-system.md §6.10, T-028): поле, чипы ≥36 px, подсказка, группы
    «Листы»/«Главы»/«Книги», карточки с тегом «по смыслу», двухстрочным
@@ -6890,6 +6846,17 @@ input[type="search"].lamp-shadow-card::placeholder {
   opacity: 0.32;
 }
 
+/* Подъём drag-источника после короткого удержания на таче (specs/013, T-002):
+   приподнятая карточка на токенах «Рукописи»; reduced-motion ниже оставляет
+   статичную тень без трансформации. */
+.long-press-target[data-lift="true"] {
+  transform: scale(1.02);
+  box-shadow: var(--shadow-md);
+  transition:
+    transform var(--motion-state) var(--ease-state),
+    box-shadow var(--motion-state) var(--ease-state);
+}
+
 .desk-cloud.over,
 .desk-tray.over,
 .desk-book__head.over,
@@ -6934,7 +6901,6 @@ input[type="search"].lamp-shadow-card::placeholder {
   .desk-sheets__open:active,
   .desk-sheets__retry:active,
   .desk-mic:active,
-  .desk-move-book__row:active:not(:disabled),
   .desk-search__chip:active,
   .desk-search__card:active {
     transform: none;
@@ -6981,6 +6947,11 @@ input[type="search"].lamp-shadow-card::placeholder {
 
   .drag-ghost,
   .desk-dropzone {
+    transition: none;
+    transform: none;
+  }
+
+  .long-press-target[data-lift="true"] {
     transition: none;
     transform: none;
   }

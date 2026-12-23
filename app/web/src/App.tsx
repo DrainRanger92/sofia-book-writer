@@ -6,9 +6,29 @@ import { ApiClientProvider } from "./api/context";
 import { createAppQueryClient } from "./api/query";
 import { OpenFromBotScreen } from "./screens/OpenFromBotScreen";
 import { routes } from "./routes";
-import { getTelegramContext, type TelegramContext } from "./telegram/adapter";
-import { TelegramProvider } from "./telegram/context";
+import {
+  applyViewportHeightCssVariable,
+  getTelegramContext,
+  type TelegramContext,
+} from "./telegram/adapter";
+import { TelegramProvider, useTelegram } from "./telegram/context";
 import { LampProvider } from "./theme/context";
+
+/**
+ * Применяет высоту из `viewportStableHeight` к корневому контейнеру «Стола»:
+ * CSS-переменная `--viewport-stable-height` заменяет `100dvh`, а при
+ * отсутствующем/невалидном значении снимается и работает fallback `100dvh`.
+ */
+function ViewportHeightSync(): null {
+  const { viewportStableHeight } = useTelegram();
+  useEffect(() => {
+    applyViewportHeightCssVariable(viewportStableHeight);
+    return () => {
+      applyViewportHeightCssVariable(null);
+    };
+  }, [viewportStableHeight]);
+  return null;
+}
 
 export interface AppProps {
   /** Адаптер для тестов и нативной оболочки; по умолчанию — из окна. */
@@ -52,6 +72,7 @@ export function App({ telegram, client }: AppProps): ReactNode {
   return (
     <LampProvider>
       <TelegramProvider context={adapter}>
+        <ViewportHeightSync />
         <ApiClientProvider client={client}>
           <QueryClientProvider client={queryClient}>
             {unauthorized ? <OpenFromBotScreen /> : <RouterProvider router={router} />}

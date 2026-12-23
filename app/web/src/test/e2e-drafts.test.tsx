@@ -250,7 +250,7 @@ describe("e2e TMA: листы голосовой записи", () => {
     });
     const firstCard = firstPreview.closest(".desk-sheets__item") as HTMLElement;
     await user.click(firstCard.querySelector<HTMLElement>(".desk-sheets__open")!);
-    const sheet = await screen.findByRole("dialog", { name: "Новая запись" });
+    const sheet = await screen.findByRole("dialog", { name: "Без названия" });
     await user.click(
       await within(sheet).findByRole("tab", { name: "Отформатировал" }),
     );
@@ -308,7 +308,7 @@ describe("e2e TMA: листы голосовой записи", () => {
     });
     const secondCard = secondPreview.closest(".desk-sheets__item") as HTMLElement;
     await user.click(secondCard.querySelector<HTMLElement>(".desk-sheets__open")!);
-    const secondSheet = await screen.findByRole("dialog", { name: "Новая запись" });
+    const secondSheet = await screen.findByRole("dialog", { name: "Без названия" });
     await user.click(
       await within(secondSheet).findByRole("button", {
         name: "Прикрепить к книге или главе…",

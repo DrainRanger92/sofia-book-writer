@@ -1114,7 +1114,7 @@ describe("AttachPicker: прикрепление, кэши и тост с отм
         formatStatus: "ready",
       },
     });
-    await openSheetAndPicker(server, { sheetTitle: "Новая запись" });
+    await openSheetAndPicker(server, { sheetTitle: "Без названия" });
     const picker = screen.getByRole("dialog", { name: ATTACH_PICKER_TITLE });
     fireEvent.click(
       await within(picker).findByRole("button", {

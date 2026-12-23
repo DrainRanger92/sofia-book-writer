@@ -3,7 +3,9 @@
  * plan.md §3.1, T-029).
  *
  * Здесь нет React и сети: пороги жеста, поиск зоны броска по координатам,
- * индикатор вставки `ins-before`/`ins-after` и автопрокрутка списка у краёв.
+ * допустимые зоны по виду элемента (книга — только корзина и «В чат»),
+ * отсутствие вставки `ins-before`/`ins-after` у тела главы (порядок — ручка
+ * T-003) и автопрокрутка списка у краёв.
  * В браузере зона определяется `document.elementFromPoint` (верхний элемент
  * под пальцем) с приоритетом геометрии зон `DragLayer` (они лежат под
  * `pointer-events: none`), а в jsdom/тестах — по прямоугольникам
@@ -51,6 +53,10 @@ export interface DeskDragItem {
   readonly kind: DeskDragKind;
   readonly id: string;
   readonly title?: string | undefined;
+  /** Перетаскивание за ручку порядка: только `ins-before`/`ins-after` в своей книге. */
+  readonly handle?: boolean | undefined;
+  /** Книга главы для ручки порядка (если не задана — берётся из `[data-book-id]`). */
+  readonly bookId?: string | null | undefined;
 }
 
 export interface DeskDropTarget {
@@ -88,47 +94,89 @@ function isHiddenElement(element: HTMLElement): boolean {
   );
 }
 
-function insertSideForChapter(
-  element: HTMLElement,
-  rect: DeskRectLike,
-  options: ResolveDropTargetOptions,
-  y: number,
-): DeskInsertSide | null {
-  if (options.kind !== "chapter" || options.id === undefined) {
-    return null;
+/**
+ * Допустимые зоны для вида перетаскиваемого элемента. Книга бросается только
+ * в корзину и «В чат»; ручка порядка главы — только на позицию главы своей
+ * книги (`ins-before`/`ins-after`), поэтому остальные зоны для неё
+ * игнорируются и не подсвечиваются. Тело главы и лист сохраняют прежние зоны
+ * (тело главы порядок не меняет).
+ */
+function isZoneAllowedForKind(
+  zone: DeskDropZone,
+  kind: DeskDragKind | undefined,
+  handle: boolean,
+): boolean {
+  if (handle) {
+    return zone === "chapter";
   }
-  const targetId = element.dataset.id ?? null;
-  if (targetId === null || targetId === options.id) {
-    return null;
+  if (kind === "book") {
+    return zone === "trash" || zone === "send";
   }
-  return y > rect.top + rect.height / 2 ? "after" : "before";
+  return true;
 }
 
 export interface ResolveDropTargetOptions {
   readonly kind?: DeskDragKind | undefined;
   readonly id?: string | undefined;
+  /** Ручка порядка главы: только позиции глав своей книги (`ins-*`). */
+  readonly handle?: boolean | undefined;
+  /** Книга перетаскиваемой главы для проверки «своя книга». */
+  readonly bookId?: string | null | undefined;
   /** Корень поиска (по умолчанию `document`). */
   readonly root?: ParentNode | null | undefined;
+}
+
+function normalizeBookId(value: string | null | undefined): string | null {
+  const trimmed = value?.trim() ?? "";
+  return trimmed === "" ? null : trimmed;
+}
+
+function elementBookId(element: HTMLElement): string | null {
+  return normalizeBookId(
+    element.closest<HTMLElement>("[data-book-id]")?.dataset.bookId,
+  );
+}
+
+function insertSideAt(y: number, rect: DeskRectLike): DeskInsertSide {
+  return y < rect.top + rect.height / 2 ? "before" : "after";
 }
 
 function targetFromElement(
   element: HTMLElement,
   options: ResolveDropTargetOptions,
+  rect: DeskRectLike,
   y: number,
 ): DeskDropTarget | null {
   const zone = element.dataset.drop;
-  if (!isDeskDropZone(zone)) {
+  const handle = options.handle === true;
+  if (!isDeskDropZone(zone) || !isZoneAllowedForKind(zone, options.kind, handle)) {
     return null;
   }
-  const rect = element.getBoundingClientRect();
+  const sourceId = normalizeBookId(options.id);
+  const targetId = normalizeBookId(element.dataset.id);
+  let insert: DeskInsertSide | null = null;
+  if (handle) {
+    // Ручка переставляет только внутри своей книги и не бросается на себя.
+    if (sourceId !== null && targetId === sourceId) {
+      return null;
+    }
+    const sourceBookId = normalizeBookId(options.bookId);
+    const targetBookId = elementBookId(element);
+    if (
+      (sourceBookId !== null || targetBookId !== null) &&
+      sourceBookId !== targetBookId
+    ) {
+      return null;
+    }
+    insert = insertSideAt(y, rect);
+  }
   return {
     zone,
     element,
-    id: element.dataset.id ?? null,
-    insert:
-      zone === "chapter"
-        ? insertSideForChapter(element, rect, options, y)
-        : null,
+    id: targetId,
+    // Тело главы переносит (книга/лента/чат/корзина), но порядок не меняет и
+    // не показывает ins-before/ins-after: перестановка — ручка T-003.
+    insert,
   };
 }
 
@@ -163,6 +211,7 @@ export function resolveDropTarget(
     return null;
   }
 
+  const handle = options.handle === true;
   let best: GeometryHit | null = null;
   let bestLayer: GeometryHit | null = null;
 
@@ -181,20 +230,34 @@ export function resolveDropTarget(
       continue;
     }
     const area = rect.width * rect.height;
+    // Зоны слоя `DragLayer` (`trash`/`send`) лежат под `pointer-events: none`,
+    // поэтому любое попадание в них перехватывает бросок: недопустимая для
+    // вида/ручки зона отменяет drop, а не проваливается на строку под слоем.
+    if (element.closest(DRAG_LAYER_SELECTOR) !== null) {
+      if (bestLayer === null || area <= bestLayer.area) {
+        bestLayer = { element, rect, area };
+      }
+      continue;
+    }
+    if (!isZoneAllowedForKind(zone, options.kind, handle)) {
+      continue;
+    }
+    if (targetFromElement(element, options, rect, y) === null) {
+      continue;
+    }
     const hit: GeometryHit = { element, rect, area };
     if (best === null || area <= best.area) {
       best = hit;
     }
-    if (
-      element.closest(DRAG_LAYER_SELECTOR) !== null &&
-      (bestLayer === null || area <= bestLayer.area)
-    ) {
-      bestLayer = hit;
-    }
   }
 
   if (bestLayer !== null) {
-    return targetFromElement(bestLayer.element, options, y);
+    return targetFromElement(
+      bestLayer.element,
+      options,
+      bestLayer.rect,
+      y,
+    );
   }
 
   // Браузер: верхний элемент под пальцем (ghost имеет pointer-events: none).
@@ -211,7 +274,19 @@ export function resolveDropTarget(
     if (topmost !== null) {
       const closest = topmost.closest("[data-drop]");
       if (closest instanceof HTMLElement && !isHiddenElement(closest)) {
-        return targetFromElement(closest, options, y);
+        const zone = closest.dataset.drop;
+        if (
+          !isDeskDropZone(zone) ||
+          !isZoneAllowedForKind(zone, options.kind, handle)
+        ) {
+          return null;
+        }
+        return targetFromElement(
+          closest,
+          options,
+          closest.getBoundingClientRect(),
+          y,
+        );
       }
     }
   }
@@ -219,7 +294,7 @@ export function resolveDropTarget(
   if (best === null) {
     return null;
   }
-  return targetFromElement(best.element, options, y);
+  return targetFromElement(best.element, options, best.rect, y);
 }
 
 export interface AutoScrollHit {

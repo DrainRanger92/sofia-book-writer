@@ -10,7 +10,7 @@
  */
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { BooksResponse, ChapterStructure } from "@contracts";
 import { TEST_BOT_TOKEN } from "../../../test/helpers/init-data.js";
 import { ApiClient } from "../api/client";
@@ -154,23 +154,52 @@ function expandBook(title: string): void {
   }
 }
 
-function openBookActions(title: string): HTMLElement {
-  fireEvent.contextMenu(bookHead(title), { button: 2 });
-  return screen.getByRole("dialog", { name: "Название и действия" });
+function mockRect(
+  element: Element,
+  rect: { left: number; top: number; width: number; height: number },
+): void {
+  const full: DOMRect = {
+    x: rect.left,
+    y: rect.top,
+    left: rect.left,
+    top: rect.top,
+    width: rect.width,
+    height: rect.height,
+    right: rect.left + rect.width,
+    bottom: rect.top + rect.height,
+    toJSON: () => ({}),
+  };
+  vi.spyOn(element, "getBoundingClientRect").mockReturnValue(full);
 }
 
-function openChapterActions(title: string): HTMLElement {
-  const button = screen.getByRole("button", { name: new RegExp(`\\. ${title}$`, "u") });
-  fireEvent.contextMenu(button, { button: 2 });
-  return screen.getByRole("dialog", { name: "Название и действия" });
+function dragElementToTrash(source: HTMLElement): void {
+  mockRect(source, { left: 10, top: 500, width: 300, height: 44 });
+  fireEvent.pointerDown(source, {
+    button: 0,
+    isPrimary: true,
+    pointerId: 1,
+    clientX: 30,
+    clientY: 520,
+  });
+  fireEvent.pointerMove(window, { pointerId: 1, clientX: 60, clientY: 520 });
+  const trash = document.querySelector<HTMLElement>(
+    '[data-desk-drag-layer] [data-drop="trash"]',
+  );
+  if (trash === null) {
+    throw new Error("e2e: нет зоны корзины");
+  }
+  mockRect(trash, { left: 200, top: 300, width: 86, height: 96 });
+  fireEvent.pointerMove(window, { pointerId: 1, clientX: 240, clientY: 350 });
+  fireEvent.pointerUp(window, { pointerId: 1, clientX: 240, clientY: 350 });
+  expect(document.querySelector("[data-desk-drag-layer]")).toBeNull();
 }
 
 async function startBookDelete(
   user: ReturnType<typeof userEvent.setup>,
   title: string,
 ): Promise<HTMLElement> {
-  const actions = openBookActions(title);
-  await user.click(within(actions).getByRole("button", { name: "Удалить" }));
+  void user;
+  dragElementToTrash(bookHead(title));
   return await screen.findByRole("group", { name: `Удалить «${title}»?` });
 }
 
@@ -178,8 +207,11 @@ async function startChapterDelete(
   user: ReturnType<typeof userEvent.setup>,
   title: string,
 ): Promise<HTMLElement> {
-  const actions = openChapterActions(title);
-  await user.click(within(actions).getByRole("button", { name: "Удалить" }));
+  void user;
+  const button = screen.getByRole("button", {
+    name: new RegExp(`\\. ${title}$`, "u"),
+  });
+  dragElementToTrash(button);
   return await screen.findByRole("group", { name: `Удалить «${title}»?` });
 }
 
@@ -612,7 +644,9 @@ describe("e2e TMA: удаление главы", () => {
         screen.queryByRole("group", { name: "Удалить «Глава Бориса»?" }),
       ).toBeNull();
     });
-    expect(hasChapter("Глава Бориса")).toBe(true);
+    await waitFor(() => {
+      expect(hasChapter("Глава Бориса")).toBe(true);
+    });
     expect(deleteRequests(bobObserved.requests)).toEqual([
       { method: "DELETE", path: `/api/chapters/${alice.chapterId}`, status: 404 },
     ]);
@@ -688,7 +722,7 @@ describe("e2e TMA: удаление главы", () => {
       expect(document.querySelector(".desk-sheets__open")).not.toBeNull();
     });
     await user.click(document.querySelector<HTMLElement>(".desk-sheets__open")!);
-    const sheet = await screen.findByRole("dialog", { name: "Новая запись" });
+    const sheet = await screen.findByRole("dialog", { name: "Без названия" });
     expect(await within(sheet).findByText(VOICE_RAW)).toBeInTheDocument();
     await user.click(
       await within(sheet).findByRole("button", {

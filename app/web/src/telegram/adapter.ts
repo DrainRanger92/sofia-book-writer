@@ -28,12 +28,14 @@ export interface SafeAreaInsets {
 export type TelegramEventName =
   | "fullscreenChanged"
   | "safeAreaChanged"
-  | "contentSafeAreaChanged";
+  | "contentSafeAreaChanged"
+  | "viewportChanged";
 
 export const TELEGRAM_EVENTS: readonly TelegramEventName[] = [
   "fullscreenChanged",
   "safeAreaChanged",
   "contentSafeAreaChanged",
+  "viewportChanged",
 ] as const;
 
 /** Минимальная версия Bot API для полноэкранного режима TMA. */
@@ -50,7 +52,17 @@ export interface TelegramContext {
   readonly ownerScope?: string | null;
   readonly colorScheme: TelegramColorScheme;
   readonly themeParams: Readonly<Record<string, string>>;
+  /**
+   * Отступы WebView: `top`/`right`/`left` — сумма `safeAreaInset` и
+   * `contentSafeAreaInset` (шапка Telegram), `bottom` — только
+   * `safeAreaInset.bottom` (без лишней полосы снизу).
+   */
   readonly safeArea: SafeAreaInsets;
+  /**
+   * Стабильная высота видимой области WebView в px из `viewportStableHeight`;
+   * `0` — значение отсутствует или невалидно, UI берёт fallback `100dvh`.
+   */
+  readonly viewportStableHeight: number;
   ready(): void;
   expand(): void;
   /**
@@ -92,6 +104,8 @@ interface TelegramWebAppLike {
   themeParams?: Record<string, string | undefined>;
   safeAreaInset?: Partial<SafeAreaInsets>;
   contentSafeAreaInset?: Partial<SafeAreaInsets>;
+  viewportHeight?: number;
+  viewportStableHeight?: number;
   BackButton?: TelegramBackButtonLike;
   ready?(): void;
   expand?(): void;
@@ -116,6 +130,9 @@ export interface SofiaNativeBridge {
   colorScheme?: string;
   themeParams?: Record<string, string | undefined>;
   safeArea?: Partial<SafeAreaInsets>;
+  contentSafeAreaInset?: Partial<SafeAreaInsets>;
+  viewportHeight?: number;
+  viewportStableHeight?: number;
   ready?(): void;
   expand?(): void;
   requestFullscreen?(): void;
@@ -251,8 +268,25 @@ function asString(value: unknown): string {
 }
 
 function asInset(value: unknown): number {
-  const numeric = typeof value === "number" ? value : Number(value);
+  const numeric =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && value.trim() !== ""
+        ? Number(value)
+        : Number.NaN;
   return Number.isFinite(numeric) && numeric > 0 ? Math.min(Math.round(numeric), 400) : 0;
+}
+
+/** Сумма отступов `safeAreaInset` и `contentSafeAreaInset`, не больше 400 px. */
+function sumInset(primary: unknown, content: unknown): number {
+  return Math.min(asInset(primary) + asInset(content), 400);
+}
+
+/** Стабильная высота WebView: положительное конечное число px, иначе 0. */
+function asViewportHeight(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? Math.min(Math.round(value), 10000)
+    : 0;
 }
 
 function asColorScheme(value: unknown): TelegramColorScheme | undefined {
@@ -313,15 +347,16 @@ function asThemeParams(
 }
 
 function asSafeArea(
-  primary: Partial<SafeAreaInsets> | undefined,
-  fallback?: Partial<SafeAreaInsets>,
+  safeArea: Partial<SafeAreaInsets> | undefined,
+  contentSafeArea?: Partial<SafeAreaInsets> | undefined,
 ): SafeAreaInsets {
-  const source = primary ?? fallback ?? {};
+  const primary = safeArea ?? {};
+  const content = contentSafeArea ?? {};
   return {
-    top: asInset(source.top),
-    right: asInset(source.right),
-    bottom: asInset(source.bottom),
-    left: asInset(source.left),
+    top: sumInset(primary.top, content.top),
+    right: sumInset(primary.right, content.right),
+    bottom: asInset(primary.bottom),
+    left: sumInset(primary.left, content.left),
   };
 }
 
@@ -334,10 +369,20 @@ function detectPreferredColorScheme(host: TelegramHost | undefined): TelegramCol
   }
 }
 
+interface CssStyleLike {
+  setProperty(name: string, value: string): void;
+  removeProperty?(name: string): void;
+}
+
 interface CssRootLike {
-  style?: {
-    setProperty(name: string, value: string): void;
-  };
+  style?: CssStyleLike;
+}
+
+function resolveCssRoot(root?: CssRootLike | null): CssRootLike | null {
+  if (root === undefined) {
+    return typeof document !== "undefined" ? document.documentElement : null;
+  }
+  return root;
 }
 
 /**
@@ -348,13 +393,7 @@ export function applySafeAreaCssVariables(
   safeArea: SafeAreaInsets,
   root?: CssRootLike | null,
 ): void {
-  const target =
-    root === undefined
-      ? typeof document !== "undefined"
-        ? document.documentElement
-        : null
-      : root;
-  const style = target?.style;
+  const style = resolveCssRoot(root)?.style;
   if (!style) {
     return;
   }
@@ -365,6 +404,37 @@ export function applySafeAreaCssVariables(
     style.setProperty("--safe-left", `${safeArea.left}px`);
   } catch {
     // Недоступный style (например, тестовый хост) не должен ронять UI.
+  }
+}
+
+/** CSS-переменная высоты корневого контейнера; в CSS fallback `100dvh`. */
+export const VIEWPORT_STABLE_HEIGHT_VARIABLE = "--viewport-stable-height";
+
+/**
+ * Применяет высоту WebView из `viewportStableHeight` к корню документа.
+ * Отсутствующее/невалидное значение (≤ 0, NaN, Infinity) снимает переменную,
+ * чтобы CSS использовал fallback `100dvh`; вызов безопасен без DOM.
+ */
+export function applyViewportHeightCssVariable(
+  height: number | null | undefined,
+  root?: CssRootLike | null,
+): void {
+  const style = resolveCssRoot(root)?.style;
+  if (!style) {
+    return;
+  }
+  try {
+    if (typeof height === "number" && Number.isFinite(height) && height > 0) {
+      style.setProperty(VIEWPORT_STABLE_HEIGHT_VARIABLE, `${Math.round(height)}px`);
+      return;
+    }
+    if (typeof style.removeProperty === "function") {
+      style.removeProperty(VIEWPORT_STABLE_HEIGHT_VARIABLE);
+    } else {
+      style.setProperty(VIEWPORT_STABLE_HEIGHT_VARIABLE, "");
+    }
+  } catch {
+    // Недоступный style не должен ронять UI.
   }
 }
 
@@ -555,6 +625,8 @@ function fromWebApp(webApp: TelegramWebAppLike, host: TelegramHost): TelegramCon
   const initData = asString(webApp.initData);
   const readSafeArea = (): SafeAreaInsets =>
     asSafeArea(webApp.safeAreaInset, webApp.contentSafeAreaInset);
+  const readViewportStableHeight = (): number =>
+    asViewportHeight(webApp.viewportStableHeight);
   const onEvent = createEventSource(webApp, () => {
     applySafeAreaCssVariables(readSafeArea());
   });
@@ -568,6 +640,9 @@ function fromWebApp(webApp: TelegramWebAppLike, host: TelegramHost): TelegramCon
     themeParams,
     get safeArea(): SafeAreaInsets {
       return readSafeArea();
+    },
+    get viewportStableHeight(): number {
+      return readViewportStableHeight();
     },
     ready: () => {
       webApp.ready?.();
@@ -620,7 +695,10 @@ function fromWebApp(webApp: TelegramWebAppLike, host: TelegramHost): TelegramCon
 function fromBridge(bridge: SofiaNativeBridge): TelegramContext {
   const themeParams = asThemeParams(bridge.themeParams);
   const initData = asString(bridge.initData);
-  const readSafeArea = (): SafeAreaInsets => asSafeArea(bridge.safeArea);
+  const readSafeArea = (): SafeAreaInsets =>
+    asSafeArea(bridge.safeArea, bridge.contentSafeAreaInset);
+  const readViewportStableHeight = (): number =>
+    asViewportHeight(bridge.viewportStableHeight);
   const onEvent = createEventSource(bridge, () => {
     applySafeAreaCssVariables(readSafeArea());
   });
@@ -634,6 +712,9 @@ function fromBridge(bridge: SofiaNativeBridge): TelegramContext {
     themeParams,
     get safeArea(): SafeAreaInsets {
       return readSafeArea();
+    },
+    get viewportStableHeight(): number {
+      return readViewportStableHeight();
     },
     ready: () => {
       bridge.ready?.();
@@ -676,6 +757,7 @@ function browserStub(host: TelegramHost | undefined): TelegramContext {
     colorScheme: detectPreferredColorScheme(host),
     themeParams: {},
     safeArea: { top: 0, right: 0, bottom: 0, left: 0 },
+    viewportStableHeight: 0,
     ready: noop,
     expand: noop,
     requestFullscreen: () => false,

@@ -83,7 +83,7 @@ describe("e2e TMA: гибридный поиск и его деградация"
     await waitFor(() => {
       expect(within(dialog).getByRole("heading", { name: "Листы" })).toBeInTheDocument();
     });
-    const sheetCard = cardFor(dialog, "Новая запись");
+    const sheetCard = cardFor(dialog, "Без названия");
     expect(sheetCard).toBeDefined();
     expect(
       within(sheetCard!).getByText("по смыслу"),
@@ -112,7 +112,7 @@ describe("e2e TMA: гибридный поиск и его деградация"
     });
     expect(cardFor(degraded, BOOK_TITLE)).toBeDefined();
     expect(within(degraded).queryByText("по смыслу")).toBeNull();
-    expect(cardFor(degraded, "Новая запись")).toBeUndefined();
+    expect(cardFor(degraded, "Без названия")).toBeUndefined();
     expect(cardFor(degraded, CHAPTER_TITLE)).toBeUndefined();
     expect(within(degraded).queryByText(SHEET_TEXT)).toBeNull();
 

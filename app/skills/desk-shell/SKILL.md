@@ -281,3 +281,44 @@ description: Каркас «Стола» и его оверлеи — DeskScreen
 `desk-drag-drop`, `offline-outbox`, `mockup-parity`, `tma-screen`,
 `presentational-boundary`, `css-contract-gates`, `review-scope`,
 `readonly-review`, `spec-planning`, `edit-batching`, `intake`.
+
+## Цикл 58 (013): без шторок действий, карандаш и общий `InlineRename`
+
+- **Удалены шторки действий и переноса главы:** `desk/ActionSheet.tsx` (766),
+  `desk/MoveBookSheet.tsx` (467) и их тесты (1 454 + 1 177) удалены из живого
+  UI вместе с экспортами `desk/index.ts`, состояниями `DeskScreen`
+  (`actionTarget`, `onOpenBookActions`/`onOpenChapterActions`/`onOpenActions`),
+  рендером и меню-триггерами. Тексты «Название и действия», «Перенести главу в
+  книгу», «Вернуть в листы», кнопка «Сохранить» больше не показываются; все
+  действия — drag-путями (см. `desk-drag-drop`), короткий тап/клик/Enter/Space
+  — основное действие.
+- **Общий `desk/InlineRename.tsx` (344):** autoFocus/выделение, сохранение по
+  `blur`/`Enter`/`compositionend`, отмена `Escape`, защита повторной отправки
+  во время запроса, `role="alert"` с русским текстом ошибки и сохранением
+  ввода для повтора, возврат фокуса после успеха. Карандаш — отдельная
+  `type="button"` ≥44×44 вне кнопки-триггера/строки-драг-источника
+  (`aria-label` «Переименовать …»): `BookCloud` (книга), `BookList` (глава
+  раскрытой книги), `SheetsRibbon` (карточка листа); в шапку открытого
+  оверлея карандаш не добавляется.
+- **Сохранение:** `PATCH /api/books/:bookId`, `PATCH /api/chapters/:chapterId`,
+  `PATCH /api/dictation/texts/:textId` (`{ title: string | null }`), `trim`,
+  пустое/пробельное у листа → `null`, у книги/главы пустое не сохраняется,
+  неизменённое не отправляется; обновление кэшей `books`/`structure`/
+  `chapter`/`session`/`dictation-texts`; ошибка/`409`/`503` не теряет ввод.
+- **Фолбэк названия листа (ADR-114):** `DESK_SHEET_FALLBACK_TITLE = "Без
+  названия"` для пустого `title` в ленте, `SheetOverlay` и слотах `DeskScreen`;
+  заголовок шторки новой записи `RECORD_SHEET_TITLE`/`DESK_RECORD_TITLE =
+  "Новая запись"` не менялся. В тестах обновлено 12+ файлов, включая e2e
+  (T-005 + фикс №2).
+- **Полный экран TMA (T-006):** `telegram/adapter.ts` отдаёт
+  `top/right/left = safeArea + contentSafeAreaInset`, `bottom = safeArea.bottom`
+  (санитизация, clamp 400, fallback 0, одинаково для WebApp и моста
+  `__SOFIA_NATIVE__`), читает `viewportStableHeight`; `telegram/context.tsx`
+  применяет `--safe-*` и `--viewport-stable-height` на старте и по событиям
+  `safeAreaChanged`/`contentSafeAreaChanged`/`fullscreenChanged`/
+  `viewportChanged`/`resize` с отписками; CSS использует
+  `min-height: var(--viewport-stable-height, 100dvh)`.
+- **Цена 013:** T-004 11,20M/56 (книга+глава), T-005 5,76M/40 (лист на том же
+  `InlineRename`), T-006 10,11M/56; общий `InlineRename` окупается вторым
+  экраном (факт `239`). E2E-сценарии переименования через настоящий `PATCH`
+  обязательны для каждой сущности (факт `243`).

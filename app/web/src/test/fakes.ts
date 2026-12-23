@@ -53,6 +53,7 @@ export function fakeTelegram(initData: string): TelegramContext {
     colorScheme: "light",
     themeParams: {},
     safeArea: { top: 0, right: 0, bottom: 0, left: 0 },
+    viewportStableHeight: 0,
     ready: () => undefined,
     expand: () => undefined,
     requestFullscreen: () => false,

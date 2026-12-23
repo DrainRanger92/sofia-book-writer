@@ -179,7 +179,6 @@ interface DragButtonProps {
   readonly label: string;
   readonly drop?: string | undefined;
   readonly className?: string | undefined;
-  readonly onOpen: (trigger: HTMLElement | null) => void;
   readonly onPrimary?: () => void;
 }
 
@@ -190,14 +189,12 @@ function DragButton({
   label,
   drop,
   className,
-  onOpen,
   onPrimary,
 }: DragButtonProps): ReactNode {
   const { triggerProps } = useDeskDrag({
     kind,
     id,
     title,
-    onOpen,
     primaryAction: onPrimary,
   });
   return (
@@ -216,13 +213,11 @@ function DragButton({
 }
 
 interface HarnessProps {
-  readonly onOpen?: (trigger: HTMLElement | null) => void;
   readonly onPrimary?: () => void;
   readonly onDrop?: Parameters<typeof DeskDragProvider>[0]["onDrop"];
 }
 
 function Harness({
-  onOpen = vi.fn(),
   onPrimary = vi.fn(),
   onDrop,
 }: HarnessProps): ReactNode {
@@ -236,7 +231,6 @@ function Harness({
           label="Книга"
           drop="book"
           className="desk-book__head"
-          onOpen={onOpen}
           onPrimary={onPrimary}
         />
         <DragButton
@@ -245,7 +239,6 @@ function Harness({
           title="Глава 1"
           label="Глава 1"
           drop="chapter"
-          onOpen={onOpen}
           onPrimary={onPrimary}
         />
         <DragButton
@@ -254,7 +247,6 @@ function Harness({
           title="Глава 2"
           label="Глава 2"
           drop="chapter"
-          onOpen={onOpen}
           onPrimary={onPrimary}
         />
       </div>
@@ -311,19 +303,18 @@ function spyTouchMoveListeners(): {
 }
 
 describe("useDeskDrag: touch-путь и сохранение прокрутки", () => {
-  it("задаёт короткое удержание 150–250 мс ниже порога меню 520 мс", () => {
-    expect(TOUCH_DRAG_HOLD_MS).toBeGreaterThanOrEqual(150);
-    expect(TOUCH_DRAG_HOLD_MS).toBeLessThanOrEqual(250);
+  it("задаёт короткое удержание 180–200 мс ниже порога меню 520 мс", () => {
+    expect(TOUCH_DRAG_HOLD_MS).toBeGreaterThanOrEqual(180);
+    expect(TOUCH_DRAG_HOLD_MS).toBeLessThanOrEqual(200);
     expect(TOUCH_DRAG_HOLD_MS).toBeLessThan(DESK_DRAG_LONG_PRESS_MS);
     expect(DESK_DRAG_THRESHOLD_PX).toBe(8);
   });
 
-  it("быстрый свайп >8 px до удержания не начинает drag, не вызывает preventDefault и отменяет long-press", async () => {
+  it("быстрый свайп >8 px до удержания не начинает drag и не вызывает preventDefault", async () => {
     vi.useFakeTimers();
     try {
-      const onOpen = vi.fn();
       const onDrop = vi.fn();
-      render(<Harness onOpen={onOpen} onDrop={onDrop} />);
+      render(<Harness onDrop={onDrop} />);
       const trigger = prepareTrigger();
       const listeners = spyTouchMoveListeners();
       try {
@@ -336,7 +327,7 @@ describe("useDeskDrag: touch-путь и сохранение прокрутки
         expect(trigger).not.toHaveClass(DESK_DRAG_SOURCE_CLASS);
 
         await advance(DESK_DRAG_LONG_PRESS_MS + 100);
-        expect(onOpen).not.toHaveBeenCalled();
+        expect(screen.queryByRole("dialog")).toBeNull();
         expect(onDrop).not.toHaveBeenCalled();
         expect(dragLayer()).toBeNull();
         expect(listeners.removed(listeners.added())).toBe(true);
@@ -352,8 +343,7 @@ describe("useDeskDrag: touch-путь и сохранение прокрутки
   it("быстрый touch-свайп >8 px до удержания не вызывает preventDefault на touchmove", async () => {
     vi.useFakeTimers();
     try {
-      const onOpen = vi.fn();
-      render(<Harness onOpen={onOpen} />);
+      render(<Harness />);
       const trigger = prepareTrigger();
       touchStart(trigger, 20, 20, 1);
       await advance(80);
@@ -361,22 +351,19 @@ describe("useDeskDrag: touch-путь и сохранение прокрутки
       expect(dragLayer()).toBeNull();
       expect(trigger).not.toHaveClass(DESK_DRAG_SOURCE_CLASS);
       await advance(DESK_DRAG_LONG_PRESS_MS + 100);
-      expect(onOpen).not.toHaveBeenCalled();
+      expect(screen.queryByRole("dialog")).toBeNull();
       touchEnd(window, 55, 20, 1);
     } finally {
       finishFakeTimers();
     }
   });
 
-  it("удержание 150–250 мс + смещение >8 px начинает drag и подавляет прокрутку non-passive touchmove/preventDefault", async () => {
+  it("удержание 180–200 мс + подъём + смещение >8 px начинает drag и подавляет прокрутку non-passive touchmove/preventDefault", async () => {
     vi.useFakeTimers();
     try {
-      const onOpen = vi.fn();
       const onDrop = vi.fn();
       const onPrimary = vi.fn();
-      render(
-        <Harness onOpen={onOpen} onDrop={onDrop} onPrimary={onPrimary} />,
-      );
+      render(<Harness onDrop={onDrop} onPrimary={onPrimary} />);
       const trigger = prepareTrigger();
       const target = prepareTarget();
       const listeners = spyTouchMoveListeners();
@@ -385,9 +372,13 @@ describe("useDeskDrag: touch-путь и сохранение прокрутки
         touchStart(trigger, 20, 20, 1);
         await advance(TOUCH_DRAG_HOLD_MS - 1);
         expect(dragLayer()).toBeNull();
+        expect(trigger).not.toHaveAttribute("data-lift");
 
         await advance(1);
         expect(listeners.addedPassiveFalse()).toBe(true);
+        // По короткому удержанию включается видимое состояние подъёма.
+        expect(trigger).toHaveAttribute("data-lift", "true");
+        expect(trigger).toHaveAttribute("aria-grabbed", "true");
         // Смещение >8 px после короткого удержания переводит жест в drag;
         // touchmove подавляет прокрутку через non-passive preventDefault.
         pointerMove(window, 29, 20, 1, "touch");
@@ -398,13 +389,14 @@ describe("useDeskDrag: touch-путь и сохранение прокрутки
         // Дальнейший touchmove двигает ghost и тоже предотвращается.
         expect(touchMove(window, 50, 110, 1)).toBe(false);
         expect(dragLayer()).not.toBeNull();
-        expect(target).toHaveClass("over", "ins-before");
+        expect(target).toHaveClass("over");
+        expect(target).not.toHaveClass("ins-before", "ins-after");
 
         touchEnd(window, 50, 110, 1);
         expect(dragLayer()).toBeNull();
         expect(trigger).not.toHaveClass(DESK_DRAG_SOURCE_CLASS);
+        expect(trigger).not.toHaveAttribute("data-lift");
         expect(onDrop).toHaveBeenCalledTimes(1);
-        expect(onOpen).not.toHaveBeenCalled();
         fireEvent.click(trigger);
         expect(onPrimary).not.toHaveBeenCalled();
         expect(listeners.removed(listeners.added())).toBe(true);
@@ -419,47 +411,45 @@ describe("useDeskDrag: touch-путь и сохранение прокрутки
     }
   });
 
-  it("удержание 150–250 мс + смещение >8 px работает и на чистом touch-пути без pointerdown", async () => {
+  it("удержание 180–200 мс + смещение >8 px работает и на чистом touch-пути без pointerdown", async () => {
     vi.useFakeTimers();
     try {
-      const onOpen = vi.fn();
-      render(<Harness onOpen={onOpen} />);
+      render(<Harness />);
       const trigger = prepareTrigger();
       touchStart(trigger, 20, 20, 1);
       await advance(TOUCH_DRAG_HOLD_MS);
+      expect(trigger).toHaveAttribute("data-lift", "true");
       expect(touchMove(trigger, 34, 20, 1)).toBe(false);
       expect(dragLayer()).not.toBeNull();
       expect(trigger).toHaveClass(DESK_DRAG_SOURCE_CLASS);
       touchEnd(window, 34, 20, 1);
       expect(dragLayer()).toBeNull();
-      expect(onOpen).not.toHaveBeenCalled();
+      expect(screen.queryByRole("dialog")).toBeNull();
     } finally {
       finishFakeTimers();
     }
   });
 
-  it("долгое нажатие 520 мс на таче без смещения открывает шторку, короткий тап сохраняет основное действие", async () => {
+  it("долгое нажатие 520 мс на таче без смещения не открывает шторку, короткий тап сохраняет основное действие", async () => {
     vi.useFakeTimers();
     try {
-      const onOpen = vi.fn();
       const onPrimary = vi.fn();
-      render(<Harness onOpen={onOpen} onPrimary={onPrimary} />);
+      render(<Harness onPrimary={onPrimary} />);
       const trigger = prepareTrigger();
 
       pointerDown(trigger, 20, 20, 1, "touch");
       touchStart(trigger, 20, 20, 1);
       await advance(TOUCH_DRAG_HOLD_MS);
       await advance(DESK_DRAG_LONG_PRESS_MS - TOUCH_DRAG_HOLD_MS - 1);
-      expect(onOpen).not.toHaveBeenCalled();
+      expect(screen.queryByRole("dialog")).toBeNull();
       await advance(1);
-      expect(onOpen).toHaveBeenCalledTimes(1);
-      expect(onOpen).toHaveBeenCalledWith(trigger);
+      expect(screen.queryByRole("dialog")).toBeNull();
       expect(dragLayer()).toBeNull();
 
       pointerUp(trigger, 20, 20, 1, "touch");
       touchEnd(trigger, 20, 20, 1);
       fireEvent.click(trigger);
-      expect(onPrimary).not.toHaveBeenCalled();
+      expect(onPrimary).toHaveBeenCalledTimes(1);
 
       // Короткий тап на таче сохраняет основное действие.
       pointerDown(trigger, 20, 20, 1, "touch");
@@ -468,13 +458,12 @@ describe("useDeskDrag: touch-путь и сохранение прокрутки
       pointerUp(trigger, 20, 20, 1, "touch");
       touchEnd(trigger, 20, 20, 1);
       fireEvent.click(trigger);
-      expect(onPrimary).toHaveBeenCalledTimes(1);
+      expect(onPrimary).toHaveBeenCalledTimes(2);
 
-      // Чистый touch-путь без pointerdown тоже открывает меню через 520 мс.
-      onOpen.mockClear();
+      // Чистый touch-путь без pointerdown тоже не открывает меню через 520 мс.
       touchStart(trigger, 20, 20, 1);
       await advance(DESK_DRAG_LONG_PRESS_MS);
-      expect(onOpen).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("dialog")).toBeNull();
       touchEnd(trigger, 20, 20, 1);
     } finally {
       finishFakeTimers();
@@ -537,7 +526,7 @@ describe("useDeskDrag: touch-путь и сохранение прокрутки
       listeners.addSpy.mockRestore();
       listeners.removeSpy.mockRestore();
 
-      // touchend без активного drag отменяет long-press и снимает слушатели.
+      // touchend без активного drag снимает слушатели и не оставляет состояния.
       listeners = spyTouchMoveListeners();
       touchStart(trigger, 20, 20, 1);
       await advance(100);
@@ -588,7 +577,8 @@ describe("useDeskDrag: touch-путь и сохранение прокрутки
     expect(onDrop).not.toHaveBeenCalled();
 
     pointerMove(window, 50, 110, 1, "mouse");
-    expect(target).toHaveClass("over", "ins-before");
+    expect(target).toHaveClass("over");
+    expect(target).not.toHaveClass("ins-before", "ins-after");
     pointerUp(window, 50, 110, 1, "mouse");
     expect(dragLayer()).toBeNull();
     expect(onDrop).toHaveBeenCalledTimes(1);
@@ -597,8 +587,7 @@ describe("useDeskDrag: touch-путь и сохранение прокрутки
   it("второй touch-указатель не мешает короткому удержанию и drag первого", async () => {
     vi.useFakeTimers();
     try {
-      const onOpen = vi.fn();
-      render(<Harness onOpen={onOpen} />);
+      render(<Harness />);
       const trigger = prepareTrigger();
       pointerDown(trigger, 20, 20, 1, "touch");
       touchStart(trigger, 20, 20, 1);
@@ -618,7 +607,7 @@ describe("useDeskDrag: touch-путь и сохранение прокрутки
         changedTouches: [second],
       });
       expect(dragLayer()).toBeNull();
-      expect(onOpen).not.toHaveBeenCalled();
+      expect(screen.queryByRole("dialog")).toBeNull();
 
       // Первый указатель после удержания начинает drag.
       await advance(TOUCH_DRAG_HOLD_MS - 100);
@@ -637,6 +626,7 @@ describe("useDeskDrag: touch-путь и сохранение прокрутки
     for (const selector of [
       ".desk-book__head",
       ".desk-book__chapter",
+      ".desk-book__grip-button",
       ".desk-sheets__open",
     ]) {
       const escaped = selector.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
@@ -650,14 +640,11 @@ describe("useDeskDrag: touch-путь и сохранение прокрутки
 });
 
 function PlainLongPressTrigger({
-  onOpen,
   onPrimary,
 }: {
-  readonly onOpen: (trigger: HTMLElement | null) => void;
   readonly onPrimary?: () => void;
 }): ReactNode {
   const { triggerProps } = useLongPress({
-    onOpen,
     primaryAction: onPrimary,
   });
   return (
@@ -668,59 +655,58 @@ function PlainLongPressTrigger({
 }
 
 describe("useLongPress: touch-события без drag", () => {
-  it("долгое нажатие 500 мс касанием открывает меню, короткий тап сохраняет основное действие", async () => {
+  it("долгое нажатие 500 мс касанием не открывает меню, короткий тап сохраняет основное действие", async () => {
     vi.useFakeTimers();
     try {
-      const onOpen = vi.fn();
       const onPrimary = vi.fn();
-      render(<PlainLongPressTrigger onOpen={onOpen} onPrimary={onPrimary} />);
+      render(<PlainLongPressTrigger onPrimary={onPrimary} />);
       const trigger = screen.getByRole("button", { name: "Без drag" });
 
       touchStart(trigger, 20, 20, 1);
-      await advance(499);
-      expect(onOpen).not.toHaveBeenCalled();
-      await advance(1);
-      expect(onOpen).toHaveBeenCalledTimes(1);
-      expect(onOpen).toHaveBeenCalledWith(trigger);
+      await advance(500);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(onPrimary).not.toHaveBeenCalled();
       touchEnd(trigger, 20, 20, 1);
       fireEvent.click(trigger);
-      expect(onPrimary).not.toHaveBeenCalled();
+      expect(onPrimary).toHaveBeenCalledTimes(1);
 
       touchStart(trigger, 20, 20, 1);
       await advance(100);
       touchEnd(trigger, 20, 20, 1);
       fireEvent.click(trigger);
-      expect(onPrimary).toHaveBeenCalledTimes(1);
+      expect(onPrimary).toHaveBeenCalledTimes(2);
     } finally {
       finishFakeTimers();
     }
   });
 
-  it("короткий touch-свайп отменяет long-press, а touchcancel/pointercancel его сбрасывают", async () => {
+  it("короткий touch-свайп, touchcancel и pointercancel не оставляют меню и состояния", async () => {
     vi.useFakeTimers();
     try {
-      const onOpen = vi.fn();
-      render(<PlainLongPressTrigger onOpen={onOpen} />);
+      const onPrimary = vi.fn();
+      render(<PlainLongPressTrigger onPrimary={onPrimary} />);
       const trigger = screen.getByRole("button", { name: "Без drag" });
 
       touchStart(trigger, 20, 20, 1);
       await advance(100);
       touchMove(trigger, 40, 20, 1);
       await advance(DESK_DRAG_LONG_PRESS_MS + 100);
-      expect(onOpen).not.toHaveBeenCalled();
+      expect(screen.queryByRole("dialog")).toBeNull();
       touchEnd(trigger, 40, 20, 1);
+      expect(onPrimary).not.toHaveBeenCalled();
 
       touchStart(trigger, 20, 20, 1);
       await advance(100);
       touchCancel(trigger, 20, 20, 1);
       await advance(DESK_DRAG_LONG_PRESS_MS + 100);
-      expect(onOpen).not.toHaveBeenCalled();
+      expect(screen.queryByRole("dialog")).toBeNull();
 
       touchStart(trigger, 20, 20, 1);
       await advance(100);
       touchEnd(trigger, 20, 20, 1);
       await advance(DESK_DRAG_LONG_PRESS_MS + 100);
-      expect(onOpen).not.toHaveBeenCalled();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(onPrimary).not.toHaveBeenCalled();
     } finally {
       finishFakeTimers();
     }

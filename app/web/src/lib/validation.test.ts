@@ -9,10 +9,12 @@ import {
   EDIT_INSTRUCTION_MAX_LENGTH,
   EDIT_INSTRUCTION_REQUIRED_MESSAGE,
   EDIT_INSTRUCTION_TOO_LONG_MESSAGE,
+  SHEET_TITLE_TOO_LONG_MESSAGE,
   TITLE_MAX_LENGTH,
   validateBookTitle,
   validateChapterTitle,
   validateEditInstruction,
+  validateSheetTitle,
 } from "./validation";
 
 describe("валидация названия книги", () => {
@@ -98,6 +100,30 @@ describe("валидация названия главы", () => {
     // Эмодзи занимает две единицы UTF-16; предел — 200 символов.
     expect(validateChapterTitle("😀".repeat(TITLE_MAX_LENGTH)).ok).toBe(true);
     expect(validateChapterTitle("😀".repeat(TITLE_MAX_LENGTH + 1)).ok).toBe(false);
+  });
+});
+
+describe("валидация названия листа", () => {
+  it("принимает пустое значение как null-фолбэк и обрезает пробелы", () => {
+    expect(validateSheetTitle("")).toEqual({ ok: true, value: "" });
+    expect(validateSheetTitle("   ")).toEqual({ ok: true, value: "" });
+    expect(validateSheetTitle("  Поезд  ")).toEqual({
+      ok: true,
+      value: "Поезд",
+    });
+    expect(validateSheetTitle("😀".repeat(TITLE_MAX_LENGTH)).ok).toBe(true);
+  });
+
+  it("отклоняет название длиннее 200 символов с серверным русским текстом", () => {
+    const long = "а".repeat(TITLE_MAX_LENGTH + 1);
+    expect(validateSheetTitle(long)).toEqual({
+      ok: false,
+      value: long,
+      error: SHEET_TITLE_TOO_LONG_MESSAGE,
+    });
+    expect(SHEET_TITLE_TOO_LONG_MESSAGE).toBe(
+      "Название черновика длиннее 200 символов",
+    );
   });
 });
 

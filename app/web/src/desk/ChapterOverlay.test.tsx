@@ -239,6 +239,12 @@ describe("ChapterOverlay: состав, тексты и абзацы", () => {
     expect(share).toBeEnabled();
     expect(share).toHaveClass("chapter-overlay__share");
     expect(share.querySelector('[data-icon="share"]')).not.toBeNull();
+    // В шапку открытой главы карандаш переименования не добавляется (T-004).
+    expect(
+      within(header).queryByRole("button", { name: /Переименовать/u }),
+    ).toBeNull();
+    expect(header.querySelector('[aria-label^="Переименовать"]')).toBeNull();
+    expect(header.querySelector('[data-icon="edit"]')).toBeNull();
 
     expect(within(dialog).getByText(SUBTITLE)).toHaveClass(
       "chapter-overlay__sub",
