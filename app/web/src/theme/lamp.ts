@@ -1,12 +1,15 @@
 /**
- * Ручной режим лампы TMA (specs/009-tma-prototype-redesign/plan.md §2, T-007).
+ * Ручной режим лампы TMA (specs/009-tma-prototype-redesign/plan.md §2, T-007;
+ * specs/014-desk-drag-and-session-fixes T-004).
  *
  * Чистый слой без React, сети и импортов API/экранов:
- * - режим хранится локально для сессии в `sessionStorage` под ключом
- *   `sofia.lamp.mode`, значение по умолчанию — дневная тема `daylight`
+ * - режим хранится на устройстве в `localStorage` под ключом
+ *   `sofia.lamp.mode`, чтобы выбор переживал новое открытие TMA, новую
+ *   вкладку и новый WebView; значение по умолчанию — дневная тема `daylight`
  *   («Бумага»), вечерняя — `evening` («Свеча»);
- * - любое обращение к `sessionStorage` обёрнуто в `try/catch`: при
- *   недоступном хранилище чтение даёт `null`, запись — `false`;
+ * - любое обращение к `localStorage`/`sessionStorage` обёрнуто в `try/catch`:
+ *   при недоступном `localStorage` чтение и запись безопасно переходят на
+ *   `sessionStorage`, а при недоступном и нём — на память `LampProvider`;
  * - `applyLampMode` выставляет `data-lamp` на `<html>` и синхронизирует
  *   `meta[name="theme-color"]` с фоном выбранной палитры.
  */
@@ -26,6 +29,16 @@ export function isLampMode(value: unknown): value is LampMode {
   return value === "evening" || value === "daylight";
 }
 
+function getLocalStorage(): Storage | null {
+  try {
+    return typeof globalThis.localStorage === "undefined"
+      ? null
+      : globalThis.localStorage;
+  } catch {
+    return null;
+  }
+}
+
 function getSessionStorage(): Storage | null {
   try {
     return typeof globalThis.sessionStorage === "undefined"
@@ -37,36 +50,61 @@ function getSessionStorage(): Storage | null {
 }
 
 /**
- * Читает сохранённый режим. Невалидное значение, отсутствие ключа и любая
- * ошибка хранилища дают `null`.
+ * Читает одно хранилище: валидный режим, `null` при отсутствии/невалидном
+ * значении, `undefined` при недоступном хранилище или ошибке чтения.
  */
-export function readStoredLampMode(): LampMode | null {
+function readFromStorage(storage: Storage | null): LampMode | null | undefined {
+  if (!storage) {
+    return undefined;
+  }
   try {
-    const value = getSessionStorage()?.getItem(LAMP_STORAGE_KEY) ?? null;
+    const value = storage.getItem(LAMP_STORAGE_KEY);
     return isLampMode(value) ? value : null;
   } catch {
-    return null;
+    return undefined;
   }
 }
 
-/**
- * Записывает режим в `sessionStorage`. Возвращает `true` только при успешной
- * записи; любая ошибка хранилища или невалидный режим — `false`.
- */
-export function writeStoredLampMode(mode: LampMode): boolean {
-  if (!isLampMode(mode)) {
+function writeToStorage(storage: Storage | null, mode: LampMode): boolean {
+  if (!storage) {
     return false;
   }
   try {
-    const storage = getSessionStorage();
-    if (!storage) {
-      return false;
-    }
     storage.setItem(LAMP_STORAGE_KEY, mode);
     return true;
   } catch {
     return false;
   }
+}
+
+/**
+ * Читает сохранённый режим. Если `localStorage` доступен, его отсутствующее
+ * или невалидное значение даёт `null` (без обращения к `sessionStorage`).
+ * Fallback на `sessionStorage` используется только при недоступном или
+ * бросившем исключение `localStorage`.
+ */
+export function readStoredLampMode(): LampMode | null {
+  const local = readFromStorage(getLocalStorage());
+  if (local !== undefined) {
+    return local;
+  }
+  return readFromStorage(getSessionStorage()) ?? null;
+}
+
+/**
+ * Записывает режим в `localStorage`, при недоступном хранилище — в
+ * `sessionStorage`. Возвращает `true` только при успешной записи; любая
+ * ошибка хранилища или невалидный режим — `false` (режим остаётся в памяти
+ * провайдера).
+ */
+export function writeStoredLampMode(mode: LampMode): boolean {
+  if (!isLampMode(mode)) {
+    return false;
+  }
+  if (writeToStorage(getLocalStorage(), mode)) {
+    return true;
+  }
+  return writeToStorage(getSessionStorage(), mode);
 }
 
 /** Валидное сохранённое значение, иначе дневной режим по умолчанию `daylight`. */

@@ -205,8 +205,9 @@ describe("Touch-drag главы: тело не меняет позицию по�
       ).not.toBeNull();
       expect(dragLayer()?.querySelector('[data-drop="send"]')).not.toBeNull();
       moveTo(150, 356);
-      expect(third).toHaveClass("over");
-      expect(third).not.toHaveClass("ins-after", "ins-before");
+      expect(third).not.toHaveClass("over");
+      expect(third).not.toHaveClass("ins-before");
+      expect(third).not.toHaveClass("ins-after");
       releaseAt(150, 356);
       expect(first).not.toHaveClass(DESK_DRAG_SOURCE_CLASS);
       expect(first).not.toHaveAttribute("data-lift");
@@ -239,8 +240,9 @@ describe("Touch-drag главы: тело не меняет позицию по�
       mockRect(first, { left: 0, top: 200, width: 300, height: 44 });
       await beginChapterDrag(third);
       moveTo(150, 208);
-      expect(first).toHaveClass("over");
-      expect(first).not.toHaveClass("ins-before", "ins-after");
+      expect(first).not.toHaveClass("over");
+      expect(first).not.toHaveClass("ins-before");
+      expect(first).not.toHaveClass("ins-after");
       releaseAt(150, 208);
     } finally {
       finishFakeTimers();
@@ -483,10 +485,14 @@ describe("Touch-drag ручки порядка: только своя книга
     const handle = chapterHandleButton("Первая глава");
     const body = chapterButton(1, "Первая глава");
     const third = chapterButton(3, "Третья глава");
+    const thirdHandle = chapterHandleButton("Третья глава");
     try {
       vi.useFakeTimers();
+      // Реальная раскладка строки: ручка — левая колонка, тело — правее.
       mockRect(handle, { left: 0, top: 500, width: 44, height: 44 });
-      mockRect(third, { left: 0, top: 320, width: 300, height: 44 });
+      mockRect(body, { left: 44, top: 500, width: 256, height: 44 });
+      mockRect(thirdHandle, { left: 0, top: 320, width: 44, height: 44 });
+      mockRect(third, { left: 44, top: 320, width: 256, height: 44 });
       await beginTouchHold(handle, 20, 520, TOUCH_DRAG_HOLD_MS);
       expect(handle).toHaveAttribute("data-lift", "true");
       expect(handle).toHaveAttribute("aria-grabbed", "true");
@@ -498,11 +504,17 @@ describe("Touch-drag ручки порядка: только своя книга
       expect(handle).toHaveClass(DESK_DRAG_SOURCE_CLASS);
       expect(handle.style.opacity).toBe("0.32");
       expect(body).not.toHaveClass(DESK_DRAG_SOURCE_CLASS);
-      expect(ghostContent()?.querySelector('[data-icon="drag_indicator"]')).not.toBeNull();
+      // Ghost — строка главы (тело), а не ручка с точками; зон у ручки нет.
+      expect(ghostContent()).toHaveTextContent("Первая глава");
+      expect(ghostContent()?.querySelector('[data-icon="drag_indicator"]')).toBeNull();
+      expect(dragLayer()?.querySelector<HTMLElement>(".drag-ghost")?.style.width).toBe("256px");
+      expect(dragLayer()?.querySelector('[data-drop="trash"]')).toBeNull();
+      expect(dragLayer()?.querySelector('[data-drop="send"]')).toBeNull();
 
-      moveTo(150, 356);
+      // Движение по колонке ручки (x=20) находит главу третьей строки.
+      moveTo(20, 356);
       expect(third).toHaveClass("over", "ins-after");
-      releaseAt(150, 356);
+      releaseAt(20, 356);
       expect(handle).not.toHaveClass(DESK_DRAG_SOURCE_CLASS);
       expect(handle).not.toHaveAttribute("data-lift");
     } finally {
@@ -544,7 +556,9 @@ describe("Touch-drag ручки порядка: только своя книга
       mockRect(foreign, { left: 0, top: 200, width: 300, height: 44 });
       await beginChapterDrag(handle);
       moveTo(150, 220);
-      expect(foreign).not.toHaveClass("over", "ins-before", "ins-after");
+      expect(foreign).not.toHaveClass("over");
+      expect(foreign).not.toHaveClass("ins-before");
+      expect(foreign).not.toHaveClass("ins-after");
       releaseAt(150, 220);
 
       mockRect(headB, { left: 0, top: 260, width: 300, height: 52 });
@@ -554,11 +568,11 @@ describe("Touch-drag ручки порядка: только своя книга
       releaseAt(150, 286);
 
       await beginChapterDrag(handle);
-      const trash = dragLayer()?.querySelector<HTMLElement>('[data-drop="trash"]');
-      expect(trash).not.toBeNull();
-      mockRect(trash!, { left: 600, top: 600, width: 86, height: 96 });
+      expect(
+        dragLayer()?.querySelector('[data-drop="trash"]'),
+      ).toBeNull();
+      expect(dragLayer()?.querySelector('[data-drop="send"]')).toBeNull();
       moveTo(640, 650);
-      expect(trash!).not.toHaveClass("over");
       releaseAt(640, 650);
     } finally {
       finishFakeTimers();

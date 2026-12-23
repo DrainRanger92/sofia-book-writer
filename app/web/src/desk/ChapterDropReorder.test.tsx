@@ -79,12 +79,18 @@ describe("Drop главы: тело не меняет порядок", () => {
     const first = chapterButton(1, "Первая глава");
     const third = chapterButton(3, "Третья глава");
 
-    dropChapterOnChapter(first, third, "after", {
-      left: 0,
-      top: 320,
-      width: 300,
-      height: 44,
-    });
+    dropChapterOnChapter(
+      first,
+      third,
+      "after",
+      {
+        left: 0,
+        top: 320,
+        width: 300,
+        height: 44,
+      },
+      false,
+    );
     await flushMicrotasks();
 
     expect(server.moveMethodCalls(ACTION_CHAPTER_A1)).toHaveLength(0);
@@ -105,12 +111,18 @@ describe("Drop главы: тело не меняет порядок", () => {
     const first = chapterButton(1, "Первая глава");
     const third = chapterButton(3, "Третья глава");
 
-    dropChapterOnChapter(third, first, "before", {
-      left: 0,
-      top: 200,
-      width: 300,
-      height: 44,
-    });
+    dropChapterOnChapter(
+      third,
+      first,
+      "before",
+      {
+        left: 0,
+        top: 200,
+        width: 300,
+        height: 44,
+      },
+      false,
+    );
     await flushMicrotasks();
 
     expect(server.moveMethodCalls(ACTION_CHAPTER_A3)).toHaveLength(0);
@@ -207,7 +219,8 @@ describe("Ручка главы: перестановка только в сво
         queryKeys.chapter(ACTION_CHAPTER_A1),
       )?.chapter.position,
     ).toBe(2);
-    expect(third).not.toHaveClass("over", "ins-after");
+    expect(third).not.toHaveClass("over");
+    expect(third).not.toHaveClass("ins-after");
     expect(beforeStructure).not.toBe(
       JSON.stringify(
         queryClient.getQueryData(queryKeys.structure(ACTION_BOOK_A)),

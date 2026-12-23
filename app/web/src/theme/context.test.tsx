@@ -66,6 +66,7 @@ const toggleButton = (): HTMLElement =>
 
 describe("LampProvider: режим по умолчанию и переключение", () => {
   beforeEach(() => {
+    localStorage.clear();
     sessionStorage.clear();
     document.documentElement.removeAttribute(LAMP_ATTRIBUTE);
   });
@@ -86,10 +87,11 @@ describe("LampProvider: режим по умолчанию и переключе
     expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBe("daylight");
     expect(meta).toHaveAttribute("content", "#EBE3D2");
     expect(toggleButton()).toHaveAttribute("aria-pressed", "false");
+    expect(localStorage.getItem(LAMP_STORAGE_KEY)).toBeNull();
     expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBeNull();
   });
 
-  it("переключает режим, обновляет атрибут и сохраняет выбор в sessionStorage", () => {
+  it("переключает режим, обновляет атрибут и сохраняет выбор в localStorage", () => {
     const meta = setThemeColorMeta();
     render(
       <LampProvider>
@@ -102,14 +104,14 @@ describe("LampProvider: режим по умолчанию и переключе
     expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBe("evening");
     expect(meta).toHaveAttribute("content", "#18130E");
     expect(toggleButton()).toHaveAttribute("aria-pressed", "true");
-    expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBe("evening");
+    expect(localStorage.getItem(LAMP_STORAGE_KEY)).toBe("evening");
 
     fireEvent.click(toggleButton());
     expect(screen.getByTestId("lamp-mode")).toHaveTextContent("daylight");
     expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBe("daylight");
     expect(meta).toHaveAttribute("content", "#EBE3D2");
     expect(toggleButton()).toHaveAttribute("aria-pressed", "false");
-    expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBe("daylight");
+    expect(localStorage.getItem(LAMP_STORAGE_KEY)).toBe("daylight");
   });
 
   it("не берёт состояние из aria-pressed: переключение идёт от режима провайдера", () => {
@@ -133,28 +135,29 @@ describe("LampProvider: режим по умолчанию и переключе
         <LampProbe />
       </LampProvider>,
     );
-    expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBeNull();
+    expect(localStorage.getItem(LAMP_STORAGE_KEY)).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Включить вечер" }));
     expect(screen.getByTestId("lamp-mode")).toHaveTextContent("evening");
-    expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBe("evening");
+    expect(localStorage.getItem(LAMP_STORAGE_KEY)).toBe("evening");
 
     fireEvent.click(screen.getByRole("button", { name: "Включить день" }));
     expect(screen.getByTestId("lamp-mode")).toHaveTextContent("daylight");
-    expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBe("daylight");
+    expect(localStorage.getItem(LAMP_STORAGE_KEY)).toBe("daylight");
   });
 
-  it("переживает повторное монтирование и перезагрузку страницы", () => {
+  it("переживает повторное монтирование, перезагрузку и новую вкладку без sessionStorage", () => {
     const first = render(
       <LampProvider>
         <LampProbe />
       </LampProvider>,
     );
     fireEvent.click(toggleButton());
-    expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBe("evening");
+    expect(localStorage.getItem(LAMP_STORAGE_KEY)).toBe("evening");
     first.unmount();
 
-    // Новое монтирование читает sessionStorage, как после перезагрузки TMA.
+    // Новая вкладка/WebView не имеет sessionStorage, но видит localStorage.
+    sessionStorage.clear();
     render(
       <LampProvider>
         <LampProbe />
@@ -162,9 +165,59 @@ describe("LampProvider: режим по умолчанию и переключе
     );
     expect(screen.getByTestId("lamp-mode")).toHaveTextContent("evening");
     expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBe("evening");
+    expect(toggleButton()).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("при недоступном sessionStorage работает в памяти и сбрасывается при новом монтировании", () => {
+  it("при недоступном localStorage сохраняет выбор в sessionStorage и восстанавливает его", () => {
+    const originalGetItem = Storage.prototype.getItem;
+    const originalSetItem = Storage.prototype.setItem;
+    const getItem = vi
+      .spyOn(Storage.prototype, "getItem")
+      .mockImplementation(function (this: Storage, key: string) {
+        if (this === globalThis.localStorage) {
+          throw new Error("localStorage denied");
+        }
+        return originalGetItem.call(this, key);
+      });
+    const setItem = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(function (this: Storage, key: string, value: string) {
+        if (this === globalThis.localStorage) {
+          throw new Error("localStorage denied");
+        }
+        originalSetItem.call(this, key, value);
+      });
+    try {
+      const first = render(
+        <LampProvider>
+          <LampProbe />
+        </LampProvider>,
+      );
+      expect(screen.getByTestId("lamp-mode")).toHaveTextContent("daylight");
+      expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBe("daylight");
+
+      fireEvent.click(toggleButton());
+      expect(screen.getByTestId("lamp-mode")).toHaveTextContent("evening");
+      expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBe("evening");
+      expect(toggleButton()).toHaveAttribute("aria-pressed", "true");
+      expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBe("evening");
+      first.unmount();
+
+      render(
+        <LampProvider>
+          <LampProbe />
+        </LampProvider>,
+      );
+      expect(screen.getByTestId("lamp-mode")).toHaveTextContent("evening");
+      expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBe("evening");
+      expect(toggleButton()).toHaveAttribute("aria-pressed", "true");
+    } finally {
+      getItem.mockRestore();
+      setItem.mockRestore();
+    }
+  });
+
+  it("при недоступных localStorage и sessionStorage работает в памяти и не ломает переключение", () => {
     const getItem = vi
       .spyOn(Storage.prototype, "getItem")
       .mockImplementation(() => {
@@ -187,6 +240,7 @@ describe("LampProvider: режим по умолчанию и переключе
       fireEvent.click(toggleButton());
       expect(screen.getByTestId("lamp-mode")).toHaveTextContent("evening");
       expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBe("evening");
+      expect(toggleButton()).toHaveAttribute("aria-pressed", "true");
       first.unmount();
 
       render(
@@ -196,6 +250,7 @@ describe("LampProvider: режим по умолчанию и переключе
       );
       expect(screen.getByTestId("lamp-mode")).toHaveTextContent("daylight");
       expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBe("daylight");
+      expect(toggleButton()).toHaveAttribute("aria-pressed", "false");
     } finally {
       getItem.mockRestore();
       setItem.mockRestore();
@@ -227,6 +282,7 @@ describe("LampProvider: режим по умолчанию и переключе
 
 describe("LampProvider: независимость от Telegram и контекст вне провайдера", () => {
   beforeEach(() => {
+    localStorage.clear();
     sessionStorage.clear();
     document.documentElement.removeAttribute(LAMP_ATTRIBUTE);
   });
@@ -238,6 +294,7 @@ describe("LampProvider: независимость от Telegram и контек
   it("не зависит от colorScheme Telegram и не пишет data-theme", () => {
     const meta = setThemeColorMeta();
     for (const colorScheme of ["light", "dark"] as const) {
+      localStorage.clear();
       sessionStorage.clear();
       document.documentElement.removeAttribute(LAMP_ATTRIBUTE);
 

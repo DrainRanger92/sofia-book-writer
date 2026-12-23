@@ -4849,7 +4849,8 @@ input[type="search"].lamp-shadow-card::placeholder {
 .desk-book__chapter-name {
   flex: 1 1 auto;
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
 .desk-book__chapter-num {
@@ -4861,7 +4862,8 @@ input[type="search"].lamp-shadow-card::placeholder {
 .desk-book__chapter-title {
   min-width: 0;
   color: var(--ink);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
 .desk-book__chapter-words {
@@ -4903,6 +4905,31 @@ input[type="search"].lamp-shadow-card::placeholder {
 
 .desk-booklist__chapter-row > .desk-rename-button {
   align-self: center;
+}
+
+/* Узкая строка главы на 320–380 px: название переносится только по словам
+   (`overflow-wrap: break-word`), поэтому чуть ужимаем горизонтальные отступы
+   списка и строки, давая названию ширину слова; счётчик слов и шеврон остаются
+   видимыми, строка растёт по высоте при переносе (T-002 спеки 014). */
+@media (max-width: 380px) {
+  .desk-booklist {
+    padding: var(--space-2);
+  }
+
+  .desk-book__chapters {
+    padding: 0 var(--space-1) var(--space-2);
+  }
+
+  .desk-book__chapter {
+    gap: var(--space-1);
+    padding: var(--space-2);
+  }
+
+  .desk-book__chapter-name,
+  .desk-book__chapter-title {
+    overflow-wrap: break-word;
+    word-break: normal;
+  }
 }
 
 .desk-booklist__add {

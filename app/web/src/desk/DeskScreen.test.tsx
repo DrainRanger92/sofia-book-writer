@@ -820,14 +820,15 @@ describe("DeskScreen: маршрут, мобильные классы и при�
     expect(document.querySelector('[data-drop="trash"]')).not.toBeNull();
     expect(document.querySelector('[data-drop="send"]')).not.toBeNull();
 
-    // Тело главы подсвечивает строку, но не показывает вставку до/после.
+    // Тело главы на строку своей книги — no-op: ни подсветки, ни вставки.
     fireEvent.pointerMove(window, {
       clientX: 50,
       clientY: 265,
       pointerId: 1,
     });
-    expect(second).toHaveClass("over");
-    expect(second).not.toHaveClass("ins-before", "ins-after");
+    expect(second).not.toHaveClass("over");
+    expect(second).not.toHaveClass("ins-before");
+    expect(second).not.toHaveClass("ins-after");
     expect(first).not.toHaveClass("over");
 
     fireEvent.pointerMove(window, {
@@ -835,8 +836,9 @@ describe("DeskScreen: маршрут, мобильные классы и при�
       clientY: 300,
       pointerId: 1,
     });
-    expect(second).toHaveClass("over");
-    expect(second).not.toHaveClass("ins-before", "ins-after");
+    expect(second).not.toHaveClass("over");
+    expect(second).not.toHaveClass("ins-before");
+    expect(second).not.toHaveClass("ins-after");
 
     fireEvent.pointerUp(window, {
       clientX: 50,
@@ -845,7 +847,9 @@ describe("DeskScreen: маршрут, мобильные классы и при�
     });
     expect(document.querySelector("[data-desk-drag-layer]")).toBeNull();
     expect(first).not.toHaveClass("drag-src");
-    expect(second).not.toHaveClass("over", "ins-before", "ins-after");
+    expect(second).not.toHaveClass("over");
+    expect(second).not.toHaveClass("ins-before");
+    expect(second).not.toHaveClass("ins-after");
   });
 
   it("не использует innerHTML/dangerouslySetInnerHTML в исходниках каркаса", () => {

@@ -57,6 +57,7 @@ import {
   AI_EDIT_EMPTY,
   AI_EDIT_FIELD_LABEL,
   AI_EDIT_PLACEHOLDER,
+  AI_EDIT_RECORD_CANCEL,
   AI_EDIT_RECORD_START,
   AI_EDIT_RECORD_STOP,
   AI_EDIT_REBUILD_LABEL,
@@ -1120,6 +1121,213 @@ describe("AiEditOverlay: активация, решение и ошибки", ()
     });
     expect(trigger).toHaveFocus();
     expect(server.calls.some((call) => call.url.includes("/reject"))).toBe(false);
+  });
+});
+
+describe("AiEditOverlay: clearPreview отклоняет старый proposed", () => {
+  it("смена инструкции при открытом предпросмотре шлёт один reject и очищает предпросмотр", async () => {
+    const server = new FakeEditServer();
+    renderAi({ server });
+    const dialog = await openAiFromChapter();
+    await proposeText(dialog);
+    const field = within(dialog).getByRole("textbox", {
+      name: AI_EDIT_FIELD_LABEL,
+    }) as HTMLTextAreaElement;
+    expect(within(dialog).getByText(AI_EDIT_BEFORE_LABEL)).toBeInTheDocument();
+    expect(within(dialog).getByText(AI_EDIT_AFTER_LABEL)).toBeInTheDocument();
+
+    fireEvent.change(field, { target: { value: "Сократи второй абзац." } });
+    expect(within(dialog).queryByText(AI_EDIT_BEFORE_LABEL)).toBeNull();
+    expect(within(dialog).queryByText(AI_EDIT_AFTER_LABEL)).toBeNull();
+    expect(field).toHaveValue("Сократи второй абзац.");
+    await waitFor(() => {
+      expect(server.callsTo(`/api/edits/${EDIT_ID}/reject`)).toHaveLength(1);
+    });
+
+    // Быстрые повторные изменения инструкции не дублируют reject.
+    fireEvent.change(field, { target: { value: "Сократи третий абзац." } });
+    fireEvent.change(field, { target: { value: "Сократи второй абзац." } });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const rejectCalls = server.callsTo(`/api/edits/${EDIT_ID}/reject`);
+    expect(rejectCalls).toHaveLength(1);
+    expect(rejectCalls[0]?.method).toBe("POST");
+    expect(server.chapters[0]?.text).toBe(CHAPTER_TEXT);
+    expect(server.calls.some((call) => call.url.endsWith("/apply"))).toBe(false);
+  });
+
+  it("старт новой записи отклоняет старый предпросмотр", async () => {
+    const server = new FakeEditServer();
+    const harness = createRecorderHarness();
+    const uploader = new FakeEditUploader();
+    renderAi({ server, recorder: harness.recorder, uploader });
+    const dialog = await openAiFromChapter();
+    await proposeText(dialog);
+    expect(within(dialog).getByText(AI_EDIT_BEFORE_LABEL)).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("tab", { name: AI_EDIT_TAB_VOICE }));
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: AI_EDIT_RECORD_START }),
+    );
+    expect(
+      await within(dialog).findByRole("button", {
+        name: AI_EDIT_RECORD_CANCEL,
+      }),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText(AI_EDIT_BEFORE_LABEL)).toBeNull();
+    await waitFor(() => {
+      expect(server.callsTo(`/api/edits/${EDIT_ID}/reject`)).toHaveLength(1);
+    });
+    expect(server.chapters[0]?.text).toBe(CHAPTER_TEXT);
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: AI_EDIT_RECORD_CANCEL }),
+    );
+  });
+
+  it("rebuildPreview отклоняет старый предпросмотр и сбрасывает ошибку решения", async () => {
+    const server = new FakeEditServer();
+    server.registerPreview(previewResponse());
+    server.applyResponse = apiError(
+      409,
+      "edit_stale",
+      "Глава изменилась после предпросмотра. Постройте правку заново.",
+    );
+    renderAi({ server });
+    const dialog = await openAiFromChapter();
+    await proposeText(dialog);
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: AI_EDIT_APPLY_LABEL }),
+    );
+    expect(
+      await within(dialog).findByText(
+        "Глава изменилась после предпросмотра. Постройте правку заново.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText(AI_EDIT_BEFORE_LABEL)).toBeInTheDocument();
+
+    server.applyResponse = null;
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: AI_EDIT_REBUILD_LABEL }),
+    );
+    expect(within(dialog).queryByText(AI_EDIT_BEFORE_LABEL)).toBeNull();
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    await waitFor(() => {
+      expect(server.callsTo(`/api/edits/${EDIT_ID}/reject`)).toHaveLength(1);
+    });
+    expect(server.chapters[0]?.text).toBe(CHAPTER_TEXT);
+    expect(server.callsTo(`/api/edits/${EDIT_ID}/apply`)).toHaveLength(1);
+  });
+
+  it("без предпросмотра reject не отправляется", async () => {
+    const server = new FakeEditServer();
+    const harness = createRecorderHarness();
+    const uploader = new FakeEditUploader();
+    renderAi({ server, recorder: harness.recorder, uploader });
+    const dialog = await openAiFromChapter();
+    const field = await switchToText(dialog);
+    fireEvent.change(field, { target: { value: "Сократи первый абзац." } });
+    fireEvent.click(within(dialog).getByRole("tab", { name: AI_EDIT_TAB_VOICE }));
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: AI_EDIT_RECORD_START }),
+    );
+    expect(
+      await within(dialog).findByRole("button", {
+        name: AI_EDIT_RECORD_CANCEL,
+      }),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: AI_EDIT_RECORD_CANCEL }),
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(server.calls.some((call) => call.url.includes("/reject"))).toBe(false);
+    expect(server.callsTo(`/api/edits/${EDIT_ID}/reject`)).toHaveLength(0);
+  });
+
+  it("ошибка reject не ломает новую инструкцию и запись и не показывает ложное применение", async () => {
+    const server = new FakeEditServer();
+    const harness = createRecorderHarness();
+    const uploader = new FakeEditUploader();
+    server.registerPreview(previewResponse());
+    server.rejectResponse = apiError(
+      503,
+      "tma_unavailable",
+      "Сервис временно недоступен.",
+    );
+    renderAi({ server, recorder: harness.recorder, uploader });
+    const dialog = await openAiFromChapter();
+    await proposeText(dialog);
+    const field = within(dialog).getByRole("textbox", {
+      name: AI_EDIT_FIELD_LABEL,
+    }) as HTMLTextAreaElement;
+    fireEvent.change(field, { target: { value: "Сократи второй абзац." } });
+    await waitFor(() => {
+      expect(server.callsTo(`/api/edits/${EDIT_ID}/reject`)).toHaveLength(1);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(within(dialog).queryByText(AI_EDIT_BEFORE_LABEL)).toBeNull();
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    expect(
+      within(dialog).queryByText("Сервис временно недоступен."),
+    ).toBeNull();
+    expect(server.chapters[0]?.text).toBe(CHAPTER_TEXT);
+    expect(server.calls.some((call) => call.url.endsWith("/apply"))).toBe(false);
+
+    // Новая инструкция строится как обычно, несмотря на ошибку reject.
+    server.rejectResponse = null;
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: AI_EDIT_APPLY_LABEL }),
+    );
+    expect(
+      await within(dialog).findByText(AI_EDIT_BEFORE_LABEL),
+    ).toBeInTheDocument();
+    expect(server.callsTo(EDITS_TEXT_PATH)).toHaveLength(2);
+    cleanup();
+
+    // Старт новой записи при ошибке reject тоже не блокируется.
+    const voiceServer = new FakeEditServer();
+    voiceServer.registerPreview(previewResponse());
+    voiceServer.rejectResponse = apiError(
+      503,
+      "tma_unavailable",
+      "Сервис временно недоступен.",
+    );
+    const voiceHarness = createRecorderHarness();
+    renderAi({
+      server: voiceServer,
+      recorder: voiceHarness.recorder,
+      uploader: new FakeEditUploader(),
+    });
+    const voiceDialog = await openAiFromChapter();
+    await proposeText(voiceDialog);
+    fireEvent.click(
+      within(voiceDialog).getByRole("tab", { name: AI_EDIT_TAB_VOICE }),
+    );
+    fireEvent.click(
+      within(voiceDialog).getByRole("button", { name: AI_EDIT_RECORD_START }),
+    );
+    expect(
+      await within(voiceDialog).findByRole("button", {
+        name: AI_EDIT_RECORD_CANCEL,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(voiceDialog).queryByText(AI_EDIT_BEFORE_LABEL),
+    ).toBeNull();
+    await waitFor(() => {
+      expect(
+        voiceServer.callsTo(`/api/edits/${EDIT_ID}/reject`),
+      ).toHaveLength(1);
+    });
+    expect(voiceServer.chapters[0]?.text).toBe(CHAPTER_TEXT);
+    fireEvent.click(
+      within(voiceDialog).getByRole("button", { name: AI_EDIT_RECORD_CANCEL }),
+    );
   });
 });
 

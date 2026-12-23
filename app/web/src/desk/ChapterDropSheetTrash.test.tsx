@@ -550,12 +550,18 @@ describe("Drop главы: границы и отсутствие шторки �
     const first = chapterButton(1, "Первая глава");
     const second = chapterButton(2, "Вторая глава");
 
-    dropChapterOnChapter(first, second, "after", {
-      left: 0,
-      top: 200,
-      width: 300,
-      height: 44,
-    });
+    dropChapterOnChapter(
+      first,
+      second,
+      "after",
+      {
+        left: 0,
+        top: 200,
+        width: 300,
+        height: 44,
+      },
+      false,
+    );
 
     expect(server.moveMethodCalls(ACTION_CHAPTER_A1)).toHaveLength(0);
     expect(

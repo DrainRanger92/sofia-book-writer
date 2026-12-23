@@ -14,6 +14,8 @@ export interface DeskDragState {
   /** Книга главы для проверки own-book у ручки порядка. */
   readonly bookId: string | null;
   readonly source: HTMLElement;
+  /** Элемент-образец ghost: у ручки — тело той же строки главы. */
+  readonly ghostSource: HTMLElement;
   readonly x: number;
   readonly y: number;
   readonly offsetX: number;

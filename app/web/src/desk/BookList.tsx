@@ -331,7 +331,7 @@ function ChapterRow({
   });
 
   return (
-    <li className="desk-booklist__chapter-row">
+    <li className="desk-booklist__chapter-row" data-chapter-row={chapter.id}>
       <button
         type="button"
         className="desk-book__grip-button long-press-target"

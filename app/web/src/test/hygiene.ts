@@ -364,6 +364,11 @@ function resetDocumentState(): void {
     ?.setAttribute("content", "#EBE3D2");
   document.body.replaceChildren();
   try {
+    globalThis.localStorage?.clear();
+  } catch {
+    // Недоступное хранилище (тест с исключением) не должно валить гигиену.
+  }
+  try {
     globalThis.sessionStorage?.clear();
   } catch {
     // Недоступное хранилище (тест с исключением) не должно валить гигиену.

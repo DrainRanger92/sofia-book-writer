@@ -33,9 +33,12 @@ function sanitizeGhostClone(clone: HTMLElement): void {
   clone.removeAttribute("data-drag");
   clone.removeAttribute("data-drag-handle");
   clone.removeAttribute("data-id");
+  clone.removeAttribute("data-book-id");
+  clone.removeAttribute("data-chapter-id");
+  clone.removeAttribute("data-chapter-row");
   for (const element of Array.from(
     clone.querySelectorAll<HTMLElement>(
-      "[id],[data-drop],[data-drag],[data-drag-handle],[data-id],[data-book-id],[data-chapter-id]",
+      "[id],[data-drop],[data-drag],[data-drag-handle],[data-id],[data-book-id],[data-chapter-id],[data-chapter-row]",
     ),
   )) {
     element.removeAttribute("id");
@@ -45,6 +48,13 @@ function sanitizeGhostClone(clone: HTMLElement): void {
     element.removeAttribute("data-id");
     element.removeAttribute("data-book-id");
     element.removeAttribute("data-chapter-id");
+    element.removeAttribute("data-chapter-row");
+  }
+  for (const element of Array.from(
+    clone.querySelectorAll<HTMLElement>(`.${DESK_DRAG_SOURCE_CLASS}`),
+  )) {
+    element.classList.remove(DESK_DRAG_SOURCE_CLASS);
+    element.style.removeProperty("opacity");
   }
   for (const element of Array.from(
     clone.querySelectorAll<HTMLElement>(FOCUSABLE_CLONE_SELECTOR),
@@ -68,7 +78,7 @@ export interface DragLayerProps {
 export function DragLayer({ drag }: DragLayerProps): ReactNode {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const nonce = drag?.nonce ?? null;
-  const source = drag?.source ?? null;
+  const source = drag?.ghostSource ?? drag?.source ?? null;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -90,8 +100,12 @@ export function DragLayer({ drag }: DragLayerProps): ReactNode {
 
   const left = drag.x - drag.offsetX;
   const top = drag.y - drag.offsetY - DESK_DRAG_LIFT_PX;
-  const trashOver = drag.drop?.zone === "trash";
-  const sendOver = drag.drop?.zone === "send";
+  // Ручка порядка переставляет только внутри своей книги: корзина и «в чат»
+  // для неё не рендерятся и не становятся целями. Тело, лист и книга
+  // сохраняют прежние зоны.
+  const showZones = drag.handle !== true;
+  const trashOver = showZones && drag.drop?.zone === "trash";
+  const sendOver = showZones && drag.drop?.zone === "send";
   const sendClass = sendOver
     ? "desk-dropzone desk-dropzone--send over"
     : "desk-dropzone desk-dropzone--send";
@@ -101,24 +115,28 @@ export function DragLayer({ drag }: DragLayerProps): ReactNode {
 
   return createPortal(
     <div className="desk-drag-layer" data-desk-drag-layer="">
-      <div
-        className={sendClass}
-        data-drop="send"
-        data-zone-active={sendOver ? "true" : undefined}
-        role="presentation"
-      >
-        <Icon name="send" />
-        <span>{DESK_DRAG_SEND_LABEL}</span>
-      </div>
-      <div
-        className={trashClass}
-        data-drop="trash"
-        data-zone-active={trashOver ? "true" : undefined}
-        role="presentation"
-      >
-        <Icon name="delete" />
-        <span>{DESK_DRAG_TRASH_LABEL}</span>
-      </div>
+      {showZones ? (
+        <>
+          <div
+            className={sendClass}
+            data-drop="send"
+            data-zone-active={sendOver ? "true" : undefined}
+            role="presentation"
+          >
+            <Icon name="send" />
+            <span>{DESK_DRAG_SEND_LABEL}</span>
+          </div>
+          <div
+            className={trashClass}
+            data-drop="trash"
+            data-zone-active={trashOver ? "true" : undefined}
+            role="presentation"
+          >
+            <Icon name="delete" />
+            <span>{DESK_DRAG_TRASH_LABEL}</span>
+          </div>
+        </>
+      ) : null}
       <div
         ref={hostRef}
         className="drag-ghost desk-drag-ghost"

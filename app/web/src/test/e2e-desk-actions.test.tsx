@@ -117,18 +117,15 @@ function dragHandleToLayerZone(
     clientY: 520,
   });
   fireEvent.pointerMove(window, { pointerId: 1, clientX: 60, clientY: 520 });
-  expect(document.querySelector("[data-desk-drag-layer]")).not.toBeNull();
-  const target = document.querySelector<HTMLElement>(
-    `[data-drop="${zone}"]`,
+  const layer = document.querySelector<HTMLElement>(
+    "[data-desk-drag-layer]",
   );
-  if (target === null) {
-    throw new Error(`e2e: нет зоны ${zone}`);
-  }
-  mockRect(target, rect);
+  expect(layer).not.toBeNull();
+  // При drag за ручку зоны «удалить»/«в чат» не рендерятся вовсе.
+  expect(layer?.querySelector(`[data-drop="${zone}"]`)).toBeNull();
   const x = rect.left + rect.width / 2;
   const y = rect.top + rect.height / 2;
   fireEvent.pointerMove(window, { pointerId: 1, clientX: x, clientY: y });
-  expect(target).not.toHaveClass("over", "ins-before", "ins-after");
   fireEvent.pointerUp(window, { pointerId: 1, clientX: x, clientY: y });
   expect(document.querySelector("[data-desk-drag-layer]")).toBeNull();
 }
@@ -583,7 +580,8 @@ describe("e2e TMA: действия «Стола», отмена и экспор
       const y = target.rect.top + target.rect.height / 2;
       fireEvent.pointerMove(window, { pointerId: 1, clientX: x, clientY: y });
       expect(target.element).not.toHaveClass("over");
-      expect(target.element).not.toHaveClass("ins-before", "ins-after");
+      expect(target.element).not.toHaveClass("ins-before");
+      expect(target.element).not.toHaveClass("ins-after");
     }
     fireEvent.pointerUp(window, { pointerId: 1, clientX: 150, clientY: 450 });
     expect(document.querySelector("[data-desk-drag-layer]")).toBeNull();

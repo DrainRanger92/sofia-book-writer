@@ -2680,6 +2680,113 @@ describe("доступность и мобильные контракты 320–
     );
   });
 
+  it("переносит название главы на 320 px только по словам, сохраняя счётчик и шеврон", () => {
+    const css = stripComments(COMPONENTS);
+    for (const [selector, body] of [
+      [".desk-book__chapter-name", ruleBody(COMPONENTS, ".desk-book__chapter-name")],
+      [".desk-book__chapter-title", ruleBody(COMPONENTS, ".desk-book__chapter-title")],
+    ] as const) {
+      expect(body, `${selector}: перенос по словам`).toMatch(
+        /overflow-wrap:\s*break-word/u,
+      );
+      expect(body, `${selector}: не anywhere`).not.toMatch(
+        /overflow-wrap:\s*anywhere/u,
+      );
+      expect(body, `${selector}: не break-all`).not.toMatch(
+        /word-break:\s*break-all/u,
+      );
+      expect(body, `${selector}: без обрезки`).not.toMatch(
+        /text-overflow|-webkit-line-clamp|overflow:\s*hidden|white-space:\s*nowrap/u,
+      );
+    }
+    // Ни в одном правиле (включая мобильные) название главы не принуждает
+    // разрыв внутри слова.
+    expect(css).not.toMatch(
+      /\.desk-book__chapter-(?:name|title)[^{]*\{[^}]*(?:overflow-wrap:\s*anywhere|word-break:\s*break-all)/u,
+    );
+
+    for (const selector of [
+      ".desk-book__chapter-words",
+      ".desk-book__chapter-chev",
+    ]) {
+      const body = ruleBody(COMPONENTS, selector);
+      expect(body, `${selector}: не сжимается`).toMatch(/flex-shrink:\s*0/u);
+      expect(body, `${selector}: не скрыт`).not.toMatch(
+        /display:\s*none|visibility:\s*hidden/iu,
+      );
+    }
+    expect(css).not.toMatch(
+      /\.desk-book__chapter-(?:words|chev)[^{]*\{[^}]*(?:display:\s*none|visibility:\s*hidden)/u,
+    );
+
+    // Мобильные правила 320–380 px ужимают горизонтальные отступы строки, а не
+    // скрывают счётчик/шеврон и не режут название.
+    const narrowStart = COMPONENTS.indexOf("@media (max-width: 380px)");
+    expect(narrowStart, "мобильные правила 320 px").toBeGreaterThan(-1);
+    const narrowOpen = COMPONENTS.indexOf("{", narrowStart);
+    let depth = 0;
+    let narrowEnd = -1;
+    for (let index = narrowOpen; index < COMPONENTS.length; index += 1) {
+      const char = COMPONENTS[index];
+      if (char === "{") {
+        depth += 1;
+      } else if (char === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          narrowEnd = index;
+          break;
+        }
+      }
+    }
+    expect(narrowEnd, "блок @media (max-width: 380px)").toBeGreaterThan(narrowOpen);
+    const narrow = COMPONENTS.slice(narrowOpen + 1, narrowEnd);
+    expect(ruleBody(narrow, ".desk-booklist")).toMatch(
+      /padding:\s*var\(--space-2\)/u,
+    );
+    expect(ruleBody(narrow, ".desk-book__chapters")).toMatch(
+      /padding:\s*0 var\(--space-1\) var\(--space-2\)/u,
+    );
+    const narrowChapter = ruleBody(narrow, ".desk-book__chapter");
+    expect(narrowChapter).toMatch(/gap:\s*var\(--space-1\)/u);
+    expect(narrowChapter).toMatch(/padding:\s*var\(--space-2\)/u);
+    for (const selector of [
+      ".desk-book__chapter-name",
+      ".desk-book__chapter-title",
+    ]) {
+      expect(ruleBody(narrow, selector), `${selector}: 320 px`).toMatch(
+        /overflow-wrap:\s*break-word/u,
+      );
+    }
+    expect(narrow).not.toMatch(
+      /display:\s*none|visibility:\s*hidden|text-overflow|-webkit-line-clamp|overflow:\s*hidden|overflow-wrap:\s*anywhere|word-break:\s*break-all/u,
+    );
+
+    // Бюджет ширины на 320 px: после отступов строки, ручки и карандаша
+    // (≥44×44 px), счётчика слов и шеврона названию хватает места на слово
+    // «проверка» без разрыва «проверк / а».
+    const px = (token: string): number => {
+      const value = EVENING_VARS[token];
+      const match = /^(\d+(?:\.\d+)?)px$/u.exec(value ?? "");
+      if (!match?.[1]) {
+        throw new Error(`Ожидался px-токен ${token}: ${String(value)}`);
+      }
+      return Number.parseFloat(match[1]);
+    };
+    const titleWidth =
+      px("--content-min") -
+      px("--space-4") * 2 - // .desk-screen padding-left/right
+      2 - // .desk-booklist border 1px × 2
+      px("--space-2") * 2 - // .desk-booklist padding 8px × 2
+      2 - // .desk-book border 1px × 2
+      px("--space-1") * 2 - // .desk-book__chapters padding 4px × 2
+      px("--tap-min") * 2 - // ручка главы и карандаш 44px × 2
+      px("--space-1") * 2 - // gap строки 4px × 2
+      px("--space-2") * 2 - // .desk-book__chapter padding 8px × 2
+      px("--space-1") * 2 - // gap внутри строки 4px × 2
+      56; // счётчик слов и шеврон
+    expect(titleWidth, "ширина названия на 320 px").toBeGreaterThanOrEqual(80);
+  });
+
   it("держит зоны интерактивных элементов и кнопок закрытия ≥44×44 px", () => {
     for (const selector of [
       ".button",

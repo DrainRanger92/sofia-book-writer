@@ -320,6 +320,8 @@ function AiEditOverlayEditor({
   const activationRequestedRef = useRef(false);
   const activationLoadingRef = useRef(false);
   const previewRef = useRef<EditPreviewResponse | null>(null);
+  /** `editId`, чей `reject` уже отправлен из `clearPreview` (без дублей). */
+  const clearedEditIdsRef = useRef<Set<string>>(new Set());
   const applyingRef = useRef(false);
   const rejectingRef = useRef(false);
   const allowCloseRef = useRef(false);
@@ -424,13 +426,27 @@ function AiEditOverlayEditor({
   }, [isRecording]);
 
   const clearPreview = useCallback((): void => {
-    if (previewRef.current === null) {
+    const current = previewRef.current;
+    if (current === null) {
       return;
     }
     previewRef.current = null;
     setPreview(null);
     setActionFailure(null);
-  }, []);
+    // Старый `proposed` отклоняем на сервере, чтобы он не висел в статусе
+    // `proposed`. Повторный `reject` для того же `editId` не отправляется, а
+    // ошибка/сеть фонового отказа не блокирует новую инструкцию и запись:
+    // локальный предпросмотр уже сброшен, сервер сам истечёт по TTL.
+    if (clearedEditIdsRef.current.has(current.editId)) {
+      return;
+    }
+    clearedEditIdsRef.current.add(current.editId);
+    try {
+      void editsApi.reject(current.editId).catch(() => undefined);
+    } catch {
+      // Синхронный сбой адаптера не должен ломать ввод/новую запись.
+    }
+  }, [editsApi]);
 
   const failRequest = useCallback(
     (failure: unknown, kind: SendingKind): void => {

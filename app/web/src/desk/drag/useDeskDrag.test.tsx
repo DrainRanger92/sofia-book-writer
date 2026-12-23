@@ -256,19 +256,25 @@ function HandleHarness({
     <DeskDragProvider onDrop={onDrop}>
       <div className="desk-booklist" data-testid="handle-list">
         <div data-book-id="book-a">
-          <button type="button" data-drop="chapter" data-id="ch-1">
-            Глава 1
-          </button>
-          <HandleDragButton id="ch-1" title="Глава 1" bookId="book-a" />
-          <button type="button" data-drop="chapter" data-id="ch-2">
-            Глава 2
-          </button>
-          <HandleDragButton id="ch-2" title="Глава 2" bookId="book-a" />
+          <div data-chapter-row="ch-1">
+            <HandleDragButton id="ch-1" title="Глава 1" bookId="book-a" />
+            <button type="button" data-drop="chapter" data-id="ch-1">
+              Глава 1
+            </button>
+          </div>
+          <div data-chapter-row="ch-2">
+            <HandleDragButton id="ch-2" title="Глава 2" bookId="book-a" />
+            <button type="button" data-drop="chapter" data-id="ch-2">
+              Глава 2
+            </button>
+          </div>
         </div>
         <div data-book-id="book-b">
-          <button type="button" data-drop="chapter" data-id="ch-3">
-            Чужая глава
-          </button>
+          <div data-chapter-row="ch-3">
+            <button type="button" data-drop="chapter" data-id="ch-3">
+              Чужая глава
+            </button>
+          </div>
         </div>
         <button type="button" data-drop="book" data-id="book-a">
           Книга A
@@ -405,10 +411,8 @@ describe("useDeskDrag: удержание 520 мс и отмена", () => {
     // ins-before/ins-after и не применяет перестановку.
     fireEvent.pointerMove(window, { clientX: 50, clientY: 110, pointerId: 1 });
     expect(target).toHaveClass("over");
-    expect(target).not.toHaveClass(
-      DESK_INSERT_BEFORE_CLASS,
-      DESK_INSERT_AFTER_CLASS,
-    );
+    expect(target).not.toHaveClass(DESK_INSERT_BEFORE_CLASS);
+    expect(target).not.toHaveClass(DESK_INSERT_AFTER_CLASS);
     fireEvent.pointerUp(window, { clientX: 50, clientY: 110, pointerId: 1 });
     expect(document.querySelector("[data-desk-drag-layer]")).toBeNull();
     expect(onDrop).toHaveBeenCalledTimes(1);
@@ -534,7 +538,9 @@ describe("useDeskDrag: ручка порядка главы", () => {
     const handle = startHandleDrag();
     // Своя строка не цель вставки: индикатора и подсветки на ней нет.
     fireEvent.pointerMove(window, { clientX: 50, clientY: 106, pointerId: 1 });
-    expect(first).not.toHaveClass("over", DESK_INSERT_BEFORE_CLASS, DESK_INSERT_AFTER_CLASS);
+    expect(first).not.toHaveClass("over");
+    expect(first).not.toHaveClass(DESK_INSERT_BEFORE_CLASS);
+    expect(first).not.toHaveClass(DESK_INSERT_AFTER_CLASS);
     fireEvent.pointerMove(window, { clientX: 50, clientY: 156, pointerId: 1 });
     expect(second).toHaveClass("over", DESK_INSERT_BEFORE_CLASS);
     expect(second).not.toHaveClass(DESK_INSERT_AFTER_CLASS);
@@ -544,8 +550,12 @@ describe("useDeskDrag: ручка порядка главы", () => {
 
     // Чужая книга: ни подсветки, ни индикатора вставки.
     fireEvent.pointerMove(window, { clientX: 50, clientY: 210, pointerId: 1 });
-    expect(second).not.toHaveClass("over", DESK_INSERT_BEFORE_CLASS, DESK_INSERT_AFTER_CLASS);
-    expect(foreign).not.toHaveClass("over", DESK_INSERT_BEFORE_CLASS, DESK_INSERT_AFTER_CLASS);
+    expect(second).not.toHaveClass("over");
+    expect(second).not.toHaveClass(DESK_INSERT_BEFORE_CLASS);
+    expect(second).not.toHaveClass(DESK_INSERT_AFTER_CLASS);
+    expect(foreign).not.toHaveClass("over");
+    expect(foreign).not.toHaveClass(DESK_INSERT_BEFORE_CLASS);
+    expect(foreign).not.toHaveClass(DESK_INSERT_AFTER_CLASS);
 
     // Возврат на свою строку снова даёт индикатор, drop передаёт handle.
     fireEvent.pointerMove(window, { clientX: 50, clientY: 184, pointerId: 1 });
@@ -589,48 +599,44 @@ describe("useDeskDrag: ручка порядка главы", () => {
     const layer = document.querySelector<HTMLElement>(
       "[data-desk-drag-layer]",
     )!;
-    const trash = layer.querySelector<HTMLElement>('[data-drop="trash"]')!;
-    const send = layer.querySelector<HTMLElement>('[data-drop="send"]')!;
-    mockRect(trash, { left: 220, top: 320, width: 86, height: 96 });
-    mockRect(send, { left: 320, top: 40, width: 78, height: 78 });
+    // При drag за ручку корзина и «в чат» не рендерятся и не становятся целями.
+    expect(layer.querySelector('[data-drop="trash"]')).toBeNull();
+    expect(layer.querySelector('[data-drop="send"]')).toBeNull();
 
     for (const [element, x, y] of [
-      [trash, 240, 340],
-      [send, 350, 70],
       [bookA, 50, 120],
       [bookB, 50, 170],
       [cloud, 50, 220],
       [drafts, 50, 270],
       [newbook, 50, 320],
+      [layer, 240, 340],
+      [layer, 350, 70],
     ] as const) {
       fireEvent.pointerMove(window, { clientX: x, clientY: y, pointerId: 1 });
-      expect(element).not.toHaveClass(
-        "over",
-        DESK_INSERT_BEFORE_CLASS,
-        DESK_INSERT_AFTER_CLASS,
-      );
-      expect(trash).not.toHaveClass("over");
-      expect(send).not.toHaveClass("over");
-      expect(trash).not.toHaveAttribute("data-zone-active");
-      expect(send).not.toHaveAttribute("data-zone-active");
+      expect(element).not.toHaveClass("over");
+      expect(element).not.toHaveClass(DESK_INSERT_BEFORE_CLASS);
+      expect(element).not.toHaveClass(DESK_INSERT_AFTER_CLASS);
     }
     fireEvent.pointerUp(window, { clientX: 50, clientY: 320, pointerId: 1 });
     expect(document.querySelector("[data-desk-drag-layer]")).toBeNull();
     expect(onDrop).not.toHaveBeenCalled();
   });
 
-  it("отменяет drop ручки в зоны DragLayer, даже если под ними строка своей книги", () => {
+  it("отменяет бросок ручки в корзину/«в чат», даже если под ними строка своей книги", () => {
     const onDrop = vi.fn();
     render(<HandleHarness onDrop={onDrop} />);
     const second = screen.getByRole("button", { name: "Глава 2" });
     startHandleDrag();
-    // Строка своей книги лежит под `pointer-events: none` зонами слоя.
+    // Строка своей книги лежит под координатами бывших зон слоя.
     mockRect(second, { left: 0, top: 30, width: 420, height: 400 });
     const layer = document.querySelector<HTMLElement>(
       "[data-desk-drag-layer]",
     )!;
-    const trash = layer.querySelector<HTMLElement>('[data-drop="trash"]')!;
-    const send = layer.querySelector<HTMLElement>('[data-drop="send"]')!;
+    const trash = document.createElement("div");
+    trash.dataset.drop = "trash";
+    const send = document.createElement("div");
+    send.dataset.drop = "send";
+    layer.append(trash, send);
     mockRect(trash, { left: 200, top: 300, width: 86, height: 96 });
     mockRect(send, { left: 300, top: 40, width: 78, height: 78 });
     const restore = installElementFromPoint(() => second);
@@ -657,11 +663,9 @@ describe("useDeskDrag: ручка порядка главы", () => {
         [320, 60],
       ] as const) {
         fireEvent.pointerMove(window, { clientX: x, clientY: y, pointerId: 1 });
-        expect(second).not.toHaveClass(
-          "over",
-          DESK_INSERT_BEFORE_CLASS,
-          DESK_INSERT_AFTER_CLASS,
-        );
+        expect(second).not.toHaveClass("over");
+        expect(second).not.toHaveClass(DESK_INSERT_BEFORE_CLASS);
+        expect(second).not.toHaveClass(DESK_INSERT_AFTER_CLASS);
         expect(trash).not.toHaveClass("over");
         expect(send).not.toHaveClass("over");
       }
@@ -730,6 +734,94 @@ describe("useDeskDrag: ручка порядка главы", () => {
         id: "ch-1",
       })?.insert,
     ).toBeNull();
+  });
+
+  it("находит главу по колонке ручки при раздельных rect ручки и тела, строит ghost строки и не рисует зоны", () => {
+    const onDrop = vi.fn();
+    render(<HandleHarness onDrop={onDrop} />);
+    const firstHandle = screen.getByRole("button", {
+      name: "Переставить главу «Глава 1»",
+    });
+    const secondHandle = screen.getByRole("button", {
+      name: "Переставить главу «Глава 2»",
+    });
+    const firstBody = screen.getByRole("button", { name: "Глава 1" });
+    const secondBody = screen.getByRole("button", { name: "Глава 2" });
+    // Реальная вёрстка 390×844: ручка — левая колонка, тело — правее.
+    mockRect(firstHandle, { left: 38, top: 277, width: 44, height: 48 });
+    mockRect(firstBody, { left: 86, top: 277, width: 218, height: 48 });
+    mockRect(secondHandle, { left: 38, top: 333, width: 44, height: 48 });
+    mockRect(secondBody, { left: 86, top: 333, width: 218, height: 48 });
+
+    // Старт за ручку первой главы, движение вниз по её колонке (x≈60).
+    pointerDown(firstHandle, 60, 300);
+    fireEvent.pointerMove(window, { clientX: 60, clientY: 320, pointerId: 1 });
+    const layer = document.querySelector<HTMLElement>(
+      "[data-desk-drag-layer]",
+    );
+    expect(layer).not.toBeNull();
+    // Ghost — вся строка главы (тело строки), а не плитка-ручка с точками.
+    const ghost = layer?.querySelector<HTMLElement>(
+      `.${DESK_DRAG_GHOST_CLASS}`,
+    );
+    expect(ghost).toHaveTextContent("Глава 1");
+    const clone = ghost?.firstElementChild as HTMLElement | null;
+    expect(clone).not.toBeNull();
+    expect(clone).not.toBe(firstHandle);
+    expect(clone?.querySelector('[data-icon="drag_indicator"]')).toBeNull();
+    expect(clone?.textContent).not.toContain("⋮⋮");
+    expect(ghost?.style.width).toBe("218px");
+    expect(ghost?.style.height).toBe("48px");
+    // Зоны корзины/«в чат» у ручки не рендерятся.
+    expect(layer?.querySelector('[data-drop="trash"]')).toBeNull();
+    expect(layer?.querySelector('[data-drop="send"]')).toBeNull();
+
+    // Своя строка — no-op без подсветки.
+    expect(firstBody).not.toHaveClass("over");
+    expect(firstBody).not.toHaveClass(DESK_INSERT_BEFORE_CLASS);
+    // Колонка ручки второй главы: верхняя половина — ins-before.
+    fireEvent.pointerMove(window, { clientX: 60, clientY: 345, pointerId: 1 });
+    expect(secondBody).toHaveClass("over", DESK_INSERT_BEFORE_CLASS);
+    expect(secondBody).not.toHaveClass(DESK_INSERT_AFTER_CLASS);
+    // Нижняя половина той же колонки — ins-after.
+    fireEvent.pointerMove(window, { clientX: 60, clientY: 375, pointerId: 1 });
+    expect(secondBody).toHaveClass("over", DESK_INSERT_AFTER_CLASS);
+    expect(secondBody).not.toHaveClass(DESK_INSERT_BEFORE_CLASS);
+    fireEvent.pointerUp(window, { clientX: 60, clientY: 375, pointerId: 1 });
+    expect(document.querySelector("[data-desk-drag-layer]")).toBeNull();
+    expect(onDrop).toHaveBeenCalledTimes(1);
+    const result = onDrop.mock.calls[0]?.[0] as
+      | {
+          item: { kind: string; id: string; handle?: boolean };
+          drop: { zone: string; id: string | null; insert: string | null };
+        }
+      | undefined;
+    expect(result?.item).toMatchObject({
+      kind: "chapter",
+      id: "ch-1",
+      handle: true,
+    });
+    expect(result?.drop).toMatchObject({
+      zone: "chapter",
+      id: "ch-2",
+      insert: "after",
+    });
+
+    // В браузере elementFromPoint над ручкой (svg/кнопка) тоже даёт цель
+    // строки своей книги, а не пустой drop.
+    const restore = installElementFromPoint(() => secondHandle);
+    try {
+      expect(
+        resolveDropTarget(60, 345, {
+          kind: "chapter",
+          id: "ch-1",
+          handle: true,
+          bookId: "book-a",
+        }),
+      ).toMatchObject({ zone: "chapter", id: "ch-2", insert: "before" });
+    } finally {
+      restore();
+    }
   });
 });
 
@@ -809,28 +901,22 @@ describe("useDeskDrag: ghost, зоны, индикаторы и автопрок
     // ins-before/ins-after: порядок меняет только ручка (T-003).
     fireEvent.pointerMove(window, { clientX: 50, clientY: 110, pointerId: 1 });
     expect(second).toHaveClass("over");
-    expect(second).not.toHaveClass(
-      DESK_INSERT_BEFORE_CLASS,
-      DESK_INSERT_AFTER_CLASS,
-    );
+    expect(second).not.toHaveClass(DESK_INSERT_BEFORE_CLASS);
+    expect(second).not.toHaveClass(DESK_INSERT_AFTER_CLASS);
     expect(trash).not.toHaveClass("over");
 
     fireEvent.pointerMove(window, { clientX: 50, clientY: 135, pointerId: 1 });
     expect(second).toHaveClass("over");
-    expect(second).not.toHaveClass(
-      DESK_INSERT_BEFORE_CLASS,
-      DESK_INSERT_AFTER_CLASS,
-    );
+    expect(second).not.toHaveClass(DESK_INSERT_BEFORE_CLASS);
+    expect(second).not.toHaveClass(DESK_INSERT_AFTER_CLASS);
 
     // Корзина: подсветка --accent-soft-2 и снятие подсветки со строки.
     fireEvent.pointerMove(window, { clientX: 220, clientY: 320, pointerId: 1 });
     expect(trash).toHaveClass("over");
     expect(trash).toHaveAttribute("data-zone-active", "true");
     expect(second).not.toHaveClass("over");
-    expect(second).not.toHaveClass(
-      DESK_INSERT_BEFORE_CLASS,
-      DESK_INSERT_AFTER_CLASS,
-    );
+    expect(second).not.toHaveClass(DESK_INSERT_BEFORE_CLASS);
+    expect(second).not.toHaveClass(DESK_INSERT_AFTER_CLASS);
 
     // Зона «в чат».
     fireEvent.pointerMove(window, { clientX: 320, clientY: 60, pointerId: 1 });
@@ -879,10 +965,8 @@ describe("useDeskDrag: ghost, зоны, индикаторы и автопрок
     ] as const) {
       fireEvent.pointerMove(window, { clientX: x, clientY: y, pointerId: 1 });
       expect(element).not.toHaveClass("over");
-      expect(element).not.toHaveClass(
-        DESK_INSERT_BEFORE_CLASS,
-        DESK_INSERT_AFTER_CLASS,
-      );
+      expect(element).not.toHaveClass(DESK_INSERT_BEFORE_CLASS);
+      expect(element).not.toHaveClass(DESK_INSERT_AFTER_CLASS);
       expect(trash).not.toHaveClass("over");
       expect(send).not.toHaveClass("over");
     }
@@ -961,9 +1045,10 @@ describe("useDeskDrag: ghost, зоны, индикаторы и автопрок
     }
     // Скрытая зона не выбирается даже в своей области (rect по умолчанию 0).
     expect(resolveDropTarget(10, 10)?.id).not.toBe("hidden");
-    // Тело главы не даёт индикатор вставки ни на своей, ни на чужой строке.
+    // Тело главы: своя строка — не цель и индикатор не появляется; на
+    // чужой строке (без известной книги) цель есть, но без ins-*.
     expect(
-      resolveDropTarget(10, 10, { kind: "chapter", id: "c1" })?.insert,
+      resolveDropTarget(10, 10, { kind: "chapter", id: "c1" }),
     ).toBeNull();
     expect(
       resolveDropTarget(10, 10, { kind: "chapter", id: "other" })?.insert,
@@ -1031,7 +1116,7 @@ describe("useDeskDrag: ghost, зоны, индикаторы и автопрок
     mockRect(chapter, { left: 100, top: 100, width: 80, height: 80 });
     const restore = installElementFromPoint(() => inner);
     try {
-      const target = resolveDropTarget(10, 10, { kind: "chapter", id: "c1" });
+      const target = resolveDropTarget(10, 10, { kind: "chapter", id: "other" });
       expect(target?.zone).toBe("chapter");
       expect(target?.element).toBe(chapter);
       expect(target?.id).toBe("c1");

@@ -131,8 +131,10 @@ async function dragChapter(
   const x = 150;
   const y = side === "before" ? 308 : 336;
   fireEvent.pointerMove(window, { pointerId: 1, clientX: x, clientY: y });
-  expect(target).toHaveClass("over");
-  expect(target).not.toHaveClass("ins-before", "ins-after");
+  // Тело главы на строку своей книги — no-op без подсветки и ins-*.
+  expect(target).not.toHaveClass("over");
+  expect(target).not.toHaveClass("ins-before");
+  expect(target).not.toHaveClass("ins-after");
   fireEvent.pointerUp(window, { pointerId: 1, clientX: x, clientY: y });
   expect(document.querySelector("[data-desk-drag-layer]")).toBeNull();
 }

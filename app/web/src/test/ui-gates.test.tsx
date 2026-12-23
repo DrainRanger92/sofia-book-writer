@@ -807,7 +807,21 @@ describe("состав «Стола» и оверлеев по макету и d
     const list = within(booklist);
     expect(await list.findByText("Тихая книга")).toBeInTheDocument();
     expect(list.getByText("1 глава · 2 слова")).toBeInTheDocument();
-    expect(await list.findByRole("button", { name: "1. Первая глава" })).toBeInTheDocument();
+    const chapterButton = await list.findByRole("button", {
+      name: "1. Первая глава",
+    });
+    expect(chapterButton).toBeInTheDocument();
+    expect(chapterButton.querySelector(".desk-book__chapter-name")).toHaveTextContent(
+      "1. Первая глава",
+    );
+    expect(chapterButton.querySelector(".desk-book__chapter-title")).toHaveTextContent(
+      "Первая глава",
+    );
+    expect(chapterButton.querySelector(".desk-book__chapter-words")).toHaveTextContent(
+      "2 слова",
+    );
+    expect(chapterButton.querySelector(".desk-book__chapter-words")).toBeVisible();
+    expect(chapterButton.querySelector(".desk-book__chapter-chev")).toHaveTextContent("›");
     expect(list.getByText("2 слова")).toBeInTheDocument();
     expect(list.getByRole("button", { name: "＋ Новая глава" })).toBeInTheDocument();
     expect(list.getByRole("button", { name: "＋ Новая книга" })).toBeInTheDocument();

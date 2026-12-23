@@ -2,7 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
   type ReactNode,
@@ -19,11 +19,14 @@ import {
 /**
  * Режим лампы для UI (specs/009-tma-prototype-redesign/plan.md §3, T-007).
  *
- * Состояние инициализируется сохранённым значением (`resolveLampMode`),
- * запись в `sessionStorage` идёт только при явном переключении. Если
- * хранилище недоступно, режим продолжает работать в памяти до конца жизни
- * провайдера. Вне `LampProvider` контекст даёт дневной режим `daylight` с
- * no-op, чтобы компоненты в изоляции не падали.
+ * Состояние инициализируется сохранённым на устройстве значением
+ * (`resolveLampMode` из `localStorage`, при недоступности — `sessionStorage`),
+ * запись идёт только при явном переключении. `data-lamp` и
+ * `meta[name="theme-color"]` применяются сразу при монтировании, до отрисовки,
+ * чтобы не было вспышки другой палитры. Если хранилище недоступно, режим
+ * продолжает работать в памяти до конца жизни провайдера. Вне `LampProvider`
+ * контекст даёт дневной режим `daylight` с no-op, чтобы компоненты в изоляции
+ * не падали.
  */
 export interface LampModeValue {
   readonly mode: LampMode;
@@ -46,7 +49,7 @@ export interface LampProviderProps {
 export function LampProvider({ children }: LampProviderProps): ReactNode {
   const [mode, setModeState] = useState<LampMode>(() => resolveLampMode());
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     applyLampMode(mode);
   }, [mode]);
 

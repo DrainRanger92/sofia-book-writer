@@ -114,6 +114,7 @@ function deskFetch(options: { sessionError?: boolean } = {}) {
 }
 
 afterEach(() => {
+  window.localStorage.clear();
   window.sessionStorage.clear();
   window.history.replaceState({}, "", "/");
   document.documentElement.style.removeProperty(VIEWPORT_STABLE_HEIGHT_VARIABLE);
@@ -171,7 +172,7 @@ describe("App: корень приложения после cutover", () => {
     fireEvent.click(lamp);
     expect(lamp).toHaveAttribute("aria-pressed", "true");
     expect(document.documentElement).toHaveAttribute("data-lamp", "evening");
-    expect(window.sessionStorage.getItem(LAMP_STORAGE_KEY)).toBe("evening");
+    expect(window.localStorage.getItem(LAMP_STORAGE_KEY)).toBe("evening");
     expect(fetchMock.mock.calls).toHaveLength(callsBeforeLamp);
 
     expect(document.documentElement.outerHTML).not.toContain(TEST_INIT_DATA);

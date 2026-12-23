@@ -305,13 +305,31 @@ export function dropChapterHandleOnForbiddenRect(
   rect: SimpleRect,
 ): void {
   startChapterDrag(source);
-  const target = document.querySelector<HTMLElement>(selector);
-  expect(target, selector).not.toBeNull();
-  mockRect(target!, rect);
   const x = rect.left + rect.width / 2;
   const y = rect.top + rect.height / 2;
+  const target = document.querySelector<HTMLElement>(selector);
+  if (target === null) {
+    // При drag за ручку зоны корзины и «в чат» не рендерятся вовсе: проверяем
+    // их отсутствие в слое и отмену броска в их координатах.
+    expect(
+      selector === '[data-drop="trash"]' || selector === '[data-drop="send"]',
+      selector,
+    ).toBe(true);
+    const layer = document.querySelector<HTMLElement>(
+      "[data-desk-drag-layer]",
+    );
+    expect(layer).not.toBeNull();
+    expect(layer?.querySelector(selector)).toBeNull();
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: x, clientY: y });
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: x, clientY: y });
+    expect(document.querySelector("[data-desk-drag-layer]")).toBeNull();
+    return;
+  }
+  mockRect(target, rect);
   fireEvent.pointerMove(window, { pointerId: 1, clientX: x, clientY: y });
-  expect(target!).not.toHaveClass("over", "ins-before", "ins-after");
+  expect(target).not.toHaveClass("over");
+  expect(target).not.toHaveClass("ins-before");
+  expect(target).not.toHaveClass("ins-after");
   fireEvent.pointerUp(window, { pointerId: 1, clientX: x, clientY: y });
   expect(document.querySelector("[data-desk-drag-layer]")).toBeNull();
 }
@@ -321,6 +339,7 @@ export function dropChapterOnChapter(
   target: HTMLElement,
   side: "before" | "after",
   targetRect: SimpleRect = { left: 0, top: 200, width: 300, height: 44 },
+  expectOver = true,
 ): void {
   startChapterDrag(source);
   mockRect(target, targetRect);
@@ -330,10 +349,15 @@ export function dropChapterOnChapter(
       ? targetRect.top + 8
       : targetRect.top + targetRect.height - 8;
   fireEvent.pointerMove(window, { pointerId: 1, clientX: x, clientY: y });
-  // Тело главы подсвечивает зону, но не показывает ins-before/ins-after:
-  // перестановка доступна только ручке (T-003).
-  expect(target).toHaveClass("over");
-  expect(target).not.toHaveClass("ins-before", "ins-after");
+  // Тело главы не показывает ins-before/ins-after (перестановка доступна
+  // только ручке T-003), а цель chapter своей книги — no-op без подсветки.
+  if (expectOver) {
+    expect(target).toHaveClass("over");
+  } else {
+    expect(target).not.toHaveClass("over");
+  }
+  expect(target).not.toHaveClass("ins-before");
+  expect(target).not.toHaveClass("ins-after");
   fireEvent.pointerUp(window, { pointerId: 1, clientX: x, clientY: y });
   expect(document.querySelector("[data-desk-drag-layer]")).toBeNull();
 }

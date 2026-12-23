@@ -15,6 +15,7 @@ import {
   DESK_INSERT_AFTER_CLASS,
   DESK_INSERT_BEFORE_CLASS,
   autoScrollAt,
+  chapterRowBodyForHandle,
   resolveDropTarget,
   type DeskDragItem,
   type DeskDropTarget,
@@ -222,10 +223,14 @@ export function DeskDragProvider({
       if (stateRef.current !== null) {
         cleanupDom();
       }
-      const rect = source.getBoundingClientRect();
-      const width = rect.width > 0 ? rect.width : source.offsetWidth;
-      const height = rect.height > 0 ? rect.height : source.offsetHeight;
       const handle = item.handle === true;
+      // Ghost за ручку — вся строка главы (тело той же строки, как при drag
+      // за тело), а не кнопка-ручка с точками.
+      const ghostSource =
+        handle ? (chapterRowBodyForHandle(source) ?? source) : source;
+      const rect = ghostSource.getBoundingClientRect();
+      const width = rect.width > 0 ? rect.width : ghostSource.offsetWidth;
+      const height = rect.height > 0 ? rect.height : ghostSource.offsetHeight;
       const requestedBookId = item.bookId?.trim() ?? "";
       const bookId =
         requestedBookId === "" ? readElementBookId(source) : requestedBookId;
@@ -248,6 +253,7 @@ export function DeskDragProvider({
         handle,
         bookId,
         source,
+        ghostSource,
         x,
         y,
         offsetX: x - rect.left,

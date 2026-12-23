@@ -4,12 +4,13 @@
  *
  * Сценарии идут через настоящий HTTP API на `pg-mem`, боевые маршруты
  * `web/src/routes.tsx` и фейковые внешние порты. Переключение «Лампы»
- * проверяется по `data-lamp`, `sessionStorage` и отсутствию запросов к
- * серверу; старое состояние сессии переживает повторное монтирование TMA.
+ * проверяется по `data-lamp`, `localStorage` и отсутствию запросов к
+ * серверу; выбор переживает повторное монтирование TMA и новую вкладку без
+ * `sessionStorage`, а недоступное хранилище не ломает переключение.
  */
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PATHS } from "../paths";
 import {
   chapterTextBlock,
@@ -94,7 +95,7 @@ describe("e2e TMA: «Стол», лампа, стек оверлеев и ред
     expect(
       document.querySelector('meta[name="theme-color"]')?.getAttribute("content"),
     ).toBe("#18130E");
-    expect(window.sessionStorage.getItem("sofia.lamp.mode")).toBe("evening");
+    expect(window.localStorage.getItem("sofia.lamp.mode")).toBe("evening");
     if (requests.length !== requestsBeforeLamp) {
       throw new Error(
         `lamp requests: ${JSON.stringify(requests.slice(requestsBeforeLamp).map((entry) => `${entry.method} ${entry.path}`))}`,
@@ -102,7 +103,7 @@ describe("e2e TMA: «Стол», лампа, стек оверлеев и ред
     }
     expect(requests).toHaveLength(requestsBeforeLamp);
 
-    // Повторное открытие TMA в той же сессии сохраняет evening из sessionStorage.
+    // Повторное открытие TMA сохраняет evening из localStorage устройства.
     view.unmount();
     const reopened = openTma({
       fixture: f,
@@ -130,7 +131,7 @@ describe("e2e TMA: «Стол», лампа, стек оверлеев и ред
         "daylight",
       );
     });
-    expect(window.sessionStorage.getItem("sofia.lamp.mode")).toBe("daylight");
+    expect(window.localStorage.getItem("sofia.lamp.mode")).toBe("daylight");
     expect(requests).toHaveLength(requestsBeforeBack);
     reopened.unmount();
 
@@ -155,6 +156,130 @@ describe("e2e TMA: «Стол», лампа, стек оверлеев и ред
         ALICE_USERNAME,
         String(ALICE_TELEGRAM_ID),
       ],
+      [f.aliceInitData],
+    );
+  });
+
+  it("новая вкладка без sessionStorage восстанавливает evening, а недоступное хранилище не ломает переключение", async () => {
+    const f = fixture();
+    await seedBook(f);
+    const { client, requests } = createObservedClient(f.server, f.aliceInitData);
+
+    const first = openTma({ fixture: f, client, initialEntries: [PATHS.home] });
+    expect(await screen.findByRole("main", { name: "Стол" })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(document.querySelector(".desk-screen")).toHaveAttribute(
+        "data-desk-state",
+        "ready",
+      );
+    });
+    const lamp = screen.getByRole("button", {
+      name: "Переключить свет лампы",
+    });
+    await userEvent.setup().click(lamp);
+    await waitFor(() => {
+      expect(document.documentElement.getAttribute("data-lamp")).toBe("evening");
+    });
+    expect(window.localStorage.getItem("sofia.lamp.mode")).toBe("evening");
+    first.unmount();
+
+    // Новая вкладка/WebView: sessionStorage пуст, localStorage устройства сохранён.
+    window.sessionStorage.clear();
+    expect(window.localStorage.getItem("sofia.lamp.mode")).toBe("evening");
+    const requestsBeforeReopen = requests.length;
+    const reopened = openTma({ fixture: f, client, initialEntries: [PATHS.home] });
+    expect(await screen.findByRole("main", { name: "Стол" })).toBeInTheDocument();
+    expect(document.documentElement.getAttribute("data-lamp")).toBe("evening");
+    expect(
+      document.querySelector('meta[name="theme-color"]')?.getAttribute("content"),
+    ).toBe("#18130E");
+    const reopenedLamp = screen.getByRole("button", {
+      name: "Переключить свет лампы",
+    });
+    expect(reopenedLamp).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => {
+      expect(document.querySelector(".desk-screen")).toHaveAttribute(
+        "data-desk-state",
+        "ready",
+      );
+    });
+    const initialRequests = requests
+      .slice(0, requestsBeforeReopen)
+      .map((entry) => `${entry.method} ${entry.path}`);
+    const reopenedRequests = requests
+      .slice(requestsBeforeReopen)
+      .map((entry) => `${entry.method} ${entry.path}`);
+    expect(new Set(reopenedRequests)).toEqual(new Set(initialRequests));
+    expect(reopenedRequests.some((entry) => /lamp|theme/u.test(entry))).toBe(false);
+    reopened.unmount();
+
+    // Недоступный localStorage: переключение уходит в sessionStorage/память и не падает.
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    const originalGetItem = Storage.prototype.getItem;
+    const originalSetItem = Storage.prototype.setItem;
+    const getItem = vi
+      .spyOn(Storage.prototype, "getItem")
+      .mockImplementation(function (this: Storage, key: string) {
+        if (this === window.localStorage) {
+          throw new Error("localStorage denied");
+        }
+        return originalGetItem.call(this, key);
+      });
+    const setItem = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(function (this: Storage, key: string, value: string) {
+        if (this === window.localStorage) {
+          throw new Error("localStorage denied");
+        }
+        originalSetItem.call(this, key, value);
+      });
+    try {
+      const degraded = openTma({
+        fixture: f,
+        client,
+        initialEntries: [PATHS.home],
+      });
+      expect(
+        await screen.findByRole("main", { name: "Стол" }),
+      ).toBeInTheDocument();
+      await waitFor(() => {
+        expect(document.querySelector(".desk-screen")).toHaveAttribute(
+          "data-desk-state",
+          "ready",
+        );
+      });
+      expect(document.documentElement.getAttribute("data-lamp")).toBe("daylight");
+      const degradedLamp = screen.getByRole("button", {
+        name: "Переключить свет лампы",
+      });
+      const requestsBeforeDegradedToggle = requests.length;
+      await userEvent.setup().click(degradedLamp);
+      await waitFor(() => {
+        expect(document.documentElement.getAttribute("data-lamp")).toBe(
+          "evening",
+        );
+      });
+      expect(degradedLamp).toHaveAttribute("aria-pressed", "true");
+      expect(requests).toHaveLength(requestsBeforeDegradedToggle);
+
+      await userEvent.setup().click(degradedLamp);
+      await waitFor(() => {
+        expect(document.documentElement.getAttribute("data-lamp")).toBe(
+          "daylight",
+        );
+      });
+      expect(degradedLamp).toHaveAttribute("aria-pressed", "false");
+      expect(requests).toHaveLength(requestsBeforeDegradedToggle);
+      degraded.unmount();
+    } finally {
+      getItem.mockRestore();
+      setItem.mockRestore();
+    }
+
+    expectCleanLogs(
+      f,
+      [BOOK_TITLE, CHAPTER_TITLE, ALICE_FIRST_NAME, ALICE_USERNAME, String(ALICE_TELEGRAM_ID)],
       [f.aliceInitData],
     );
   });

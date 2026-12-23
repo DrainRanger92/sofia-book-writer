@@ -75,6 +75,32 @@ export interface DeskRectLike {
   readonly height: number;
 }
 
+/** Маркер строки главы (ручка и тело лежат в одном контейнере). */
+export const DESK_CHAPTER_ROW_ATTR = "data-chapter-row";
+
+/**
+ * Тело главы той же строки, что и кнопка-ручка `⋮⋮`: цель `chapter` для
+ * координаты над колонкой ручки и источник ghost «как при drag за тело».
+ * В реальной разметке строка помечена `[data-chapter-row]`; для разметки без
+ * маркера берётся ближайший родитель с телом главы.
+ */
+export function chapterRowBodyForHandle(
+  handle: HTMLElement,
+): HTMLElement | null {
+  const row = handle.closest<HTMLElement>(`[${DESK_CHAPTER_ROW_ATTR}]`);
+  const scope = row ?? handle.parentElement;
+  if (scope === null) {
+    return null;
+  }
+  const body = scope.querySelector<HTMLElement>(
+    '[data-drop="chapter"][data-id]',
+  );
+  if (body === null || body === handle) {
+    return null;
+  }
+  return body;
+}
+
 function rectContains(rect: DeskRectLike, x: number, y: number): boolean {
   if (rect.width <= 0 || rect.height <= 0) {
     return false;
@@ -169,6 +195,22 @@ function targetFromElement(
       return null;
     }
     insert = insertSideAt(y, rect);
+  } else if (zone === "chapter" && options.kind === "chapter") {
+    // Тело главы порядок не меняет: строка своей книги и собственная строка —
+    // no-op, цель не подсвечивается и ins-before/ins-after не получает.
+    // Перенос на главу другой книги остаётся целью (move-to-book).
+    if (sourceId !== null && targetId === sourceId) {
+      return null;
+    }
+    const sourceBookId = normalizeBookId(options.bookId);
+    const targetBookId = elementBookId(element);
+    if (
+      sourceBookId !== null &&
+      targetBookId !== null &&
+      sourceBookId === targetBookId
+    ) {
+      return null;
+    }
   }
   return {
     zone,
@@ -214,14 +256,35 @@ export function resolveDropTarget(
   const handle = options.handle === true;
   let best: GeometryHit | null = null;
   let bestLayer: GeometryHit | null = null;
+  const candidates = root.querySelectorAll<HTMLElement>(
+    handle
+      ? '[data-drop], [data-drag-handle="chapter"], [data-chapter-row]'
+      : "[data-drop]",
+  );
 
-  for (const element of Array.from(
-    root.querySelectorAll<HTMLElement>("[data-drop]"),
-  )) {
+  for (const element of Array.from(candidates)) {
     if (isHiddenElement(element)) {
       continue;
     }
-    const zone = element.dataset.drop;
+    let targetElement = element;
+    let zone = element.dataset.drop;
+    if (!isDeskDropZone(zone)) {
+      const isHandleRow =
+        handle &&
+        (element.getAttribute("data-drag-handle") === "chapter" ||
+          element.hasAttribute(DESK_CHAPTER_ROW_ATTR));
+      if (isHandleRow) {
+        // Колонка ручки `⋮⋮`/строка главы — цель `chapter` её тела.
+        const body = chapterRowBodyForHandle(element);
+        if (body === null || isHiddenElement(body)) {
+          continue;
+        }
+        targetElement = body;
+        zone = body.dataset.drop;
+      } else {
+        continue;
+      }
+    }
     if (!isDeskDropZone(zone)) {
       continue;
     }
@@ -242,10 +305,10 @@ export function resolveDropTarget(
     if (!isZoneAllowedForKind(zone, options.kind, handle)) {
       continue;
     }
-    if (targetFromElement(element, options, rect, y) === null) {
+    if (targetFromElement(targetElement, options, rect, y) === null) {
       continue;
     }
-    const hit: GeometryHit = { element, rect, area };
+    const hit: GeometryHit = { element: targetElement, rect, area };
     if (best === null || area <= best.area) {
       best = hit;
     }
@@ -287,6 +350,23 @@ export function resolveDropTarget(
           closest.getBoundingClientRect(),
           y,
         );
+      }
+      if (handle) {
+        const handleElement =
+          topmost.closest<HTMLElement>('[data-drag-handle="chapter"]') ??
+          topmost.closest<HTMLElement>(`[${DESK_CHAPTER_ROW_ATTR}]`);
+        if (handleElement !== null && !isHiddenElement(handleElement)) {
+          const body = chapterRowBodyForHandle(handleElement);
+          if (body === null || isHiddenElement(body)) {
+            return null;
+          }
+          return targetFromElement(
+            body,
+            options,
+            handleElement.getBoundingClientRect(),
+            y,
+          );
+        }
       }
     }
   }

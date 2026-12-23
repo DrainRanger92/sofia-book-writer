@@ -22,6 +22,7 @@ function setThemeColorMeta(): Element {
 
 describe("lamp.ts: константы и режим по умолчанию", () => {
   beforeEach(() => {
+    localStorage.clear();
     sessionStorage.clear();
     document.documentElement.removeAttribute(LAMP_ATTRIBUTE);
   });
@@ -41,30 +42,63 @@ describe("lamp.ts: константы и режим по умолчанию", ()
     expect(resolveLampMode()).toBe("daylight");
   });
 
-  it("читает и записывает валидный режим в sessionStorage", () => {
+  it("читает и записывает валидный режим в localStorage", () => {
     expect(writeStoredLampMode("daylight")).toBe(true);
-    expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBe("daylight");
+    expect(localStorage.getItem(LAMP_STORAGE_KEY)).toBe("daylight");
+    expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBeNull();
     expect(readStoredLampMode()).toBe("daylight");
     expect(resolveLampMode()).toBe("daylight");
 
     expect(writeStoredLampMode("evening")).toBe(true);
+    expect(localStorage.getItem(LAMP_STORAGE_KEY)).toBe("evening");
     expect(readStoredLampMode()).toBe("evening");
     expect(resolveLampMode()).toBe("evening");
   });
 
   it("игнорирует невалидное сохранённое значение и даёт daylight", () => {
-    sessionStorage.setItem(LAMP_STORAGE_KEY, "day");
+    localStorage.setItem(LAMP_STORAGE_KEY, "day");
     expect(readStoredLampMode()).toBeNull();
     expect(resolveLampMode()).toBe("daylight");
   });
 
+  it("при доступном localStorage не читает sessionStorage при отсутствии значения", () => {
+    sessionStorage.setItem(LAMP_STORAGE_KEY, "evening");
+    const getItem = vi.spyOn(sessionStorage, "getItem");
+    try {
+      expect(readStoredLampMode()).toBeNull();
+      expect(resolveLampMode()).toBe("daylight");
+      expect(getItem).not.toHaveBeenCalled();
+    } finally {
+      getItem.mockRestore();
+    }
+  });
+
+  it("при доступном localStorage не читает sessionStorage при невалидном значении", () => {
+    localStorage.setItem(LAMP_STORAGE_KEY, "day");
+    sessionStorage.setItem(LAMP_STORAGE_KEY, "evening");
+    const getItem = vi.spyOn(sessionStorage, "getItem");
+    try {
+      expect(readStoredLampMode()).toBeNull();
+      expect(resolveLampMode()).toBe("daylight");
+      expect(getItem).not.toHaveBeenCalled();
+    } finally {
+      getItem.mockRestore();
+    }
+  });
+
   it("не записывает невалидный режим", () => {
     expect(writeStoredLampMode("day" as LampMode)).toBe(false);
+    expect(localStorage.getItem(LAMP_STORAGE_KEY)).toBeNull();
     expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBeNull();
   });
 });
 
-describe("lamp.ts: безопасная работа с sessionStorage", () => {
+describe("lamp.ts: безопасная работа с localStorage и fallback", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -96,15 +130,91 @@ describe("lamp.ts: безопасная работа с sessionStorage", () => {
     }
   });
 
-  it("перехватывает исключение при самом обращении к sessionStorage", () => {
+  it("при ошибке чтения localStorage читает валидный режим из sessionStorage", () => {
+    const originalGetItem = Storage.prototype.getItem;
+    sessionStorage.setItem(LAMP_STORAGE_KEY, "evening");
+    const getItem = vi
+      .spyOn(Storage.prototype, "getItem")
+      .mockImplementation(function (this: Storage, key: string) {
+        if (this === globalThis.localStorage) {
+          throw new Error("localStorage denied");
+        }
+        return originalGetItem.call(this, key);
+      });
+    try {
+      expect(readStoredLampMode()).toBe("evening");
+      expect(resolveLampMode()).toBe("evening");
+    } finally {
+      getItem.mockRestore();
+    }
+  });
+
+  it("при ошибке записи localStorage пишет режим в sessionStorage, но доступное чтение даёт daylight", () => {
+    const originalSetItem = Storage.prototype.setItem;
+    const setItem = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(function (this: Storage, key: string, value: string) {
+        if (this === globalThis.localStorage) {
+          throw new Error("localStorage denied");
+        }
+        originalSetItem.call(this, key, value);
+      });
+    try {
+      expect(writeStoredLampMode("evening")).toBe(true);
+      expect(localStorage.getItem(LAMP_STORAGE_KEY)).toBeNull();
+      expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBe("evening");
+      expect(readStoredLampMode()).toBeNull();
+      expect(resolveLampMode()).toBe("daylight");
+    } finally {
+      setItem.mockRestore();
+    }
+  });
+
+  it("при недоступном localStorage использует sessionStorage как безопасный fallback", () => {
     const descriptor = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "localStorage",
+    );
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      get() {
+        throw new Error("localStorage blocked");
+      },
+    });
+    try {
+      expect(readStoredLampMode()).toBeNull();
+      expect(resolveLampMode()).toBe("daylight");
+      expect(writeStoredLampMode("evening")).toBe(true);
+      expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBe("evening");
+      expect(readStoredLampMode()).toBe("evening");
+    } finally {
+      if (descriptor) {
+        Object.defineProperty(globalThis, "localStorage", descriptor);
+      } else {
+        delete (globalThis as { localStorage?: Storage }).localStorage;
+      }
+    }
+  });
+
+  it("перехватывает исключение при недоступных localStorage и sessionStorage", () => {
+    const localDescriptor = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "localStorage",
+    );
+    const sessionDescriptor = Object.getOwnPropertyDescriptor(
       globalThis,
       "sessionStorage",
     );
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      get() {
+        throw new Error("localStorage blocked");
+      },
+    });
     Object.defineProperty(globalThis, "sessionStorage", {
       configurable: true,
       get() {
-        throw new Error("storage blocked");
+        throw new Error("sessionStorage blocked");
       },
     });
     try {
@@ -112,8 +222,13 @@ describe("lamp.ts: безопасная работа с sessionStorage", () => {
       expect(writeStoredLampMode("daylight")).toBe(false);
       expect(resolveLampMode()).toBe("daylight");
     } finally {
-      if (descriptor) {
-        Object.defineProperty(globalThis, "sessionStorage", descriptor);
+      if (localDescriptor) {
+        Object.defineProperty(globalThis, "localStorage", localDescriptor);
+      } else {
+        delete (globalThis as { localStorage?: Storage }).localStorage;
+      }
+      if (sessionDescriptor) {
+        Object.defineProperty(globalThis, "sessionStorage", sessionDescriptor);
       } else {
         delete (globalThis as { sessionStorage?: Storage }).sessionStorage;
       }
@@ -157,6 +272,7 @@ describe("lamp.ts: применение режима", () => {
     globalThis.fetch = fetchSpy as unknown as typeof fetch;
     const xhrOpen = vi.spyOn(XMLHttpRequest.prototype, "open");
     try {
+      localStorage.clear();
       sessionStorage.clear();
       readStoredLampMode();
       writeStoredLampMode("daylight");
@@ -170,16 +286,19 @@ describe("lamp.ts: применение режима", () => {
     }
   });
 
-  it("hygiene очищает data-lamp, theme-color и sessionStorage", async () => {
+  it("hygiene очищает data-lamp, theme-color, localStorage и sessionStorage", async () => {
     const meta = setThemeColorMeta();
     applyLampMode("daylight");
-    sessionStorage.setItem(LAMP_STORAGE_KEY, "daylight");
+    localStorage.setItem(LAMP_STORAGE_KEY, "daylight");
+    sessionStorage.setItem(LAMP_STORAGE_KEY, "evening");
 
     await resetTestHygiene();
 
     expect(document.documentElement.getAttribute(LAMP_ATTRIBUTE)).toBeNull();
     expect(document.documentElement.dataset["lamp"]).toBeUndefined();
     expect(meta).toHaveAttribute("content", "#EBE3D2");
+    expect(localStorage.getItem(LAMP_STORAGE_KEY)).toBeNull();
+    expect(localStorage.length).toBe(0);
     expect(sessionStorage.getItem(LAMP_STORAGE_KEY)).toBeNull();
     expect(sessionStorage.length).toBe(0);
   });

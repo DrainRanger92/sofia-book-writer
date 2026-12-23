@@ -1103,9 +1103,17 @@ describe("DeskBookList: раскрытие, действия и активаци
     expect(firstHandle).not.toBe(first);
     // Бросок ручки на главу чужой книги отменяется без переноса и подсветки.
     beginPointerDrag(firstHandle);
+    expect(
+      document.querySelector('[data-desk-drag-layer] [data-drop="trash"]'),
+    ).toBeNull();
+    expect(
+      document.querySelector('[data-desk-drag-layer] [data-drop="send"]'),
+    ).toBeNull();
     mockRect(foreignChapter, { left: 0, top: 200, width: 300, height: 44 });
     fireEvent.pointerMove(window, { pointerId: 1, clientX: 150, clientY: 222 });
-    expect(foreignChapter).not.toHaveClass("over", "ins-before", "ins-after");
+    expect(foreignChapter).not.toHaveClass("over");
+    expect(foreignChapter).not.toHaveClass("ins-before");
+    expect(foreignChapter).not.toHaveClass("ins-after");
     fireEvent.pointerUp(window, { pointerId: 1, clientX: 150, clientY: 222 });
     expect(document.querySelector("[data-desk-drag-layer]")).toBeNull();
     expect(
@@ -1119,14 +1127,21 @@ describe("DeskBookList: раскрытие, действия и активаци
     ).toEqual(["Чужая глава"]);
 
     // Ручка показывает индикатор вставки после последней главы своей книги
-    // и переставляет порядок существующим POST /move.
+    // и переставляет порядок существующим POST /move. Ghost — строка главы,
+    // а не плитка ручки с точками.
     beginPointerDrag(firstHandle);
+    const handleGhost = document.querySelector<HTMLElement>(
+      "[data-desk-drag-layer] .drag-ghost",
+    );
+    expect(handleGhost).toHaveTextContent("Начало");
+    expect(handleGhost?.querySelector('[data-icon="drag_indicator"]')).toBeNull();
     mockRect(last, { left: 0, top: 300, width: 300, height: 44 });
     fireEvent.pointerMove(window, { pointerId: 1, clientX: 150, clientY: 340 });
     expect(last).toHaveClass("over", "ins-after");
     fireEvent.pointerUp(window, { pointerId: 1, clientX: 150, clientY: 340 });
     await screen.findByText("Глава опущена ниже");
-    expect(last).not.toHaveClass("over", "ins-after");
+    expect(last).not.toHaveClass("over");
+    expect(last).not.toHaveClass("ins-after");
     expect(
       server.callsTo("POST", `/api/chapters/${firstId}/move`),
     ).toHaveLength(1);
@@ -1183,12 +1198,13 @@ describe("DeskBookList: раскрытие, действия и активаци
     ).toHaveLength(0);
 
     // Тело главы переносит (книга/листы/чат/корзина), но не переставляет:
-    // бросок на строку своей книги не показывает вставку и не шлёт move.
+    // бросок на строку своей книги не подсвечивает цель и не шлёт move.
     beginPointerDrag(first);
     mockRect(last, { left: 0, top: 320, width: 300, height: 44 });
     fireEvent.pointerMove(window, { pointerId: 1, clientX: 150, clientY: 340 });
-    expect(last).toHaveClass("over");
-    expect(last).not.toHaveClass("ins-before", "ins-after");
+    expect(last).not.toHaveClass("over");
+    expect(last).not.toHaveClass("ins-before");
+    expect(last).not.toHaveClass("ins-after");
     fireEvent.pointerUp(window, { pointerId: 1, clientX: 150, clientY: 340 });
     expect(document.querySelector("[data-desk-drag-layer]")).toBeNull();
     await act(async () => {
@@ -1308,7 +1324,8 @@ describe("DeskBookList: раскрытие, действия и активаци
         clientY: target.y,
       });
       expect(target.element).not.toHaveClass("over");
-      expect(target.element).not.toHaveClass("ins-before", "ins-after");
+      expect(target.element).not.toHaveClass("ins-before");
+      expect(target.element).not.toHaveClass("ins-after");
     }
     fireEvent.pointerUp(window, {
       pointerId: 1,
@@ -2009,12 +2026,28 @@ describe("DeskBookList: мобильные контракты, приватно�
     for (const selector of [
       ".desk-book__title",
       ".desk-book__meta",
-      ".desk-book__chapter-name",
-      ".desk-book__chapter-title",
       ".desk-booklist__add",
     ]) {
       expect(body(selector), `${selector}: overflow-wrap`).toMatch(
         /overflow-wrap:\s*anywhere/u,
+      );
+    }
+    for (const selector of [
+      ".desk-book__chapter-name",
+      ".desk-book__chapter-title",
+    ]) {
+      const rule = body(selector);
+      expect(rule, `${selector}: перенос по словам`).toMatch(
+        /overflow-wrap:\s*break-word/u,
+      );
+      expect(rule, `${selector}: без anywhere`).not.toMatch(
+        /overflow-wrap:\s*anywhere/u,
+      );
+      expect(rule, `${selector}: без break-all`).not.toMatch(
+        /word-break:\s*break-all/u,
+      );
+      expect(rule, `${selector}: без обрезки`).not.toMatch(
+        /text-overflow|-webkit-line-clamp|overflow:\s*hidden|white-space:\s*nowrap/u,
       );
     }
     expect(body(".desk-book__head")).toMatch(/min-height:\s*var\(--tap-row\)/u);
@@ -2041,6 +2074,75 @@ describe("DeskBookList: мобильные контракты, приватно�
         /--paper|--menu-bg|#[0-9a-f]{3,8}\b/iu,
       );
     }
+  });
+
+  it("на узкой ширине название «Глава 2 — проверка» переносится по словам, счётчик и шеврон видны", async () => {
+    const title = "Глава 2 — проверка";
+    const server = new FakeDeskServer([
+      {
+        id: BOOK_A,
+        title: "Моя первая книга",
+        isActive: true,
+        chapters: [{ title, wordCount: 5 }],
+      },
+    ]);
+    renderDesk(server);
+    await openBookList();
+    const card = await findBookCard("Моя первая книга");
+    const chapter = await within(card).findByRole("button", {
+      name: `1. ${title}`,
+    });
+    expect(chapter).toHaveClass("desk-book__chapter", "long-press-target");
+    const name = chapter.querySelector(".desk-book__chapter-name");
+    const titleNode = chapter.querySelector(".desk-book__chapter-title");
+    expect(name).toHaveTextContent(`1. ${title}`);
+    expect(titleNode).toHaveTextContent(title);
+    expect(titleNode?.getAttribute("style") ?? "").not.toMatch(
+      /display:\s*none|visibility:\s*hidden|text-overflow|-webkit-line-clamp|overflow:\s*hidden/u,
+    );
+    const words = chapter.querySelector(".desk-book__chapter-words");
+    expect(words).toHaveTextContent("5 слов");
+    expect(words).not.toHaveAttribute("hidden");
+    const chev = chapter.querySelector(".desk-book__chapter-chev");
+    expect(chev).toHaveTextContent("›");
+    expect(chev).toHaveAttribute("aria-hidden", "true");
+    expect(chev).not.toHaveAttribute("hidden");
+
+    const css = readFileSync(
+      join(import.meta.dirname, "../styles/components.css"),
+      "utf8",
+    ).replace(/\/\*[\s\S]*?\*\//gu, "");
+    expect(css).not.toMatch(
+      /\.desk-book__chapter-(?:name|title)[^{]*\{[^}]*(?:overflow-wrap:\s*anywhere|word-break:\s*break-all|text-overflow|-webkit-line-clamp|overflow:\s*hidden|white-space:\s*nowrap)/u,
+    );
+    expect(css).not.toMatch(
+      /\.desk-book__chapter-(?:words|chev)[^{]*\{[^}]*(?:display:\s*none|visibility:\s*hidden)/u,
+    );
+    const narrowStart = css.indexOf("@media (max-width: 380px)");
+    expect(narrowStart).toBeGreaterThan(-1);
+    const narrowOpen = css.indexOf("{", narrowStart);
+    let depth = 0;
+    let narrowEnd = -1;
+    for (let index = narrowOpen; index < css.length; index += 1) {
+      const char = css[index];
+      if (char === "{") {
+        depth += 1;
+      } else if (char === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          narrowEnd = index;
+          break;
+        }
+      }
+    }
+    expect(narrowEnd).toBeGreaterThan(narrowOpen);
+    const narrow = css.slice(narrowOpen + 1, narrowEnd);
+    expect(narrow).toMatch(
+      /\.desk-book__chapter-name,\s*\.desk-book__chapter-title\s*\{[^}]*overflow-wrap:\s*break-word/u,
+    );
+    expect(narrow).not.toMatch(
+      /overflow-wrap:\s*anywhere|word-break:\s*break-all|display:\s*none|visibility:\s*hidden/u,
+    );
   });
 
   it("не использует innerHTML/dangerouslySetInnerHTML и не выводит initData/ownerId/секреты в DOM и консоль", async () => {

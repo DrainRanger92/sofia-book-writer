@@ -75,8 +75,10 @@ function dragChapterOntoBody(source: HTMLElement, target: HTMLElement): void {
   beginChapterDrag(source);
   mockRect(target, { left: 0, top: 300, width: 300, height: 44 });
   fireEvent.pointerMove(window, { pointerId: 1, clientX: 150, clientY: 340 });
-  expect(target).toHaveClass("over");
-  expect(target).not.toHaveClass("ins-before", "ins-after");
+  // Строка своей книги — no-op: цель не подсвечивается и ins-* нет.
+  expect(target).not.toHaveClass("over");
+  expect(target).not.toHaveClass("ins-before");
+  expect(target).not.toHaveClass("ins-after");
   fireEvent.pointerUp(window, { pointerId: 1, clientX: 150, clientY: 340 });
   expect(document.querySelector("[data-desk-drag-layer]")).toBeNull();
 }
