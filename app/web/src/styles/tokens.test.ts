@@ -1483,38 +1483,38 @@ describe("переиспользуемые компоненты дизайн-с�
       ).toBeDefined();
     }
     expect(EVENING_VARS["--backdrop"]).not.toBe(DAYLIGHT_VARS["--backdrop"]);
-    expect(ruleBody(COMPONENTS, ".sheet")).toMatch(
+    expect(ruleBody(COMPONENTS, ".desk-overlay")).toMatch(
       /z-index:\s*var\(--z-sheet\)/,
     );
-    expect(ruleBody(COMPONENTS, ".sheet__backdrop")).toMatch(
+    expect(ruleBody(COMPONENTS, ".binding-drawer__backdrop")).toMatch(
       /background:\s*var\(--backdrop\)/,
     );
-    expect(ruleBody(COMPONENTS, ".sheet__panel")).toMatch(
+    expect(ruleBody(COMPONENTS, ".desk-overlay__panel")).toMatch(
       /max-height:\s*var\(--sheet-max-height\)/,
     );
   });
 
   it("оформляет шторку, вкладки, бейджи, поиск, волну и подтверждение из токенов", () => {
-    const sheetPanel = ruleBody(COMPONENTS, ".sheet__panel");
+    const sheetPanel = ruleBody(COMPONENTS, ".desk-overlay__panel");
     expect(sheetPanel).toMatch(
       /animation:\s*sheet-in var\(--motion-surface\) var\(--ease-surface\)/,
     );
-    expect(sheetPanel).toMatch(/border-radius:\s*var\(--radius-xl\)/);
-    expect(ruleBody(COMPONENTS, ".sheet__backdrop")).toMatch(
+    expect(sheetPanel).toMatch(/border-radius:\s*var\(--radius-sheet\)/);
+    expect(ruleBody(COMPONENTS, ".desk-overlay__backdrop")).toMatch(
       /animation:\s*backdrop-in var\(--motion-surface\) var\(--ease-surface\)/,
     );
-    const sheetContent = ruleBody(COMPONENTS, ".sheet__content");
+    const sheetContent = ruleBody(COMPONENTS, ".desk-overlay__content");
     expect(sheetContent).toMatch(/overflow-y:\s*auto/);
     for (const edge of ["left", "right", "bottom"]) {
       expect(sheetContent, `safe-${edge}`).toContain(`var(--safe-${edge})`);
     }
-    expect(ruleBody(COMPONENTS, ".sheet__close")).toMatch(
+    expect(ruleBody(COMPONENTS, ".desk-overlay__close")).toMatch(
       /min-width:\s*var\(--tap-min\)/,
     );
-    expect(ruleBody(COMPONENTS, ".sheet__close")).toMatch(
+    expect(ruleBody(COMPONENTS, ".desk-overlay__close")).toMatch(
       /min-height:\s*var\(--tap-min\)/,
     );
-    expect(ruleBody(COMPONENTS, ".sheet__close:focus-visible")).toMatch(
+    expect(ruleBody(COMPONENTS, ".desk-overlay__close:focus-visible")).toMatch(
       /outline:\s*var\(--focus-ring\)/,
     );
     expect(COMPONENTS).toMatch(/@keyframes sheet-in\s*\{/);
@@ -1586,8 +1586,8 @@ describe("переиспользуемые компоненты дизайн-с�
     const start = COMPONENTS.indexOf("@media (prefers-reduced-motion: reduce)");
     const reduced = stripComments(COMPONENTS.slice(start));
     for (const selector of [
-      ".sheet__panel",
-      ".sheet__backdrop",
+      ".desk-overlay__panel",
+      ".desk-overlay__backdrop",
       ".waveform__bar",
       ".tabs__tab:active:not(:disabled)",
       ".search-field__clear:active:not(:disabled)",
@@ -2343,7 +2343,7 @@ describe("переходы, микро-анимации и reduced-motion", () =
       ".search-field__clear:active:not(:disabled)",
       ".drafts__summary:active",
       ".export__pill:active:not(:has(input:disabled))",
-      ".sheet__close:active:not(:disabled)",
+      ".desk-button:active:not(:disabled)",
       ".tma-header__menu:active",
       ".lamp-toggle:active",
       ".binding-drawer__close:active",
@@ -2365,8 +2365,8 @@ describe("переходы, микро-анимации и reduced-motion", () =
       ".chapters__list",
       ".drafts__list",
       ".toast",
-      ".sheet__panel",
-      ".sheet__backdrop",
+      ".desk-overlay__panel",
+      ".desk-overlay__backdrop",
       ".binding-drawer__panel",
       ".binding-drawer__backdrop",
       ".waveform__bar",
@@ -2562,19 +2562,20 @@ describe("доступность и мобильные контракты 320–
       }
     }
     // Фокус на бумажных поверхностях берёт контрастный бумажный токен, а
-    // собственная панель шторки поверх тёмной подложки — акцент темы.
+    // собственная панель шторки «Стола» поверх тёмной подложки — акцент темы.
     expect(COMPONENTS).toMatch(
       /--focus-ring:\s*2px solid var\(--paper-focus\)/u,
     );
     const sheetPanelFocus = cssRules(COMPONENTS).find(
       (rule) =>
-        selectorsOf(rule).includes(".sheet__panel:focus-visible") &&
-        /--focus-ring:\s*2px solid var\(--accent\)/u.test(rule.body),
+        selectorsOf(rule).includes(".desk-overlay__panel:focus-visible") &&
+        /outline:\s*var\(--focus-ring\)/u.test(rule.body),
     );
     expect(
       sheetPanelFocus,
-      "панель шторки поверх подложки: фокус --accent",
+      "панель шторки поверх подложки: фокус --focus-ring",
     ).toBeDefined();
+    expect(sheetPanelFocus?.body).not.toMatch(/--paper-focus/u);
   });
 
   it("даёт видимый фокус всем интерактивным элементам и шторкам в обеих модах", () => {
@@ -2582,8 +2583,8 @@ describe("доступность и мобильные контракты 320–
       ".button:focus-visible",
       ".field__control:focus-visible",
       ".header__back:focus-visible",
-      ".sheet__close:focus-visible",
-      ".sheet__panel:focus-visible",
+      ".desk-overlay__close:focus-visible",
+      ".desk-overlay__panel:focus-visible",
       ".tabs__tab:focus-visible",
       ".search-field__input:focus-visible",
       ".search-field__clear:focus-visible",
@@ -2619,7 +2620,7 @@ describe("доступность и мобильные контракты 320–
       ".button",
       ".header__back",
       ".toast__close",
-      ".sheet__close",
+      ".desk-overlay__close",
       ".search-field__clear",
       ".drafts__summary",
       ".drafts__option",
@@ -2739,9 +2740,9 @@ describe("доступность и мобильные контракты 320–
       ".drafts__sheet-target-row",
       ".drafts__sheet-footer",
       ".drafts__sheet",
-      ".sheet__header",
-      ".sheet__title",
-      ".sheet__content",
+      ".desk-overlay__header",
+      ".desk-overlay__title",
+      ".desk-overlay__content",
       ".toast__message",
       ".binding-drawer__header",
       ".binding-drawer__title",
@@ -2802,7 +2803,7 @@ describe("доступность и мобильные контракты 320–
       ".drafts__target-select",
       ".binding-drawer__label",
       ".lamp-toggle__label",
-      ".sheet__title",
+      ".desk-overlay__title",
       ".field__control",
     ]) {
       expect(
@@ -2823,7 +2824,7 @@ describe("доступность и мобильные контракты 320–
         );
       }
     }
-    for (const selector of [".tma-header", ".sheet__header"]) {
+    for (const selector of [".tma-header", ".desk-overlay__header"]) {
       const body = ruleBody(COMPONENTS, selector);
       for (const edge of ["top", "left", "right"]) {
         expect(body, `${selector}: safe-${edge}`).toContain(
@@ -2831,9 +2832,9 @@ describe("доступность и мобильные контракты 320–
         );
       }
     }
-    const sheetContent = ruleBody(COMPONENTS, ".sheet__content");
+    const sheetContent = ruleBody(COMPONENTS, ".desk-overlay__content");
     for (const edge of ["bottom", "left", "right"]) {
-      expect(sheetContent, `sheet__content: safe-${edge}`).toContain(
+      expect(sheetContent, `desk-overlay__content: safe-${edge}`).toContain(
         `var(--safe-${edge})`,
       );
     }
@@ -2952,11 +2953,6 @@ describe("дизайн-слой макета «Yasnaya Polyana & Lamp»", () => 
     expect(diffAfter).toMatch(/background-color:\s*var\(--diff-after-bg\)/);
     expect(diffAfter).toMatch(/border-color:\s*var\(--ink-success\)/);
     expect(diffAfter).toMatch(/color:\s*var\(--diff-after-ink\)/);
-
-    const menu = ruleBody(COMPONENTS, ".theme-menu");
-    expect(menu).toMatch(/background-color:\s*var\(--menu-bg\)/);
-    expect(menu).toMatch(/border-color:\s*var\(--menu-border\)/);
-    expect(menu).toMatch(/color:\s*var\(--paper-ink\)/);
 
     const navActive = ruleBody(COMPONENTS, ".nav-bookmark-active");
     expect(navActive).toMatch(/background-color:\s*var\(--badge-bg\)/);

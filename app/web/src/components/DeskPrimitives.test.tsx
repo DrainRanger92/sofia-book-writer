@@ -48,33 +48,33 @@ describe("Токены шторки и оверлея «Стола»", () => {
     expect(TOKENS_CSS).toMatch(/--radius-sheet:\s*24px/u);
     expect(TOKENS_CSS).toMatch(/--tap-min:\s*44px/u);
 
-    const panel = rule(".sheet__panel");
+    const panel = rule(".desk-overlay__panel");
     expect(panel).toMatch(
-      /border-radius:\s*var\(--radius-xl\) var\(--radius-xl\) 0 0/u,
+      /border-radius:\s*var\(--radius-sheet\) var\(--radius-sheet\) 0 0/u,
     );
     expect(panel).toMatch(
       /animation:\s*sheet-in var\(--motion-surface\) var\(--ease-surface\)/u,
     );
-    expect(rule(".sheet__panel:focus-visible")).toMatch(
+    expect(rule(".desk-overlay__panel:focus-visible")).toMatch(
       /outline:\s*var\(--focus-ring\)/u,
     );
-    expect(rule(".sheet__backdrop")).toMatch(
+    expect(rule(".desk-overlay__backdrop")).toMatch(
       /animation:\s*backdrop-in var\(--motion-surface\) var\(--ease-surface\)/u,
     );
-    const close = rule(".sheet__close");
+    const close = rule(".desk-overlay__close");
     expect(close).toMatch(/min-width:\s*var\(--tap-min\)/u);
     expect(close).toMatch(/min-height:\s*var\(--tap-min\)/u);
     expect(close).toMatch(/transition:[\s\S]*var\(--motion-state\)/u);
-    expect(rule(".sheet__close:focus-visible")).toMatch(
+    expect(rule(".desk-overlay__close:focus-visible")).toMatch(
       /outline:\s*var\(--focus-ring\)/u,
     );
     for (const edge of ["top", "left", "right"]) {
-      expect(rule(".sheet__header")).toContain(`var(--safe-${edge})`);
+      expect(rule(".desk-overlay__header")).toContain(`var(--safe-${edge})`);
     }
     for (const edge of ["left", "right", "bottom"]) {
-      expect(rule(".sheet__content")).toContain(`var(--safe-${edge})`);
+      expect(rule(".desk-overlay__content")).toContain(`var(--safe-${edge})`);
     }
-    expect(rule(".sheet")).toMatch(/z-index:\s*var\(--z-sheet\)/u);
+    expect(rule(".desk-overlay")).toMatch(/z-index:\s*var\(--z-sheet\)/u);
   });
 });
 

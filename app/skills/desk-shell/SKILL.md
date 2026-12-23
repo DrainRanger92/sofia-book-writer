@@ -244,8 +244,15 @@ description: Каркас «Стола» и его оверлеи — DeskScreen
   переведены с legacy `components/BottomSheet` (`.sheet__panel`,
   `.theme-menu`, `--menu-bg: var(--paper)`) на `DeskSheet`; поле формы
   `DeskBooks` — `.desk-field__control`/`.desk-field__label`. Legacy-файлы
-  `components/BottomSheet.tsx`/`components/ActionSheet.tsx`, их экспорты и
-  CSS-правила не трогать до `T-007` (бэклог 012).
+  `components/BottomSheet.tsx`/`components/ActionSheet.tsx` удалены в T-007
+  (факт `236`, ADR-112): вместе с `ActionSheet.test.tsx`, экспортами
+  `components/index.ts` и только собственными CSS-правилами `.sheet*`/
+  `.action-sheet*`/standalone `.theme-menu` (−238/+4); сохранены общие
+  `.theme-menu:not(.notebook-spine)`, `.long-press-target`, `@keyframes
+  sheet-in`/`backdrop-in`, `.desk-overlay*`; `useLongPress`-тесты перенесены
+  в `lib/use-long-press.test.tsx` (349), guard-тест
+  `components/legacy-sheets.test.ts` (205) сканирует рантайм/barrel/namespace
+  и проверяет CSS — не возвращать legacy-компоненты и стили.
 - Состав шторки действий главы — §6.9: название, «Сохранить», «Отправить в
   чат», ряд «Выше»/«Ниже»/«В книгу…», внизу «Удалить»; «Вернуть в листы» из
   неё убрана и живёт ghost-кнопкой `.desk-move-book__to-sheet` внизу
@@ -270,7 +277,7 @@ description: Каркас «Стола» и его оверлеи — DeskScreen
 
 ## Связано
 
-Факты `208`–`227`, `232`–`233`, ADR-101…ADR-108, ADR-111; скилы
+Факты `208`–`227`, `232`–`237`, ADR-101…ADR-108, ADR-111, ADR-112; скилы
 `desk-drag-drop`, `offline-outbox`, `mockup-parity`, `tma-screen`,
 `presentational-boundary`, `css-contract-gates`, `review-scope`,
 `readonly-review`, `spec-planning`, `edit-batching`, `intake`.

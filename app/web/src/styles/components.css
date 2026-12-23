@@ -498,8 +498,8 @@ textarea.field__control {
   box-shadow: none;
 }
 
-/* Переиспользуемые компоненты дизайн-системы: иконки, нижняя шторка,
-   вкладки, бейджи, поиск, волна записи и инлайн-подтверждение. */
+/* Переиспользуемые компоненты дизайн-системы: иконки, вкладки, бейджи,
+   поиск, волна записи и инлайн-подтверждение. */
 .icon {
   display: inline-block;
   width: 1em;
@@ -508,230 +508,12 @@ textarea.field__control {
   vertical-align: middle;
 }
 
-.sheet {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-sheet);
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-}
-
-.sheet__backdrop {
-  position: absolute;
-  inset: 0;
-  background: var(--backdrop);
-  animation: backdrop-in var(--motion-surface) var(--ease-surface) both;
-}
-
-.sheet__panel {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  max-width: var(--content-max);
-  max-height: var(--sheet-max-height);
-  overflow: hidden;
-  border: 1px solid var(--menu-border);
-  border-bottom: 0;
-  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
-  background: var(--menu-bg);
-  color: var(--paper-ink);
-  box-shadow: var(--shadow-lg);
-  animation: sheet-in var(--motion-surface) var(--ease-surface) both;
-}
-
-.sheet__panel:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-ring-offset);
-}
-
-.sheet__header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-3);
-  min-width: 0;
-  padding: calc(var(--space-4) + var(--safe-top))
-    calc(var(--space-4) + var(--safe-right)) var(--space-2)
-    calc(var(--space-4) + var(--safe-left));
-  border-bottom: 1px solid var(--menu-border);
-}
-
-.sheet__header-body {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.draft-sheet .sheet__header {
-  border-bottom: 0;
-  padding-bottom: var(--space-1);
-}
-
-.sheet__title {
-  flex: 1 1 auto;
-  min-width: 0;
-  color: var(--paper-ink);
-  font-family: var(--font-display);
-  font-size: var(--font-size-headline-md);
-  font-weight: var(--font-weight-bold);
-  line-height: var(--line-height-headline-md);
-  letter-spacing: var(--letter-spacing-headline-md);
-  overflow-wrap: anywhere;
-}
-
-.sheet__close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  min-width: var(--tap-min);
-  min-height: var(--tap-min);
-  padding: 0;
-  border: 1px solid var(--menu-border);
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--paper-ink-2);
-  font-size: var(--font-size-title-lg);
-  line-height: 1;
-  cursor: pointer;
-  touch-action: manipulation;
-  transition:
-    background-color var(--motion-state) var(--ease-state),
-    border-color var(--motion-state) var(--ease-state),
-    color var(--motion-state) var(--ease-state),
-    box-shadow var(--motion-state) var(--ease-state),
-    transform var(--motion-state) var(--ease-state);
-}
-
-.sheet__close:hover:not(:disabled) {
-  border-color: var(--lamp-border);
-  background: var(--paper-2-bg);
-  color: var(--paper-ink);
-}
-
-.sheet__close:active:not(:disabled) {
-  transform: scale(var(--motion-press-scale));
-}
-
-.sheet__close:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-ring-offset);
-  box-shadow: var(--focus-ring-shadow);
-}
-
-.sheet__close:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
-}
-
-.sheet__content {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: var(--space-3);
-  min-width: 0;
-  min-height: 0;
-  padding: var(--space-4) calc(var(--space-4) + var(--safe-right))
-    calc(var(--space-5) + var(--safe-bottom))
-    calc(var(--space-4) + var(--safe-left));
-  color: var(--paper-ink);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-}
-
-/* Шторка действий и зона долгого нажатия: пункты во всю ширину с зонами
-   ≥44×44 px, danger-тон и disabled/pending. Выделение и системный callout на
-   триггере отключены, но touch-action не переопределяется — прокрутка списков
-   остаётся рабочей. */
+/* Зона долгого нажатия: выделение и системный callout на триггере отключены,
+   но touch-action не переопределяется — прокрутка списков остаётся рабочей. */
 .long-press-target {
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
-}
-
-.action-sheet .sheet__content {
-  gap: var(--space-2);
-}
-
-.action-sheet__list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  width: 100%;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.action-sheet__list-item {
-  display: flex;
-  width: 100%;
-  min-width: 0;
-}
-
-.action-sheet__item {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  width: 100%;
-  min-width: var(--tap-min);
-  min-height: var(--tap-min);
-  padding: var(--space-2) var(--space-4);
-  border: 1px solid transparent;
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--paper-ink);
-  font-family: var(--font-body);
-  font-size: var(--font-size-body-lg);
-  font-weight: var(--font-weight-medium);
-  line-height: var(--line-height-body-lg);
-  text-align: left;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-  touch-action: manipulation;
-  transition:
-    background-color var(--motion-state) var(--ease-state),
-    border-color var(--motion-state) var(--ease-state),
-    color var(--motion-state) var(--ease-state),
-    transform var(--motion-state) var(--ease-state);
-}
-
-.action-sheet__item:hover:not(:disabled) {
-  border-color: var(--menu-border);
-  background: var(--paper-2-bg);
-}
-
-.action-sheet__item:active:not(:disabled) {
-  transform: scale(var(--motion-press-scale));
-}
-
-.action-sheet__item:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-ring-offset);
-  box-shadow: var(--focus-ring-shadow);
-}
-
-.action-sheet__item--danger {
-  --danger: var(--ink-danger);
-  color: var(--danger);
-}
-
-.action-sheet__item--danger:hover:not(:disabled) {
-  border-color: var(--danger);
-  background: var(--danger-soft);
-}
-
-.action-sheet__item:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
-}
-
-.action-sheet__item--pending,
-.action-sheet__item--pending:disabled {
-  cursor: progress;
 }
 
 @keyframes sheet-in {
@@ -3667,12 +3449,6 @@ input[type="radio"].theme-paper-radio:checked {
   color: var(--diff-after-ink);
 }
 
-.theme-menu {
-  background-color: var(--menu-bg);
-  border-color: var(--menu-border);
-  color: var(--paper-ink);
-}
-
 /* Освещённая карточка «Рукописи»: светлый лист и нейтральная тень, без
    цветного ореола и пульсирующего свечения. */
 .lamp-active {
@@ -3743,12 +3519,6 @@ input[type="search"].lamp-shadow-card::placeholder {
   --diff-after-ink: var(--ink);
   --focus-ring: 2px solid var(--accent);
   --success: var(--success-text);
-}
-
-/* Панель шторки лежит поверх тёмной подложки: её собственное фокусное
-   кольцо — акцент темы, а не тёмный бумажный фокус. */
-.sheet__panel:focus-visible {
-  --focus-ring: 2px solid var(--accent);
 }
 
 .record-lit {
@@ -7152,8 +6922,6 @@ input[type="search"].lamp-shadow-card::placeholder {
   .edit__tab:active:not(:disabled),
   .drafts__summary:active,
   .export__pill:active:not(:has(input:disabled)),
-  .sheet__close:active:not(:disabled),
-  .action-sheet__item:active:not(:disabled),
   .tabs__tab:active:not(:disabled),
   .search-field__clear:active:not(:disabled),
   .tma-header__menu:active,
@@ -7189,8 +6957,6 @@ input[type="search"].lamp-shadow-card::placeholder {
   .desk-toast,
   .confirm-bar,
   .offline-banner,
-  .sheet__panel,
-  .sheet__backdrop,
   .desk-sheet__panel,
   .desk-sheet__scrim,
   .desk-screen,

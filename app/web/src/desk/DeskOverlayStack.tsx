@@ -26,8 +26,8 @@ import { FOCUSABLE_SELECTOR, focusAvailableFallback } from "./focusFallback";
  * - держит фокус-ловушку внутри верхнего диалога, скрывает фоновый контент от
  *   скринридеров (`aria-hidden`) и возвращает фокус на триггер или доступный
  *   fallback (например, если триггер исчез);
- * - `role="dialog"`, `aria-modal="true"`, `aria-labelledby` — как у `Sheet` и
- *   `BottomSheet`, поверхность и движение — на токенах «Рукописи».
+ * - `role="dialog"`, `aria-modal="true"`, `aria-labelledby` — как у
+ *   `DeskSheet`, поверхность и движение — на токенах «Рукописи».
  */
 export type DeskOverlayCloseKind = "close" | "back" | "both";
 

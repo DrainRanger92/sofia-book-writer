@@ -7,7 +7,6 @@ import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import {
   Badge,
-  BottomSheet,
   Button,
   Card,
   EmptyState,
@@ -29,8 +28,6 @@ const COMPONENTS_CSS = readFileSync(
   join(import.meta.dirname, "../styles/components.css"),
   "utf8",
 ).replace(/\/\*[\s\S]*?\*\//gu, "");
-
-const bodyOverflow = (): string => document.body.style.overflow;
 
 /** Тело CSS-правила по точному селектору (без комментариев). */
 const rule = (selector: string): string => {
@@ -464,45 +461,6 @@ describe("стили базовых компонентов", () => {
   });
 });
 
-function SheetHarness(): ReactNode {
-  const [open, setOpen] = useState(false);
-  return (
-    <div>
-      <button type="button" onClick={() => setOpen(true)}>
-        Открыть шторку
-      </button>
-      <BottomSheet open={open} title="Правка главы" onClose={() => setOpen(false)}>
-        <p>Содержимое шторки</p>
-        <button type="button">Действие</button>
-      </BottomSheet>
-    </div>
-  );
-}
-
-function SheetWithHiddenHarness(): ReactNode {
-  const [open, setOpen] = useState(false);
-  return (
-    <div>
-      <button type="button" onClick={() => setOpen(true)}>
-        Открыть шторку со скрытой панелью
-      </button>
-      <BottomSheet
-        open={open}
-        title="Шторка со скрытыми вкладками"
-        onClose={() => setOpen(false)}
-      >
-        <button type="button">Видимое действие</button>
-        <div hidden>
-          <button type="button">Скрытое действие</button>
-        </div>
-        <div aria-hidden="true">
-          <button type="button">Скрытое aria действие</button>
-        </div>
-      </BottomSheet>
-    </div>
-  );
-}
-
 function TabsHarness(): ReactNode {
   const [value, setValue] = useState("voice");
   return (
@@ -597,110 +555,6 @@ describe("переиспользуемые компоненты", () => {
       expect(svg?.querySelector("use, image")).toBeNull();
       expect(svg?.outerHTML ?? "").not.toMatch(/https?:/u);
     }
-  });
-
-  it("BottomSheet открывается диалогом, блокирует прокрутку и закрывается кнопкой", async () => {
-    render(<SheetHarness />);
-    expect(screen.queryByRole("dialog")).toBeNull();
-    const trigger = screen.getByRole("button", { name: "Открыть шторку" });
-    await userEvent.click(trigger);
-
-    const dialog = screen.getByRole("dialog", { name: "Правка главы" });
-    expect(dialog).toHaveClass("sheet__panel", "theme-menu");
-    expect(dialog).toHaveAttribute("aria-modal", "true");
-    const labelledBy = dialog.getAttribute("aria-labelledby");
-    expect(labelledBy).toBeTruthy();
-    expect(document.getElementById(labelledBy ?? "")).toHaveTextContent(
-      "Правка главы",
-    );
-    expect(dialog).toHaveTextContent("Содержимое шторки");
-    expect(document.body.style.overflow).toBe("hidden");
-    const close = screen.getByRole("button", { name: "Закрыть" });
-    expect(close).toHaveAttribute("aria-label", "Закрыть");
-    expect(close.querySelector('[data-icon="close"]')).not.toBeNull();
-    expect(close.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
-    expect(dialog.contains(document.activeElement)).toBe(true);
-    expect(close).toHaveFocus();
-
-    await userEvent.click(close);
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(document.body.style.overflow).toBe("");
-    expect(trigger).toHaveFocus();
-  });
-
-  it("BottomSheet закрывается фоном, Escape и при размонтировании возвращает фокус", async () => {
-    const first = render(<SheetHarness />);
-    const trigger = screen.getByRole("button", { name: "Открыть шторку" });
-    await userEvent.click(trigger);
-    const backdrop = document.querySelector(".sheet__backdrop");
-    expect(backdrop).not.toBeNull();
-    fireEvent.click(backdrop as Element);
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(trigger).toHaveFocus();
-
-    await userEvent.click(trigger);
-    expect(screen.getByRole("dialog")).toHaveAttribute("aria-modal", "true");
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(document.body.style.overflow).toBe("");
-    expect(trigger).toHaveFocus();
-
-    await userEvent.click(trigger);
-    expect(bodyOverflow()).toBe("hidden");
-    first.unmount();
-    expect(bodyOverflow()).toBe("");
-  });
-
-  it("BottomSheet удерживает фокус, пропуская скрытые панели вкладок", async () => {
-    render(<SheetWithHiddenHarness />);
-    await userEvent.click(
-      screen.getByRole("button", { name: "Открыть шторку со скрытой панелью" }),
-    );
-    const close = screen.getByRole("button", { name: "Закрыть" });
-    const visible = screen.getByRole("button", { name: "Видимое действие" });
-    expect(
-      screen.getByRole("button", {
-        name: "Скрытое aria действие",
-        hidden: true,
-      }),
-    ).toBeInTheDocument();
-    expect(close).toHaveFocus();
-
-    // Скрытые кнопки (`hidden` и `aria-hidden`) в конце DOM не должны
-    // становиться последней точкой фокус-ловушки: Shift+Tab с первой кнопки
-    // ведёт на видимое действие.
-    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
-    expect(visible).toHaveFocus();
-
-    fireEvent.keyDown(document, { key: "Tab" });
-    expect(close).toHaveFocus();
-  });
-
-  it("BottomSheet с готовым содержимым шапки сохраняет доступное имя диалога и кнопку закрытия", () => {
-    render(
-      <BottomSheet
-        open
-        title="Просмотр черновика"
-        onClose={() => {}}
-        headerContent={<p>Бейджи и выбор цели</p>}
-      >
-        <p>Текст черновика</p>
-      </BottomSheet>,
-    );
-    const dialog = screen.getByRole("dialog", { name: "Просмотр черновика" });
-    expect(dialog).toHaveClass("theme-menu", "sheet__panel");
-    const labelledBy = dialog.getAttribute("aria-labelledby");
-    expect(labelledBy).toBeTruthy();
-    const label = document.getElementById(labelledBy ?? "");
-    expect(label).toHaveClass("visually-hidden");
-    expect(label).toHaveTextContent("Просмотр черновика");
-    expect(dialog.querySelector(".sheet__header-body")).toHaveTextContent(
-      "Бейджи и выбор цели",
-    );
-    expect(dialog.querySelector(".sheet__title")).toBeNull();
-    const close = screen.getByRole("button", { name: "Закрыть" });
-    expect(close.querySelector('[data-icon="close"]')).not.toBeNull();
-    expect(dialog).toHaveTextContent("Текст черновика");
   });
 
   it("Tabs связывает вкладки и панели, оставляя неактивную панель в DOM с hidden", async () => {
@@ -882,45 +736,46 @@ describe("переиспользуемые компоненты", () => {
 });
 
 describe("стили переиспользуемых компонентов", () => {
-  it("оформляет нижнюю шторку с прокруткой, safe-area и появлением ~220 ms", () => {
-    const panel = rule(".sheet__panel");
+  it("оформляет нижнюю шторку «Стола» с прокруткой, safe-area и появлением ~220 ms", () => {
+    const panel = rule(".desk-overlay__panel");
     expect(panel).toMatch(
       /animation:\s*sheet-in var\(--motion-surface\) var\(--ease-surface\)/u,
     );
     expect(panel).toMatch(/max-height:\s*var\(--sheet-max-height\)/u);
     expect(panel).toMatch(
-      /border-radius:\s*var\(--radius-xl\) var\(--radius-xl\) 0 0/u,
+      /border-radius:\s*var\(--radius-sheet\) var\(--radius-sheet\) 0 0/u,
     );
-    expect(panel).toMatch(/border:\s*1px solid var\(--menu-border\)/u);
-    expect(panel).toMatch(/background:\s*var\(--menu-bg\)/u);
-    expect(panel).toMatch(/color:\s*var\(--paper-ink\)/u);
-    expect(rule(".sheet")).toMatch(/z-index:\s*var\(--z-sheet\)/u);
-    expect(rule(".sheet__backdrop")).toMatch(/background:\s*var\(--backdrop\)/u);
-    expect(rule(".sheet__backdrop")).toMatch(
+    expect(panel).toMatch(/border:\s*1px solid var\(--line\)/u);
+    expect(panel).toMatch(/background-color:\s*var\(--surface\)/u);
+    expect(panel).toMatch(/color:\s*var\(--ink\)/u);
+    expect(rule(".desk-overlay")).toMatch(/z-index:\s*var\(--z-sheet\)/u);
+    expect(rule(".desk-overlay__backdrop")).toMatch(
+      /background:\s*var\(--scrim\)/u,
+    );
+    expect(rule(".desk-overlay__backdrop")).toMatch(
       /animation:\s*backdrop-in var\(--motion-surface\) var\(--ease-surface\)/u,
     );
-    const content = rule(".sheet__content");
+    const content = rule(".desk-overlay__content");
     expect(content).toMatch(/overflow-y:\s*auto/u);
     expect(content).toContain("var(--safe-bottom)");
     expect(content).toContain("var(--safe-left)");
     expect(content).toContain("var(--safe-right)");
-    expect(rule(".sheet__header")).toContain("var(--safe-top)");
-    expect(rule(".sheet__header")).toContain("var(--safe-left)");
-    expect(rule(".sheet__header")).toContain("var(--safe-right)");
-    expect(rule(".sheet__title")).toMatch(
+    expect(rule(".desk-overlay__header")).toContain("var(--safe-top)");
+    expect(rule(".desk-overlay__header")).toContain("var(--safe-left)");
+    expect(rule(".desk-overlay__header")).toContain("var(--safe-right)");
+    expect(rule(".desk-overlay__title")).toMatch(
       /font-family:\s*var\(--font-display\)/u,
     );
-    expect(rule(".sheet__close")).toMatch(/min-width:\s*var\(--tap-min\)/u);
-    expect(rule(".sheet__close")).toMatch(/min-height:\s*var\(--tap-min\)/u);
-    expect(rule(".sheet__close")).toMatch(/transition:/u);
-    expect(rule(".sheet__close:focus-visible")).toMatch(
+    expect(rule(".desk-overlay__close")).toMatch(/min-width:\s*var\(--tap-min\)/u);
+    expect(rule(".desk-overlay__close")).toMatch(
+      /min-height:\s*var\(--tap-min\)/u,
+    );
+    expect(rule(".desk-overlay__close")).toMatch(/transition:/u);
+    expect(rule(".desk-overlay__close:focus-visible")).toMatch(
       /outline:\s*var\(--focus-ring\)/u,
     );
     expect(COMPONENTS_CSS).toMatch(/@keyframes sheet-in\s*\{/u);
     expect(COMPONENTS_CSS).toMatch(/@keyframes backdrop-in\s*\{/u);
-    expect(COMPONENTS_CSS).toMatch(
-      /\.theme-menu\s*\{[^}]*background-color:\s*var\(--menu-bg\)/su,
-    );
   });
 
   it("оформляет вкладки, бейджи, поиск, волну и инлайн-подтверждение из токенов", () => {
@@ -993,8 +848,8 @@ describe("стили переиспользуемых компонентов", (
     const reduced = COMPONENTS_CSS.slice(
       COMPONENTS_CSS.indexOf("@media (prefers-reduced-motion: reduce)"),
     );
-    expect(reduced).toContain(".sheet__panel");
-    expect(reduced).toContain(".sheet__backdrop");
+    expect(reduced).toContain(".desk-overlay__panel");
+    expect(reduced).toContain(".desk-overlay__backdrop");
     expect(reduced).toContain(".waveform__bar");
     expect(reduced).toContain(".tabs__tab:active:not(:disabled)");
     expect(reduced).toContain(".search-field__clear:active:not(:disabled)");

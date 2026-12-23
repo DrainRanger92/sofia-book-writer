@@ -1,13 +1,5 @@
-export { ActionSheet } from "./ActionSheet";
-export type {
-  ActionSheetItem,
-  ActionSheetProps,
-  ActionSheetTone,
-} from "./ActionSheet";
 export { Badge, StatusBadge } from "./Badge";
 export type { BadgeProps, BadgeTone, StatusBadgeProps } from "./Badge";
-export { BottomSheet } from "./BottomSheet";
-export type { BottomSheetProps } from "./BottomSheet";
 export { Button } from "./Button";
 export type { ButtonProps, ButtonVariant } from "./Button";
 export { Card } from "./Card";

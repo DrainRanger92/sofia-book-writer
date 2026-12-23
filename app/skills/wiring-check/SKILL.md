@@ -154,6 +154,43 @@ description: Как проверить, что новый сервис, порт
   `PATHS`/редиректы, но и карта активного раздела меню: в T-014
   `BindingDrawer.activeSectionForPath` остался на `/dictate` (факт `161`).
 
+## Ревизия мёртвого UI-слоя и guard-тест (цикл 57, 012 T-007; факты `236`–`237`, ADR-112)
+
+Удаление legacy-компонентов «на глаз» ломает каскад или молча теряет живые
+тесты; T-007 (ревизия `components/ActionSheet`/`BottomSheet`) стоил 12,78M dev
+/ 58 шагов и 2,15M ревью, хотя продуктовый дифф — +8/−637:
+
+1. **Сначала `grep` всех форм импорта** — прямые пути, barrel `../components`,
+   namespace-алиасы (`import * as X ... X.ActionSheet`), `export ... from`,
+   `components/index.ts`, тесты/доки/скилы; рантайм-файлы `web/src` отдельно
+   от `*.test.*`. Живой `desk/ActionSheet` не путать с удаляемым
+   `components/ActionSheet`.
+2. **Перед удалением вынести живые тесты.** В T-007 9 тестов `useLongPress`
+   перенесены из удаляемого `ActionSheet.test.tsx` (647) в
+   `lib/use-long-press.test.tsx` (349) без потери утверждений; удалены только
+   проверки удалённого компонента. После удаления тестов меньше (−4 passed:
+   1 946 → 1 942) — проверь, что уменьшились только мёртвые проверки.
+3. **CSS — только собственные правила.** Удалять `.sheet*`/`.action-sheet*`/
+   standalone `.theme-menu`/`.draft-sheet`/reduced-motion-селекторы legacy, но
+   сохранять `@keyframes sheet-in`/`backdrop-in`, `.long-press-target`,
+   `.desk-overlay*`, `.desk-sheet*` и общий селектор
+   `.theme-menu:not(.notebook-spine)` в групповом правиле бумажного контекста
+   (иначе меняется каскад живых `.theme-paper-input`/`lamp-shadow-card`).
+4. **Обновить контрактные тесты на живые классы** (`components.test.tsx`,
+   `DeskPrimitives.test.tsx`, `tokens.test.ts` → `.desk-overlay__*`) без
+   ослабления; `tokens.test.ts` +30/−34.
+5. **Guard-тест с самопроверкой.** `components/legacy-sheets.test.ts` (205,
+   4 `it`): отсутствие файлов/экспортов/типов, скан рантайм-файлов на
+   прямые/barrel/namespace-импорты, сохранность живых CSS-правил и
+   самопроверка `legacyImportViolations` на синтетических нарушениях
+   (иначе гейт вакуумный).
+6. **Гейты и цена:** новый тест с JSX — `.test.tsx`; 2 полных `npm test`
+   (~136 с каждый), 2 `lint`, 2 `build`, 3 целевых `vitest`; `git add -N` на
+   новые тесты — 0 untracked. `tsc --noUnusedLocals` по всему `web` падает на
+   чужих e2e-переменных — не гейт. Бюджет класса 11–13M dev / 55–65 шагов +
+   1,5–2,5M ревью (статически, `tsc` ×2 зелёный, 0 прогонов `EACCES`) =
+   цикл 13–16M, ярлык `S` занижает.
+
 ## Сквозной предикат видимости и обёртки инвариантов (цикл 48, 011 T-011/T-012)
 
 - **«Видно только через X» — общий предикат, а не проверка в одном списке.**

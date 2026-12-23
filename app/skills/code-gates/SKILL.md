@@ -178,3 +178,16 @@ description: Экономный порядок гейтов app-задачи —
   Урок: перед удалением любого файла, упомянутого в `AGENTS.md`/README,
   прогонять `test/docs.test.ts`; `ui-gates` с реальным `App` требует стабов
   медиа (`факты` `191`–`192`, ADR-095).
+- **Цикл 57 (T-007, удаление legacy-шторок):** 8 команд гейтов —
+  3 целевых `vitest` (1 красный: JSX в файле `.test.ts` не парсится esbuild →
+  переименовать в `.test.tsx`, затем 114 и 157 passed), 2 полных
+  `SOFIA_TEST_BUILD=1 npm test` (по ~136 с; финал 1 942 passed / 14 skipped,
+  167 файлов), 2 `npm run lint`, 2 `npm run build`; 29 `edit` + 2 `write`,
+  0 python, 0 untracked. Отдельный красный
+  `tsc -p web/tsconfig.json --noEmit --noUnusedLocals --noUnusedParameters`
+  (exit 2) — 7 TS6133 в **нетронутых** `e2e-*.test.tsx`: не добавлять
+  `--noUnusedLocals` как гейт задачи очистки, проверять штатный
+  `npm run lint` (`tsc --noEmit` корня и `web`) и целевые файлы. Последняя
+  правка (комментарий в `DeskSheet.tsx`) — до финального
+  `lint && npm test && build`, зелёный; 2 полных прогона вместо трёх — долг
+  протокола ADR-031, но не перерасход (факт `236`, ADR-112).

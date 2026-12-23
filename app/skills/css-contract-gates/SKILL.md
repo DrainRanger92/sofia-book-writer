@@ -223,3 +223,23 @@ reduced-motion `animation: none`/`opacity: .85`, `data-paused`) прогонят
 целевым `vitest` до полного `npm test`; после смены `workdir` (репозиторий ↔
 `app/`) перепроверять относительные пути python-правок (`FileNotFoundError` =
 правка не применена, тест повторит те же падения) — факт `218`, ADR-103.
+
+## Удаление legacy CSS без поломки каскада (цикл 57, 012 T-007)
+
+- Удалять только **собственные** правила удаляемого компонента: `.sheet`,
+  `.sheet__*`, `.action-sheet*`, `.draft-sheet .sheet__header`, standalone
+  `.theme-menu`, `.sheet__panel:focus-visible` и их селекторы в
+  `prefers-reduced-motion` (в T-007 −238/+4 строк). Проверять владение
+  каждым селектором `grep` по рантайм-файлам, а не по имени класса.
+- **Общие селекторы и keyframes сохранять:** `.long-press-target`,
+  `.desk-overlay*`, `.desk-sheet*`, `@keyframes sheet-in`/`backdrop-in` и
+  `.theme-menu:not(.notebook-spine)` в групповом правиле бумажного контекста
+  — удаление последнего меняет каскад живых `.theme-paper-input`/
+  `lamp-shadow-card` (T-007 сохранил его).
+- Контрактные тесты переводить на живые классы (`.desk-overlay__*`), не
+  ослабляя проверки: `tokens.test.ts` +30/−34, `components.test.tsx`
+  +25/−170, `DeskPrimitives.test.tsx` +9/−9; `legacy-sheets.test.ts` (205)
+  проверяет отсутствие мёртвых `.sheet*`/`.action-sheet*`/standalone
+  `.theme-menu`/`.draft-sheet` и сохранность живых правил/keyframes, плюс
+  сканирует рантайм-импорты. Сверять `git diff` CSS и число удалённых
+  `expect` до/после (факт `236`, ADR-112).
