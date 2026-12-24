@@ -321,6 +321,35 @@ describe("бот: /newbook и /mybooks ведут в TMA кнопками web_ap
     }
   });
 
+  it("сохраняет путь, query и хеш настроенного TMA_PUBLIC_URL в кнопках", async () => {
+    router = buildRouter(app, messaging, {
+      tmaPublicUrl: "https://tma.example.com/app/base/?book=1&mode=draft#top",
+    });
+    const profile: AuthorProfile = {
+      telegramId: 950_005,
+      username: "custom-url",
+      firstName: null,
+    };
+
+    await router.handle(textEvent(profile, "/newbook"));
+    expect(keyboardOf(messaging)).toEqual([
+      {
+        text: NEW_BOOK_BUTTON,
+        webAppUrl:
+          "https://tma.example.com/app/base/?book=1&mode=draft&startapp=newbook#top",
+      },
+    ]);
+
+    await router.handle(textEvent(profile, "/mybooks"));
+    expect(keyboardOf(messaging)).toEqual([
+      {
+        text: MY_BOOKS_BUTTON,
+        webAppUrl:
+          "https://tma.example.com/app/base/?book=1&mode=draft&startapp=mybooks#top",
+      },
+    ]);
+  });
+
   it("не меняет существующие данные автора: книги, главы, правки и листы", async () => {
     const author = await createAuthor(app, 950_003);
     const book = await app.books.createBook(author.id, "Черновик");
@@ -333,7 +362,34 @@ describe("бот: /newbook и /mybooks ведут в TMA кнопками web_ap
       chapter.chapter.id,
       "Исходный текст.",
     );
+    const sheet = await app.repositories.dictationTexts.create(author.id, {
+      rawText: "Существующий лист.",
+      targetBookId: book.id,
+      targetChapterId: chapter.chapter.id,
+      title: "Лист",
+      createdAt: new Date(1_700_000_000_000),
+    });
+    const edit = await app.repositories.edits.create(author.id, {
+      chapterId: chapter.chapter.id,
+      instruction: "Сократи",
+      plan: {
+        summary: "Сводка правки",
+        operations: [{ type: "delete_last" }],
+        previewText: "Исходный текст.",
+        baseHash: "0".repeat(64),
+      },
+      beforeText: "Исходный текст.",
+      baseHash: "0".repeat(64),
+    });
+    if (edit === null) {
+      throw new Error("правка не создана");
+    }
     const authorBefore = await app.authors.findByTelegramId(author.telegramId);
+    const sheetBefore = await app.repositories.dictationTexts.findById(
+      author.id,
+      sheet.id,
+    );
+    const editBefore = await app.repositories.edits.findById(author.id, edit.id);
     const profile: AuthorProfile = {
       telegramId: author.telegramId,
       username: "новый-ник",
@@ -367,9 +423,15 @@ describe("бот: /newbook и /mybooks ведут в TMA кнопками web_ap
       chapter.chapter.id,
     );
     expect(stored?.text).toBe("Исходный текст.");
+    expect(
+      await app.repositories.dictationTexts.findById(author.id, sheet.id),
+    ).toEqual(sheetBefore);
+    expect(
+      await app.repositories.edits.findById(author.id, edit.id),
+    ).toEqual(editBefore);
     for (const table of ["edits", "dictation_texts"]) {
       const rows = await app.database.pool.query(`select id from ${table}`);
-      expect(rows.rows, table).toEqual([]);
+      expect(rows.rows, table).toHaveLength(1);
     }
   });
 
@@ -391,6 +453,7 @@ describe("бот: /newbook и /mybooks ведут в TMA кнопками web_ap
       expect(message?.text, command).toBe(expected);
       expect(message?.text, command).toContain(TMA_NOT_CONFIGURED);
       expect(message?.text, command).not.toContain("ниже");
+      expect(message?.text, command).not.toMatch(/кнопк/iu);
       expect(message?.text, command).not.toContain("Такой команды нет");
       expect(message?.keyboard, command).toBeUndefined();
     }
