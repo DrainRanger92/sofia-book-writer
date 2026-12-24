@@ -18,7 +18,7 @@ This repository is two things at once:
 - Active development: app **v0.112.0**, pipeline cycle **60**. Pre-release: no users and no production traffic yet; the deploy contour is ready.
 - Built from the first commit in 13 days (11–24 Dec 2026): **159 commits**, **60 cycles**, **174 tasks closed**.
 
-## What the numbers look like
+## What the numbers look like (as of 24 Dec 2026)
 
 | Artifact | Count | Check it |
 | --- | --- | --- |
