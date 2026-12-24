@@ -15,22 +15,22 @@ This repository is two things at once:
 
 ## Status — 24 Dec 2026
 
-- Active development: app **v0.112.0**, pipeline cycle **60**. Pre-release: no users and no production traffic yet; the deploy contour is ready.
-- Built from the first commit in 13 days (11–24 Dec 2026): **159 commits**, **60 cycles**, **174 tasks closed**.
+- Active development: app **v0.113.0**, pipeline cycle **61**. Pre-release: no users and no production traffic yet; the deploy contour is ready.
+- Built from the first commit in 13 days (11–24 Dec 2026): **166 commits**, **61 cycles**, **177 tasks closed**.
 
 ## What the numbers look like (as of 24 Dec 2026)
 
 | Artifact | Count | Check it |
 | --- | --- | --- |
-| Pipeline cycles | 60 | `head -3 app/CHANGELOG.md` |
-| Closed tasks | 174 | `grep -h 'статус: done' specs/*/tasks.md \| wc -l` |
-| Specs (spec → plan → tasks) | 14 | `ls -d specs/0*/ \| wc -l` |
-| Architecture decision records | 119 | `ls app/memory/decisions \| wc -l` |
-| Cycle facts and cost reports | 250 | `ls app/memory/facts \| wc -l` |
+| Pipeline cycles | 61 | `head -3 app/CHANGELOG.md` |
+| Closed tasks | 177 | `grep -h 'статус: done' specs/*/tasks.md \| wc -l` |
+| Specs (spec → plan → tasks) | 15 | `ls -d specs/0*/ \| wc -l` |
+| Architecture decision records | 120 | `ls app/memory/decisions \| wc -l` |
+| Cycle facts and cost reports | 253 | `ls app/memory/facts \| wc -l` |
 | Project skills the agents load | 43 | `ls -d app/skills/*/ \| wc -l` |
-| Test files / test cases | 168 / ~1,900 | `find app -name '*.test.ts*' \| wc -l` |
+| Test files / test cases | 169 / ~1,900 | `find app -name '*.test.ts*' \| wc -l` |
 | Orchestrator | 3,300 LOC of Python + 15 test modules | `find orchestrator -name 'test_*.py' \| wc -l` |
-| Commits signed `aidevteam-agent` | 106 of 159 | `git log --author=aidevteam-agent --oneline \| wc -l` |
+| Commits signed `aidevteam-agent` | 107 of 166 | `git log --author=aidevteam-agent --oneline \| wc -l` |
 
 ## How the loop works
 
@@ -44,7 +44,8 @@ One `./aidevteam run` is one cycle; `./aidevteam watch` repeats while there is w
 - **VERIFY** — deterministic gates the orchestrator runs itself: `npm test` (vitest, ~1,900 cases), `npm run lint` (tsc for server and web), a smoke start of the app with `GET /health` → 200 on a free port; for `sdlc:` tasks also the orchestrator's pytest suite and `aidevteam --version`. Protected paths (`orchestrator/`, `dsh/`, `docker/`, `aidevteam.toml`, the wrapper) cannot be changed by `app:` tasks.
 - **LEARN** — the analyst writes the retrospective into `app/memory/facts/`, records architecture decisions as ADRs, adds a skill when a pattern repeats, updates the index. LEARN may write only markdown under `app/memory/` and `app/skills/`; anything else is reverted.
 - **VERSION / COMMIT** — version and `app/CHANGELOG.md` are bumped; agent commits are signed `aidevteam-agent`, so `git log` shows what the agents wrote and what the owner wrote.
-- **Failures** — a broken cycle leaves its work behind; the state journal and WIP commits let the next cycle resume instead of starting over. Every cycle leaves a cost note (tokens, steps, tool calls, failures). Cycle 60 is a fair example: 12 transport failures (ETIMEDOUT) cost 62.7M tokens before the increment finally landed.
+- **Failures and observability** — a broken cycle leaves its work behind; the state journal and WIP commits let the next cycle resume instead of starting over. Every cycle leaves a cost note (tokens, steps, tool calls, failures), and failures are analyzed from the traces of the agent sessions (per-role steps, tool calls, tokens); the fix goes into the harness — a skill, prompt or gate — not only into a note. Cycle 60 is a fair example: 12 transport failures (ETIMEDOUT) cost 62.7M tokens before the increment finally landed.
+- **Model economics** — the loop runs on an efficient worker model (DeepSeek): 61 cycles cost under $10 of model spend; the frontier model (Astra) was used only for use-case discovery and the first `product.md`.
 
 ## Why a sequential code factory, not parallel workers
 
@@ -70,7 +71,7 @@ The interface is Russian, like the authors it is made for.
 - `app/web` — React 19 + Vite TMA, single screen with an overlay stack, drag and drop, offline outbox.
 - `app/deploy` — multi-stage Dockerfile, Compose (app + `postgres:16-alpine` + Caddy with automatic HTTPS), health and ready probes, log rotation, backup and rollback runbook; `app/deploy/phone` — a container-less stand on a Linux phone.
 - `orchestrator/src/aidevteam` — cycle, gates, tasks, state, git operations, watch.
-- `specs/` — vision and 14 specs (`spec.md`, `plan.md`, `tasks.md`); `specs/inbox/` — drafts and evidence.
+- `specs/` — vision and 15 specs (`spec.md`, `plan.md`, `tasks.md`); `specs/inbox/` — drafts and evidence.
 - `app/memory` — ADRs, facts, index; `app/skills` — 43 skills the agents load.
 
 Read more: `app/README.md` (product manual, TMA scenarios, pilot checklist), `app/deploy/README.md`, `specs/product.md`, `specs/inbox/evidence/` for the interactive mockup and its design system.
