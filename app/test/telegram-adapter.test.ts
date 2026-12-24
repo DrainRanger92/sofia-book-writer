@@ -4,6 +4,7 @@ import { Api, Bot } from "grammy";
 import type { Update } from "grammy/types";
 import {
   applyMenuButton,
+  applyMyCommands,
   createTelegramBot,
   createUpdateDispatcher,
 } from "../src/adapters/telegram/bot.js";
@@ -181,6 +182,9 @@ describe("меню-кнопка TMA при старте (best-effort)", () => {
     const menu = vi
       .spyOn(Api.prototype, "setChatMenuButton")
       .mockImplementation(() => menuCall.promise);
+    const commands = vi
+      .spyOn(Api.prototype, "setMyCommands")
+      .mockResolvedValue(true as never);
     const polling = vi
       .spyOn(Bot.prototype, "start")
       .mockResolvedValue(undefined as never);
@@ -208,6 +212,9 @@ describe("меню-кнопка TMA при старте (best-effort)", () => {
     await vi.waitFor(() => {
       expect(menu).toHaveBeenCalledTimes(1);
     });
+    await vi.waitFor(() => {
+      expect(commands).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("ошибка меню-кнопки не мешает long polling", async () => {
@@ -215,6 +222,7 @@ describe("меню-кнопка TMA при старте (best-effort)", () => {
     vi.spyOn(Api.prototype, "setChatMenuButton").mockRejectedValue(
       new Error(`Bad Request: menu button invalid (bot${token})`),
     );
+    vi.spyOn(Api.prototype, "setMyCommands").mockResolvedValue(true as never);
     const polling = vi
       .spyOn(Bot.prototype, "start")
       .mockResolvedValue(undefined as never);
@@ -269,6 +277,151 @@ describe("меню-кнопка TMA при старте (best-effort)", () => {
     expect(logged).toContain("menu button is invalid");
     expect(logged).not.toContain(token);
     expect(logged).toContain("[redacted]");
+  });
+});
+
+describe("меню команд Telegram при старте (best-effort)", () => {
+  const expectedCommands = [
+    { command: "start", description: "Показать приветствие" },
+    { command: "help", description: "Помощь" },
+  ];
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("applyMyCommands передаёт ровно /start и /help в порт", async () => {
+    const messaging = createFakeMessagingPort();
+
+    await applyMyCommands(messaging, createSilentLogger());
+
+    expect(messaging.myCommands).toEqual([expectedCommands]);
+  });
+
+  it("applyMyCommands не пробрасывает ошибку и маскирует токен", async () => {
+    const token = "123456:unit-test-token";
+    const logger = createCapturingLogger();
+    const messaging = createFakeMessagingPort({
+      setMyCommands: async () => {
+        throw new Error(
+          `Bad Request: commands invalid (https://api.telegram.org/bot${token}/setMyCommands)`,
+        );
+      },
+    });
+
+    await expect(
+      applyMyCommands(messaging, logger, [token]),
+    ).resolves.toBeUndefined();
+
+    const warning = logger.entries.find(
+      (entry) => entry.message === "не удалось установить меню команд",
+    );
+    expect(warning?.level).toBe("warn");
+    const logged = JSON.stringify(warning);
+    expect(logged).toContain("commands invalid");
+    expect(logged).not.toContain(token);
+    expect(logged).toContain("[redacted]");
+  });
+
+  it("start ставит меню команд без menuButtonUrl и не трогает меню-кнопку", async () => {
+    const commands = vi
+      .spyOn(Api.prototype, "setMyCommands")
+      .mockResolvedValue(true as never);
+    const menu = vi
+      .spyOn(Api.prototype, "setChatMenuButton")
+      .mockResolvedValue(true as never);
+    const polling = vi
+      .spyOn(Bot.prototype, "start")
+      .mockResolvedValue(undefined as never);
+
+    const handle = createTelegramBot({
+      token: "123456:unit-test-token",
+      logger: createSilentLogger(),
+      routerFactory: () => ({ handle: async () => undefined }),
+    });
+    handle.start();
+
+    await vi.waitFor(() => {
+      expect(commands).toHaveBeenCalledTimes(1);
+    });
+    expect(commands).toHaveBeenCalledWith(expectedCommands);
+    expect(menu).not.toHaveBeenCalled();
+    expect(polling).toHaveBeenCalledTimes(1);
+  });
+
+  it("start не ждёт setMyCommands перед long polling", async () => {
+    const commandsCall = createDeferred<true>();
+    const commands = vi
+      .spyOn(Api.prototype, "setMyCommands")
+      .mockImplementation(() => commandsCall.promise);
+    vi.spyOn(Api.prototype, "setChatMenuButton").mockResolvedValue(
+      true as never,
+    );
+    const polling = vi
+      .spyOn(Bot.prototype, "start")
+      .mockResolvedValue(undefined as never);
+
+    const handle = createTelegramBot({
+      token: "123456:unit-test-token",
+      logger: createSilentLogger(),
+      routerFactory: () => ({ handle: async () => undefined }),
+    });
+    handle.start();
+
+    expect(commands).toHaveBeenCalledTimes(1);
+    // Bot API ещё не ответил на меню команд, а long polling уже запущен.
+    expect(polling).toHaveBeenCalledTimes(1);
+
+    commandsCall.resolve(true);
+    await commandsCall.promise;
+    await vi.waitFor(() => {
+      expect(commands).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("ошибка setMyCommands не мешает long polling, маскирует токен и не повторяется", async () => {
+    const token = "123456:unit-test-token";
+    const commands = vi
+      .spyOn(Api.prototype, "setMyCommands")
+      .mockRejectedValue(
+        new Error(
+          `Bad Request: commands invalid (https://api.telegram.org/bot${token}/setMyCommands)`,
+        ),
+      );
+    vi.spyOn(Api.prototype, "setChatMenuButton").mockResolvedValue(
+      true as never,
+    );
+    const polling = vi
+      .spyOn(Bot.prototype, "start")
+      .mockResolvedValue(undefined as never);
+    const logger = createCapturingLogger();
+
+    const handle = createTelegramBot({
+      token,
+      logger,
+      routerFactory: () => ({ handle: async () => undefined }),
+    });
+    handle.start();
+
+    expect(polling).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => {
+      const warning = logger.entries.find(
+        (entry) => entry.message === "не удалось установить меню команд",
+      );
+      expect(warning?.level).toBe("warn");
+    });
+
+    const warnings = logger.entries.filter(
+      (entry) => entry.message === "не удалось установить меню команд",
+    );
+    expect(warnings).toHaveLength(1);
+    const logged = JSON.stringify(warnings[0]);
+    expect(logged).toContain("commands invalid");
+    expect(logged).not.toContain(token);
+    expect(logged).toContain("[redacted]");
+
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(commands).toHaveBeenCalledTimes(1);
   });
 });
 

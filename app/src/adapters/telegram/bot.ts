@@ -4,7 +4,8 @@
  * событие в роутер и выполняет ответы через `MessagingPort`.
  *
  * При старте best-effort ставится меню-кнопка с тем же `web_app`, что и у
- * `/start`: ошибка Bot API пишется в лог и не мешает long polling.
+ * `/start`, и меню команд (`/start`, `/help`): ошибка Bot API пишется в лог и
+ * не мешает long polling.
  *
  * Логи не содержат токена, текста сообщений и callback-данных: для ошибок
  * обработки пишется только тип события и имя ошибки.
@@ -12,10 +13,19 @@
 import { Bot } from "grammy";
 import type { Update } from "grammy/types";
 import { describeError, type Logger } from "../../logging.js";
-import type { MessagingPort } from "../../ports/messaging.js";
+import type { BotCommand, MessagingPort } from "../../ports/messaging.js";
 import { eventKind, type Router } from "../../services/router.js";
 import { createGrammyMessagingPort } from "./messaging.js";
 import { toIncomingEvent } from "./update.js";
+
+/**
+ * Меню команд Telegram: только вход в TMA. Старые команды (`/newbook`,
+ * `/mybooks` и другие) в меню не рекламируются.
+ */
+export const BOT_COMMANDS: readonly BotCommand[] = [
+  { command: "start", description: "Показать приветствие" },
+  { command: "help", description: "Помощь" },
+];
 
 /**
  * Ставит меню-кнопку чата с мини-приложением. Best-effort: без URL ничего не
@@ -35,6 +45,25 @@ export async function applyMenuButton(
   } catch (error) {
     // В ошибку Bot API может попасть URL метода с токеном — маскируем его.
     logger.warn("не удалось поставить меню-кнопку TMA", {
+      reason: describeError(error, secrets),
+    });
+  }
+}
+
+/**
+ * Ставит меню команд чата (`/start`, `/help`). Best-effort: ошибка или
+ * таймаут Bot API логируются без токена и не пробрасываются.
+ */
+export async function applyMyCommands(
+  messaging: MessagingPort,
+  logger: Logger,
+  secrets: readonly string[] = [],
+): Promise<void> {
+  try {
+    await messaging.setMyCommands(BOT_COMMANDS);
+  } catch (error) {
+    // В ошибку Bot API может попасть URL метода с токеном — маскируем его.
+    logger.warn("не удалось установить меню команд", {
       reason: describeError(error, secrets),
     });
   }
@@ -114,8 +143,9 @@ export function createTelegramBot(options: TelegramBotOptions): TelegramBotHandl
 
   return {
     start() {
-      // Меню-кнопка ставится параллельно с polling: её ошибка не блокирует бота
-      // и не роняет long polling.
+      // Меню-кнопка и меню команд ставятся параллельно с polling: их ошибки
+      // не блокируют бота и не роняют long polling.
+      void applyMyCommands(messaging, options.logger, [options.token]);
       void applyMenuButton(messaging, options.menuButtonUrl, options.logger, [
         options.token,
       ]);

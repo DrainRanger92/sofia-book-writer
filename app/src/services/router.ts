@@ -9,6 +9,9 @@
  *   ни ответного сообщения;
  * - `/start` показывает короткий текст и inline-кнопку `web_app` «Открыть TMA»,
  *   если задан `TMA_PUBLIC_URL`; без него объясняет, что TMA не настроена;
+ * - `/newbook` и `/mybooks` отвечают коротким текстом и одной `web_app`-кнопкой
+ *   с параметром запуска `startapp=newbook|mybooks` (без `ensureAuthor` и
+ *   сервисов); без `TMA_PUBLIC_URL` кнопки нет;
  * - `/help` и неизвестная команда не показывают меню действий и ведут в TMA;
  * - любой старый callback (`book:switch`, `ch:*`, `edit:*`, `exp:*`, `menu:*`)
  *   получает подсказку и не вызывает сервисы;
@@ -24,13 +27,21 @@ import type { InlineKeyboard, MessagingPort } from "../ports/messaging.js";
 import {
   CALLBACK_HINT,
   INTERNAL_ERROR,
+  MY_BOOKS_BUTTON,
+  NEW_BOOK_BUTTON,
   OPEN_TMA_BUTTON,
   callbackText,
   helpText,
+  myBooksText,
+  newBookText,
   startText,
   textNotDictatedText,
   unknownCommandText,
 } from "../adapters/telegram/texts.js";
+import {
+  buildStartAppUrl,
+  type StartApp,
+} from "../adapters/telegram/startapp.js";
 import type { AuthorService } from "./authors.js";
 
 export interface RouterDeps {
@@ -79,6 +90,16 @@ export function createRouter(deps: RouterDeps): Router {
       : [[{ text: OPEN_TMA_BUTTON, webAppUrl: tmaPublicUrl }]];
   }
 
+  /** Кнопка `web_app` с параметром запуска TMA; без URL кнопки нет. */
+  function startAppKeyboard(
+    buttonText: string,
+    startApp: StartApp,
+  ): InlineKeyboard | undefined {
+    return tmaPublicUrl === undefined
+      ? undefined
+      : [[{ text: buttonText, webAppUrl: buildStartAppUrl(tmaPublicUrl, startApp) }]];
+  }
+
   async function send(chatId: number, text: string): Promise<void> {
     await messaging.sendMessage(chatId, text, tmaKeyboard());
   }
@@ -124,6 +145,20 @@ export function createRouter(deps: RouterDeps): Router {
       }
       case "help":
         await showHelp(event.chatId);
+        return;
+      case "newbook":
+        await messaging.sendMessage(
+          event.chatId,
+          newBookText(tmaAvailable),
+          startAppKeyboard(NEW_BOOK_BUTTON, "newbook"),
+        );
+        return;
+      case "mybooks":
+        await messaging.sendMessage(
+          event.chatId,
+          myBooksText(tmaAvailable),
+          startAppKeyboard(MY_BOOKS_BUTTON, "mybooks"),
+        );
         return;
       default:
         await send(event.chatId, unknownCommandText(tmaAvailable));

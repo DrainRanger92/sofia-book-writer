@@ -12,14 +12,23 @@ import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   CALLBACK_HINT,
+  MY_BOOKS_BUTTON,
+  NEW_BOOK_BUTTON,
   OPEN_TMA_BUTTON,
   TMA_NOT_CONFIGURED,
   callbackText,
   helpText,
+  myBooksText,
+  newBookText,
   startText,
   textNotDictatedText,
   unknownCommandText,
 } from "../src/adapters/telegram/texts.js";
+import {
+  buildStartAppUrl,
+  isStartApp,
+  type StartApp,
+} from "../src/adapters/telegram/startapp.js";
 import type {
   Author,
   AuthorProfile,
@@ -211,6 +220,241 @@ describe("бот: /start и /help", () => {
     ]);
     const books = await app.books.listBooks(author.id);
     expect(books.books).toEqual([]);
+  });
+});
+
+describe("бот: /newbook и /mybooks ведут в TMA кнопками web_app", () => {
+  let app: TestApp;
+  let messaging: FakeMessagingPort;
+  let router: Router;
+
+  beforeEach(async () => {
+    app = await createTestApp();
+    messaging = createFakeMessagingPort();
+    router = buildRouter(app, messaging);
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  it("/newbook с @bot, регистром и пробелами даёт текст и одну кнопку «Создать книгу»", async () => {
+    const profile: AuthorProfile = {
+      telegramId: 950_001,
+      username: "newbook-legacy",
+      firstName: "Иван",
+    };
+    const commands = [
+      "/newbook",
+      "/newbook@sofia_bot",
+      "  /NEWBOOK   ",
+      "/NewBook@Sofia_Bot   ",
+    ];
+
+    for (const command of commands) {
+      await router.handle(textEvent(profile, command));
+
+      const message = messaging.lastMessage();
+      expect(message?.text, command).toBe(newBookText(true));
+      expect(message?.text, command).not.toContain("Такой команды нет");
+      expect(message?.text, command).not.toContain("/book_new");
+      expect(keyboardOf(messaging), command).toEqual([
+        {
+          text: NEW_BOOK_BUTTON,
+          webAppUrl: "https://tma.example.com/?startapp=newbook",
+        },
+      ]);
+    }
+
+    // Легаси-команда не заводит автора и ничего не создаёт.
+    expect(await app.authors.findByTelegramId(profile.telegramId)).toBeNull();
+    for (const table of [
+      "authors",
+      "books",
+      "chapters",
+      "edits",
+      "dictation_texts",
+    ]) {
+      const rows = await app.database.pool.query(`select id from ${table}`);
+      expect(rows.rows, table).toEqual([]);
+    }
+  });
+
+  it("/mybooks с @bot, регистром и пробелами даёт текст и одну кнопку «Мои книги»", async () => {
+    const profile: AuthorProfile = {
+      telegramId: 950_002,
+      username: "mybooks-legacy",
+      firstName: "Анна",
+    };
+    const commands = [
+      "/mybooks",
+      "/mybooks@sofia_bot",
+      "  /MYBOOKS   ",
+      "/MyBooks@Sofia_Bot   ",
+    ];
+
+    for (const command of commands) {
+      await router.handle(textEvent(profile, command));
+
+      const message = messaging.lastMessage();
+      expect(message?.text, command).toBe(myBooksText(true));
+      expect(message?.text, command).not.toContain("Такой команды нет");
+      expect(message?.text, command).not.toContain("/book_new");
+      expect(keyboardOf(messaging), command).toEqual([
+        {
+          text: MY_BOOKS_BUTTON,
+          webAppUrl: "https://tma.example.com/?startapp=mybooks",
+        },
+      ]);
+    }
+
+    expect(await app.authors.findByTelegramId(profile.telegramId)).toBeNull();
+    for (const table of [
+      "authors",
+      "books",
+      "chapters",
+      "edits",
+      "dictation_texts",
+    ]) {
+      const rows = await app.database.pool.query(`select id from ${table}`);
+      expect(rows.rows, table).toEqual([]);
+    }
+  });
+
+  it("не меняет существующие данные автора: книги, главы, правки и листы", async () => {
+    const author = await createAuthor(app, 950_003);
+    const book = await app.books.createBook(author.id, "Черновик");
+    const chapter = await app.chapters.addChapter(author.id, { title: "Глава 1" });
+    if (chapter.kind !== "created") {
+      throw new Error("глава не создана");
+    }
+    await app.repositories.chapters.appendText(
+      author.id,
+      chapter.chapter.id,
+      "Исходный текст.",
+    );
+    const authorBefore = await app.authors.findByTelegramId(author.telegramId);
+    const profile: AuthorProfile = {
+      telegramId: author.telegramId,
+      username: "новый-ник",
+      firstName: "Новое имя",
+    };
+
+    for (const command of ["/newbook", "/mybooks@sofia_bot"]) {
+      await router.handle(textEvent(profile, command));
+    }
+
+    // ensureAuthor не вызывался: профиль и автор не изменились.
+    expect(await app.authors.findByTelegramId(author.telegramId)).toEqual(
+      authorBefore,
+    );
+    const authorCount = await app.database.pool.query<{ n: number }>(
+      "select count(*)::int as n from authors",
+    );
+    expect(authorCount.rows[0]?.n).toBe(1);
+
+    const books = await app.books.listBooks(author.id);
+    expect(books.books.map((item) => item.title)).toEqual(["Черновик"]);
+    expect(books.activeBookId).toBe(book.id);
+    const structure = await app.chapters.getStructure(author.id);
+    expect(structure?.chapters.map((item) => item.title)).toEqual(["Глава 1"]);
+    expect(structure?.chapters[0]?.wordCount).toBe(2);
+    expect(
+      await app.books.getActiveBook(author.id).then((item) => item?.id),
+    ).toBe(book.id);
+    const stored = await app.repositories.chapters.findById(
+      author.id,
+      chapter.chapter.id,
+    );
+    expect(stored?.text).toBe("Исходный текст.");
+    for (const table of ["edits", "dictation_texts"]) {
+      const rows = await app.database.pool.query(`select id from ${table}`);
+      expect(rows.rows, table).toEqual([]);
+    }
+  });
+
+  it("без TMA_PUBLIC_URL кнопки нет, а текст сообщает TMA_NOT_CONFIGURED", async () => {
+    router = buildRouter(app, messaging, { tmaPublicUrl: undefined });
+    const profile: AuthorProfile = {
+      telegramId: 950_004,
+      username: "no-tma",
+      firstName: null,
+    };
+
+    for (const [command, expected] of [
+      ["/newbook", newBookText(false)],
+      ["/mybooks@sofia_bot", myBooksText(false)],
+    ] as const) {
+      await router.handle(textEvent(profile, command));
+
+      const message = messaging.lastMessage();
+      expect(message?.text, command).toBe(expected);
+      expect(message?.text, command).toContain(TMA_NOT_CONFIGURED);
+      expect(message?.text, command).not.toContain("ниже");
+      expect(message?.text, command).not.toContain("Такой команды нет");
+      expect(message?.keyboard, command).toBeUndefined();
+    }
+
+    expect(await app.authors.findByTelegramId(profile.telegramId)).toBeNull();
+    const authors = await app.database.pool.query("select id from authors");
+    expect(authors.rows).toEqual([]);
+  });
+});
+
+describe("сборка URL кнопки startapp", () => {
+  it("добавляет startapp, сохраняя путь, существующие query и хеш", () => {
+    expect(buildStartAppUrl("https://tma.example.com", "newbook")).toBe(
+      "https://tma.example.com/?startapp=newbook",
+    );
+
+    const url = buildStartAppUrl(
+      "https://tma.example.com/app/base/?book=1&mode=draft#top",
+      "mybooks",
+    );
+    expect(url).toBe(
+      "https://tma.example.com/app/base/?book=1&mode=draft&startapp=mybooks#top",
+    );
+    const parsed = new URL(url);
+    expect(parsed.origin).toBe("https://tma.example.com");
+    expect(parsed.pathname).toBe("/app/base/");
+    expect(parsed.searchParams.get("book")).toBe("1");
+    expect(parsed.searchParams.get("mode")).toBe("draft");
+    expect(parsed.searchParams.get("startapp")).toBe("mybooks");
+    expect(parsed.hash).toBe("#top");
+    expect(url.match(/\?/g)).toHaveLength(1);
+    expect(url).not.toContain("&&");
+    expect(url).not.toContain("?&");
+    expect(url).not.toContain("?startapp=mybooks&startapp");
+  });
+
+  it("заменяет прежний startapp и не плодит разделители", () => {
+    expect(
+      buildStartAppUrl(
+        "https://tma.example.com/?startapp=old&a=1#h",
+        "newbook",
+      ),
+    ).toBe("https://tma.example.com/?startapp=newbook&a=1#h");
+    expect(buildStartAppUrl("https://tma.example.com/?a=1", "newbook")).toBe(
+      "https://tma.example.com/?a=1&startapp=newbook",
+    );
+  });
+
+  it("допускает только newbook и mybooks и только http(s)-базу", () => {
+    expect(isStartApp("newbook")).toBe(true);
+    expect(isStartApp("mybooks")).toBe(true);
+    for (const value of ["", "admin", "../newbook", "https://evil.example"]) {
+      expect(isStartApp(value), value).toBe(false);
+      expect(
+        () => buildStartAppUrl("https://tma.example.com", value as StartApp),
+        value,
+      ).toThrow();
+    }
+    for (const base of ["javascript:alert(1)", "/relative", "not a url"]) {
+      expect(
+        () => buildStartAppUrl(base, "newbook"),
+        base,
+      ).toThrow();
+    }
   });
 });
 
@@ -494,6 +738,10 @@ describe("тексты бота не обещают голосовую дикт�
     ["start без TMA", startText("Иван", false)],
     ["help", helpText(true)],
     ["help без TMA", helpText(false)],
+    ["newbook", newBookText(true)],
+    ["newbook без TMA", newBookText(false)],
+    ["mybooks", myBooksText(true)],
+    ["mybooks без TMA", myBooksText(false)],
     ["unknown", unknownCommandText(true)],
     ["text", textNotDictatedText(true)],
     ["callback", callbackText(true)],

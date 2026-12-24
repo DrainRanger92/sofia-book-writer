@@ -10,6 +10,10 @@
 /** Текст inline-кнопки `web_app` и меню-кнопки чата. */
 export const OPEN_TMA_BUTTON = "Открыть TMA";
 
+/** Подписи `web_app`-кнопок легаси-команд `/newbook` и `/mybooks`. */
+export const NEW_BOOK_BUTTON = "Создать книгу";
+export const MY_BOOKS_BUTTON = "Мои книги";
+
 /** TMA не настроена (`TMA_PUBLIC_URL` не задан): кнопку показать некуда. */
 export const TMA_NOT_CONFIGURED =
   "Мини-приложение не настроено: не задан TMA_PUBLIC_URL, поэтому открыть TMA пока нельзя.";
@@ -56,6 +60,25 @@ export function helpText(tmaAvailable: boolean): string {
     "",
     "Здесь доступны только /start и /help.",
   ].join("\n");
+}
+
+/**
+ * `/newbook`: действие в TMA; без `TMA_PUBLIC_URL` кнопки нет, поэтому текст
+ * сообщает о ненастроенном приложении и не ссылается на отсутствующую кнопку.
+ */
+export function newBookText(tmaAvailable: boolean): string {
+  return [
+    "Создание книги — в мини-приложении.",
+    tmaAvailable ? "Откройте его кнопкой ниже." : TMA_NOT_CONFIGURED,
+  ].join(" ");
+}
+
+/** `/mybooks`: список книг и глав — в TMA; без URL — тот же безопасный текст. */
+export function myBooksText(tmaAvailable: boolean): string {
+  return [
+    "Список книг и глав — в мини-приложении.",
+    tmaAvailable ? "Откройте его кнопкой ниже." : TMA_NOT_CONFIGURED,
+  ].join(" ");
 }
 
 /** Неизвестная команда: меню действий больше нет, все действия — в TMA. */

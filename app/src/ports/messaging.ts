@@ -30,6 +30,12 @@ export interface OutgoingDocument {
   data: Uint8Array;
 }
 
+/** Команда меню чата: имя без `/` и русское описание. */
+export interface BotCommand {
+  command: string;
+  description: string;
+}
+
 /**
  * Все ответы бота идут через этот контракт. Адаптер grammY реализует его поверх
  * Bot API; фейк в тестах записывает вызовы без сети и токенов.
@@ -48,4 +54,9 @@ export interface MessagingPort {
    * best-effort: ошибка Bot API не должна останавливать бота.
    */
   setMenuButton(url: string): Promise<void>;
+  /**
+   * Меню команд чата (Telegram `setMyCommands`). Вызывается при старте long
+   * polling best-effort: ошибка Bot API не должна останавливать бота.
+   */
+  setMyCommands(commands: readonly BotCommand[]): Promise<void>;
 }

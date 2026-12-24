@@ -1,5 +1,6 @@
 import type { Logger } from "../../src/logging.js";
 import type {
+  BotCommand,
   InlineKeyboard,
   MessagingPort,
   OutgoingDocument,
@@ -22,12 +23,16 @@ export interface FakeMessagingPort extends MessagingPort {
   documents: { chatId: number; document: OutgoingDocument }[];
   /** URL меню-кнопок: по ним проверяется стартовая настройка TMA. */
   menuButtons: string[];
+  /** Вызовы меню команд: массив переданных списков команд. */
+  myCommands: (readonly BotCommand[])[];
   lastMessage(): SentMessage | undefined;
 }
 
 export interface FakeMessagingPortOptions {
   /** Фейковая меню-кнопка: тест «best-effort» задаёт здесь ошибку Bot API. */
   setMenuButton?: (url: string) => Promise<void>;
+  /** Фейковое меню команд: тест «best-effort» задаёт здесь ошибку Bot API. */
+  setMyCommands?: (commands: readonly BotCommand[]) => Promise<void>;
 }
 
 /**
@@ -41,12 +46,14 @@ export function createFakeMessagingPort(
   const answered: AnsweredCallback[] = [];
   const documents: { chatId: number; document: OutgoingDocument }[] = [];
   const menuButtons: string[] = [];
+  const myCommands: (readonly BotCommand[])[] = [];
 
   return {
     sent,
     answered,
     documents,
     menuButtons,
+    myCommands,
     lastMessage: () => sent.at(-1),
     async sendMessage(chatId, text, keyboard) {
       sent.push({ chatId, text, keyboard });
@@ -62,6 +69,12 @@ export function createFakeMessagingPort(
       menuButtons.push(url);
       if (options.setMenuButton !== undefined) {
         await options.setMenuButton(url);
+      }
+    },
+    async setMyCommands(commands) {
+      myCommands.push(commands.map((command) => ({ ...command })));
+      if (options.setMyCommands !== undefined) {
+        await options.setMyCommands(commands);
       }
     },
   };

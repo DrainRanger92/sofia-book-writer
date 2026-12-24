@@ -12,6 +12,7 @@ interface FakeApi {
   sendMessage: ReturnType<typeof vi.fn>;
   answerCallbackQuery: ReturnType<typeof vi.fn>;
   setChatMenuButton: ReturnType<typeof vi.fn>;
+  setMyCommands: ReturnType<typeof vi.fn>;
 }
 
 function createFakeApi(): FakeApi {
@@ -20,6 +21,7 @@ function createFakeApi(): FakeApi {
     sendMessage: vi.fn(async () => ({ message_id: 77 })),
     answerCallbackQuery: vi.fn(async () => true),
     setChatMenuButton: vi.fn(async () => true),
+    setMyCommands: vi.fn(async () => true),
   };
 }
 
@@ -111,6 +113,20 @@ describe("MessagingPort поверх grammY", () => {
         web_app: { url: "https://tma.example.com" },
       },
     });
+  });
+
+  it("ставит меню команд через api.setMyCommands с тем же массивом", async () => {
+    const fake = createFakeApi();
+    const port = createGrammyMessagingPort(asApi(fake));
+    const commands = [
+      { command: "start", description: "Показать приветствие" },
+      { command: "help", description: "Помощь" },
+    ];
+
+    await port.setMyCommands(commands);
+
+    expect(fake.setMyCommands).toHaveBeenCalledTimes(1);
+    expect(fake.setMyCommands).toHaveBeenCalledWith(commands);
   });
 
   it("отвечает на callback с текстом и без него", async () => {

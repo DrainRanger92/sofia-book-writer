@@ -16,7 +16,11 @@ import type {
 } from "@contracts";
 import {
   CALLBACK_HINT,
+  MY_BOOKS_BUTTON,
+  NEW_BOOK_BUTTON,
   callbackText,
+  myBooksText,
+  newBookText,
   textNotDictatedText,
 } from "../../../src/adapters/telegram/texts.js";
 import { DICTATION_QUOTA_NOTICE } from "../../../src/api/contracts.js";
@@ -174,6 +178,31 @@ describe("e2e TMA: бот и мини-приложение", () => {
       { text: "Открыть TMA", webAppUrl: "https://tma.example.test" },
     ]);
     await f.bot.handle(textEvent(ALICE_PROFILE, ALICE_TELEGRAM_ID, "/start"));
+    expect(await counts(alice.id)).toEqual(beforeStart);
+    expect((await chapterText(f.aliceClient, chapterId)).chapter.text).toBe(
+      TMA_TEXT,
+    );
+
+    // `/newbook` и `/mybooks` ведут в TMA кнопками `web_app` с `startapp` и
+    // не меняют данные.
+    await f.bot.handle(textEvent(ALICE_PROFILE, ALICE_TELEGRAM_ID, "/newbook"));
+    expect(lastBotText(f.messaging)).toBe(newBookText(true));
+    expect((f.messaging.lastMessage()?.keyboard ?? []).flat()).toEqual([
+      {
+        text: NEW_BOOK_BUTTON,
+        webAppUrl: "https://tma.example.test/?startapp=newbook",
+      },
+    ]);
+    await f.bot.handle(
+      textEvent(ALICE_PROFILE, ALICE_TELEGRAM_ID, " /MyBooks@sofia_bot "),
+    );
+    expect(lastBotText(f.messaging)).toBe(myBooksText(true));
+    expect((f.messaging.lastMessage()?.keyboard ?? []).flat()).toEqual([
+      {
+        text: MY_BOOKS_BUTTON,
+        webAppUrl: "https://tma.example.test/?startapp=mybooks",
+      },
+    ]);
     expect(await counts(alice.id)).toEqual(beforeStart);
     expect((await chapterText(f.aliceClient, chapterId)).chapter.text).toBe(
       TMA_TEXT,

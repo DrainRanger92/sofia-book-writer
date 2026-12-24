@@ -9,6 +9,7 @@ import { Api } from "grammy";
 import { OPEN_TMA_BUTTON } from "./texts.js";
 import type { InlineKeyboardButton, InlineKeyboardMarkup } from "grammy/types";
 import type {
+  BotCommand,
   InlineButton,
   InlineKeyboard,
   MessagingPort,
@@ -156,6 +157,12 @@ export function createGrammyMessagingPort(api: Api): MessagingPort {
           web_app: { url },
         },
       });
+    },
+
+    async setMyCommands(commands: readonly BotCommand[]) {
+      await api.setMyCommands(
+        commands.map(({ command, description }) => ({ command, description })),
+      );
     },
   };
 }
