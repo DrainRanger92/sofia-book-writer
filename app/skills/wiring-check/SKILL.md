@@ -228,3 +228,17 @@ description: Как проверить, что новый сервис, порт
   `listIndexableRefs`/`resolveSheetAppendText`/`readFile`, сверка каждого с
   предикатом/портом/обёрткой; отчёт обязан фиксировать `EACCES` и 0
   запущенных гейтов (факты `203`–`205`).
+
+## Бот-вход после 015 (цикл 61): `web_app` кнопки и `startapp.ts`
+
+- `/newbook`/`/mybooks` — тонкие точки входа: текст + одна inline `web_app`
+  кнопка (`startapp=newbook|mybooks`), без `ensureAuthor`/сервисов и без
+  изменения `/start`, `/help`, неизвестных команд/callback; `buildStartAppUrl`
+  в `adapters/telegram/startapp.ts` проверяет http(s), white-list и сохраняет
+  путь/query/хеш; без `TMA_PUBLIC_URL` — `TMA_NOT_CONFIGURED` без кнопки;
+  `setMyCommands` best-effort только `/start`/`/help` (warn без токена, не
+  блокирует polling). TMA читает `startapp`/`tgWebAppStartParam` один раз и
+  чистит URL (ADR-120). Долги: `app/AGENTS.md`/`app/README.md` не описывают
+  новые команды/`setMyCommands`/`startapp.ts`; `tgWebAppStartParam` — только
+  query, не hash-диплинк; `startParam.ts`/`startParam.test.ts` были untracked
+  без `git add -N` (факт `252`).

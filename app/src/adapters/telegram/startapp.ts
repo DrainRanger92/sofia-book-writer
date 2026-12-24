@@ -18,19 +18,66 @@ export function isStartApp(value: string): value is StartApp {
 }
 
 /**
+ * Имя query-параметра с учётом percent-кодирования и `+` в ключе.
+ * Нужно, чтобы заменить существующий `startapp`, не трогая остальные
+ * параметры и их исходное кодирование.
+ */
+function queryKeyOf(segment: string): string {
+  const rawKey = segment.split("=", 1)[0] ?? "";
+  try {
+    return decodeURIComponent(rawKey.replace(/\+/gu, " "));
+  } catch {
+    return rawKey;
+  }
+}
+
+/**
  * Добавляет `startapp=<значение>` к настроенному `TMA_PUBLIC_URL`, сохраняя
- * путь, уже имеющиеся query-параметры и хеш. Существующий `startapp`
- * заменяется, лишние `?`/`&` не появляются. Недопустимое значение или URL —
- * ошибка: кнопка не должна вести на произвольный адрес.
+ * путь, уже имеющиеся query-параметры (включая их исходное кодирование) и
+ * хеш. Существующий `startapp` заменяется на месте, дубли удаляются, лишние
+ * `?`/`&` не появляются. Недопустимое значение или URL — ошибка: кнопка не
+ * должна вести на произвольный адрес.
  */
 export function buildStartAppUrl(baseUrl: string, startApp: StartApp): string {
   if (!isStartApp(startApp)) {
     throw new RangeError("Недопустимый параметр запуска мини-приложения");
   }
-  const url = new URL(baseUrl);
-  if (url.protocol !== "https:" && url.protocol !== "http:") {
+  let parsed: URL;
+  try {
+    parsed = new URL(baseUrl);
+  } catch {
     throw new TypeError("TMA_PUBLIC_URL должен быть http(s)-адресом");
   }
-  url.searchParams.set("startapp", startApp);
-  return url.toString();
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new TypeError("TMA_PUBLIC_URL должен быть http(s)-адресом");
+  }
+
+  const trimmed = baseUrl.trim();
+  const hashIndex = trimmed.indexOf("#");
+  const beforeHash = hashIndex === -1 ? trimmed : trimmed.slice(0, hashIndex);
+  const hash = hashIndex === -1 ? "" : trimmed.slice(hashIndex);
+  const queryIndex = beforeHash.indexOf("?");
+  const rawQuery = queryIndex === -1 ? "" : beforeHash.slice(queryIndex + 1);
+
+  const segments =
+    rawQuery === ""
+      ? []
+      : rawQuery.split("&").filter((segment) => segment !== "");
+  const nextSegments: string[] = [];
+  let replaced = false;
+  for (const segment of segments) {
+    if (queryKeyOf(segment) === "startapp") {
+      if (!replaced) {
+        nextSegments.push(`startapp=${startApp}`);
+        replaced = true;
+      }
+      continue;
+    }
+    nextSegments.push(segment);
+  }
+  if (!replaced) {
+    nextSegments.push(`startapp=${startApp}`);
+  }
+
+  return `${parsed.origin}${parsed.pathname}?${nextSegments.join("&")}${hash}`;
 }

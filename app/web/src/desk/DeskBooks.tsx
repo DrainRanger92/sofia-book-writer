@@ -99,6 +99,8 @@ export interface DeskBooksProps {
   readonly booksOpen: boolean;
   /** Запрос раскрыть книгу из поиска (T-028). */
   readonly focusBookRequest?: BookFocusRequest | null | undefined;
+  /** Однократно открыть форму «Новая книга» (стартовый параметр `newbook`). */
+  readonly initialNewBook?: boolean | undefined;
   /** Активная книга из `GET /api/session` — фолбэк названия до `GET /api/books`. */
   readonly sessionActiveBook: { readonly id: string; readonly title: string } | null;
   readonly onToggleBooks: () => void;
@@ -120,6 +122,7 @@ export interface DeskBooksProps {
 export function DeskBooks({
   booksOpen,
   focusBookRequest = null,
+  initialNewBook = false,
   sessionActiveBook,
   onToggleBooks,
   onOpenBooks,
@@ -384,6 +387,21 @@ export function DeskBooks({
     setSheetValue("");
     setSheetError(undefined);
   }
+
+  // Стартовый параметр `newbook` открывает ту же форму, что кнопка создания
+  // книги, один раз при монтировании: закрытие формы и ре-рендеры её не
+  // открывают повторно, а новый запуск TMA с параметром снова применяет действие.
+  const initialSheetAppliedRef = useRef(false);
+  useEffect(() => {
+    if (initialSheetAppliedRef.current) {
+      return;
+    }
+    initialSheetAppliedRef.current = true;
+    if (initialNewBook) {
+      openSheet({ kind: "new-book" });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- только первый рендер
+  }, [initialNewBook]);
 
   function closeSheet(): void {
     if (sheetSubmitting.current || sheetPending) {

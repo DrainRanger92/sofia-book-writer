@@ -275,6 +275,7 @@ afterEach(() => {
   cleanup();
   window.sessionStorage.clear();
   vi.restoreAllMocks();
+  window.history.replaceState(null, "", "/");
 });
 
 describe("маршруты «Стола» после cutover", () => {
@@ -778,5 +779,87 @@ describe("маршруты «Стола» после cutover", () => {
       screen.getByRole("heading", { level: 1, name: "Откройте из бота" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("main", { name: "Стол" })).toBeNull();
+  });
+
+  it("стартовый параметр `newbook` открывает форму «Новая книга» на `/` и очищает URL", async () => {
+    const replaceState = vi.spyOn(window.history, "replaceState");
+    const view = await open("/?startapp=newbook&foo=bar#top");
+    const dialog = await screen.findByRole("dialog", { name: "Новая книга" });
+    expect(within(dialog).getByLabelText("Название книги")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(document.querySelector(".desk-screen")).toHaveAttribute(
+        "data-desk-state",
+        "ready",
+      );
+      expect(replaceState).toHaveBeenCalledWith(
+        expect.anything(),
+        "",
+        "/?foo=bar#top",
+      );
+    });
+    expect(view.router.state.location.pathname).toBe("/");
+    expect(window.location.pathname).toBe("/");
+    expect(window.location.search).toBe("?foo=bar");
+    expect(window.location.hash).toBe("#top");
+    expect(
+      view.server.calls.filter((call) => call.startsWith("POST ")),
+    ).toEqual([]);
+    expect(document.getElementById("booklist")).toHaveAttribute("hidden");
+
+    await userEvent.setup().click(
+      within(dialog).getByRole("button", { name: "Отмена" }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(
+      screen.getByRole("button", { name: "Книги и главы" }),
+    ).toHaveAttribute("aria-expanded", "false");
+    expect(
+      replaceState.mock.calls.filter(
+        (call) => typeof call[2] === "string" && call[2] !== "",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("стартовый параметр `mybooks` раскрывает список книг как `/toc` без редиректа и очищает URL", async () => {
+    const replaceState = vi.spyOn(window.history, "replaceState");
+    const view = await open("/?tgWebAppStartParam=mybooks&foo=bar#top");
+    expect(
+      await screen.findByRole("main", { name: "Стол" }),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(replaceState).toHaveBeenCalledWith(
+        expect.anything(),
+        "",
+        "/?foo=bar#top",
+      );
+      expect(document.getElementById("booklist")).not.toHaveAttribute("hidden");
+    });
+    expect(await screen.findAllByText("Тихая книга")).not.toHaveLength(0);
+    expect(view.router.state.location.pathname).toBe("/");
+    expect(view.server.calls).toContain("GET /api/books");
+    expect(view.server.calls).toContain(
+      `GET /api/books/${BOOK_ID}/chapters`,
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("неизвестный стартовый параметр игнорируется и сохраняет query-параметры экрана", async () => {
+    const replaceState = vi.spyOn(window.history, "replaceState");
+    const query = encodeURIComponent("поезд");
+    const view = await open(`/search?q=${query}&startapp=unknown`);
+    const search = await screen.findByRole("dialog", { name: "Поиск" });
+    expect(within(search).getByRole("searchbox")).toHaveValue("поезд");
+    expect(document.getElementById("booklist")).toHaveAttribute("hidden");
+    expect(
+      replaceState.mock.calls.filter(
+        (call) => typeof call[2] === "string" && call[2] !== "",
+      ),
+    ).toEqual([]);
+    expect(view.router.state.location.pathname).toBe("/search");
+    expect(view.router.state.location.search).toBe(
+      `?q=${query}&startapp=unknown`,
+    );
   });
 });

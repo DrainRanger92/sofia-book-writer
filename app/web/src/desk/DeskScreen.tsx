@@ -89,6 +89,11 @@ import {
   parseExportQuerySelection,
   parseSearchQuery,
 } from "./routeState";
+import {
+  clearStartParamUrl,
+  parseStartParam,
+  type DeskStartAction,
+} from "./startParam";
 import { putFinishedSheets } from "./sheetCache";
 import {
   resolveSheetVariant,
@@ -340,6 +345,8 @@ interface DeskScreenContentProps extends DeskScreenProps {
     value: boolean | ((previous: boolean) => boolean),
   ) => void;
   readonly bookFocusRequest: BookFocusRequest | null;
+  /** Однократно открыть форму «Новая книга» (стартовый параметр `newbook`). */
+  readonly initialNewBook: boolean;
   readonly sheetsOpen: boolean;
   readonly onSheetsToggle: () => void;
   readonly onSearchSeed: (query: string) => void;
@@ -361,6 +368,7 @@ function DeskScreenMain({
   booksOpen,
   onBooksOpenChange,
   bookFocusRequest,
+  initialNewBook,
   offline = false,
   sheetsOpen,
   onSheetsToggle,
@@ -473,6 +481,7 @@ function DeskScreenMain({
           <DeskBooks
             booksOpen={booksOpen}
             focusBookRequest={bookFocusRequest}
+            initialNewBook={initialNewBook}
             sessionActiveBook={sessionQuery.data?.activeBook ?? null}
             onToggleBooks={() => {
               onBooksOpenChange((open) => !open);
@@ -791,6 +800,7 @@ export function DeskScreen(props: DeskScreenProps): ReactNode {
   const search = typeof window === "undefined" ? "" : window.location.search;
   const pathname =
     typeof window === "undefined" ? "" : window.location.pathname;
+  const hash = typeof window === "undefined" ? "" : window.location.hash;
   const fallbackNavigate = (path: string): void => {
     if (typeof window === "undefined") {
       return;
@@ -805,6 +815,7 @@ export function DeskScreen(props: DeskScreenProps): ReactNode {
     <DeskScreenImpl
       {...props}
       querySearch={search}
+      queryHash={hash}
       pathname={pathname}
       onNavigate={fallbackNavigate}
     />
@@ -824,6 +835,7 @@ function RouterDeskScreen(props: DeskScreenProps): ReactNode {
     <DeskScreenImpl
       {...props}
       querySearch={location.search}
+      queryHash={location.hash}
       pathname={location.pathname}
       onNavigate={onNavigate}
     />
@@ -832,12 +844,14 @@ function RouterDeskScreen(props: DeskScreenProps): ReactNode {
 
 interface DeskScreenImplProps extends DeskScreenProps {
   readonly querySearch: string;
+  readonly queryHash: string;
   readonly pathname: string;
   readonly onNavigate: (path: string) => void;
 }
 
 function DeskScreenImpl({
   querySearch,
+  queryHash,
   pathname,
   onNavigate,
   ...props
@@ -872,6 +886,7 @@ function DeskScreenImpl({
       <DeskScreenBody
         {...props}
         querySearch={querySearch}
+        queryHash={queryHash}
         pathname={pathname}
         onNavigate={onNavigate}
         pushToast={pushToast}
@@ -891,6 +906,7 @@ interface DeskScreenBodyProps
 
 function DeskScreenBody({
   querySearch,
+  queryHash,
   pathname,
   onNavigate,
   pushToast,
@@ -900,8 +916,15 @@ function DeskScreenBody({
 }: DeskScreenBodyProps): ReactNode {
   const queryClient = useQueryClient();
   const initialRoute = parseDeskRoute(pathname, querySearch);
+  // Стартовый параметр TMA читается один раз при монтировании «Стола»:
+  // повторный ре-рендер или закрытие формы не должны применять действие снова.
+  const [startAction] = useState<DeskStartAction | null>(() =>
+    parseStartParam(querySearch),
+  );
+  const startParamClearedRef = useRef(false);
   const [booksOpen, setBooksOpen] = useState(
-    props.initialBooksOpen ?? initialRoute.kind === "toc",
+    props.initialBooksOpen ??
+      (initialRoute.kind === "toc" || startAction === "mybooks"),
   );
   const [bookFocusRequest, setBookFocusRequest] =
     useState<BookFocusRequest | null>(null);
@@ -915,6 +938,26 @@ function DeskScreenBody({
     parseSearchQuery(querySearch),
   );
   const previousRouteKindRef = useRef(initialRoute.kind);
+
+  // Применённый стартовый параметр сразу убирается из URL через
+  // `history.replaceState`: путь, остальные query и хеш сохраняются, а
+  // перезагрузка без параметра открывает обычный «Стол». Неизвестный или
+  // отсутствующий параметр не трогает историю.
+  useEffect(() => {
+    if (startAction === null || startParamClearedRef.current) {
+      return;
+    }
+    startParamClearedRef.current = true;
+    if (typeof window === "undefined") {
+      return;
+    }
+    const nextUrl = clearStartParamUrl(pathname, querySearch, queryHash);
+    try {
+      window.history.replaceState(window.history.state, "", nextUrl);
+    } catch {
+      // История недоступна — действие уже применено, URL остаётся прежним.
+    }
+  }, [pathname, queryHash, querySearch, startAction]);
 
   const setSearchSeed = useCallback((query: string): void => {
     setSearchInitialQuery(query);
@@ -1159,6 +1202,7 @@ function DeskScreenBody({
         booksOpen={booksOpen}
         onBooksOpenChange={setBooksOpen}
         bookFocusRequest={bookFocusRequest}
+        initialNewBook={startAction === "newbook"}
         pushToast={pushToast}
         querySearch={querySearch}
         pathname={pathname}

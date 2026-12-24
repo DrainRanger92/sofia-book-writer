@@ -10,7 +10,7 @@
  */
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { PATHS } from "../paths";
 import {
   chapterTextBlock,
@@ -35,6 +35,10 @@ const CHAPTER_TITLE = "Глава навигации";
 const DRAFT_RAW = "Черновик для счётчика листов";
 
 const fixture = useTmaFixture();
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("e2e TMA: «Стол», лампа, стек оверлеев и редиректы", () => {
   it("«Стол» показывает книгу, «Лампу», дневная тема по умолчанию, evening живёт в сессии без запросов", async () => {
@@ -442,6 +446,140 @@ describe("e2e TMA: «Стол», лампа, стек оверлеев и ред
     await waitFor(() => {
       expect(view.router.state.location.pathname).toBe(PATHS.home);
     });
+
+    expectCleanLogs(
+      f,
+      [
+        BOOK_TITLE,
+        CHAPTER_TITLE,
+        ALICE_FIRST_NAME,
+        ALICE_USERNAME,
+        String(ALICE_TELEGRAM_ID),
+      ],
+      [f.aliceInitData],
+    );
+  });
+
+  it("startapp=newbook один раз открывает форму «Новая книга», очищает URL и не создаёт книгу", async () => {
+    const f = fixture();
+    await seedBook(f);
+    const { client, requests } = createObservedClient(
+      f.server,
+      f.aliceInitData,
+    );
+    const replaceState = vi.spyOn(window.history, "replaceState");
+    const view = openTma({
+      fixture: f,
+      client,
+      initialEntries: ["/?startapp=newbook"],
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Новая книга" });
+    expect(within(dialog).getByLabelText("Название книги")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(document.querySelector(".desk-screen")).toHaveAttribute(
+        "data-desk-state",
+        "ready",
+      );
+      expect(replaceState).toHaveBeenCalledWith(expect.anything(), "", "/");
+    });
+    expect(window.location.search).toBe("");
+    expect(view.router.state.location.pathname).toBe(PATHS.home);
+    expect(document.getElementById("booklist")).toHaveAttribute("hidden");
+    expect(requests.every((entry) => entry.method === "GET")).toBe(true);
+
+    // Закрытие формы и ре-рендер не открывают её снова.
+    const user = userEvent.setup();
+    await user.click(
+      within(
+        screen.getByRole("dialog", { name: "Новая книга" }),
+      ).getByRole("button", { name: "Отмена" }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    await user.click(screen.getByRole("button", { name: "Книги и главы" }));
+    await waitFor(() => {
+      expect(document.getElementById("booklist")).not.toHaveAttribute("hidden");
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      replaceState.mock.calls.filter(
+        (call) => typeof call[2] === "string" && call[2] !== "",
+      ),
+    ).toHaveLength(1);
+    view.unmount();
+
+    // «Перезагрузка» без параметра открывает обычный «Стол».
+    const reloaded = openTma({
+      fixture: f,
+      client,
+      initialEntries: [PATHS.home],
+    });
+    expect(
+      await screen.findByRole("main", { name: "Стол" }),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(document.querySelector(".desk-screen")).toHaveAttribute(
+        "data-desk-state",
+        "ready",
+      );
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    reloaded.unmount();
+
+    // Новый запуск TMA по той же кнопке снова применяет действие.
+    const reopened = openTma({
+      fixture: f,
+      client,
+      initialEntries: ["/?tgWebAppStartParam=newbook"],
+    });
+    expect(
+      await screen.findByRole("dialog", { name: "Новая книга" }),
+    ).toBeInTheDocument();
+    expect(reopened.router.state.location.pathname).toBe(PATHS.home);
+
+    expectCleanLogs(
+      f,
+      [
+        BOOK_TITLE,
+        CHAPTER_TITLE,
+        ALICE_FIRST_NAME,
+        ALICE_USERNAME,
+        String(ALICE_TELEGRAM_ID),
+      ],
+      [f.aliceInitData],
+    );
+  });
+
+  it("неизвестный стартовый параметр игнорируется и не меняет URL и «Стол»", async () => {
+    const f = fixture();
+    await seedBook(f);
+    const replaceState = vi.spyOn(window.history, "replaceState");
+    const view = openTma({
+      fixture: f,
+      initialEntries: ["/?startapp=unknown&foo=bar#top"],
+    });
+    expect(
+      await screen.findByRole("main", { name: "Стол" }),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(document.querySelector(".desk-screen")).toHaveAttribute(
+        "data-desk-state",
+        "ready",
+      );
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.getElementById("booklist")).toHaveAttribute("hidden");
+    expect(
+      replaceState.mock.calls.filter(
+        (call) => typeof call[2] === "string" && call[2] !== "",
+      ),
+    ).toEqual([]);
+    expect(view.router.state.location.pathname).toBe(PATHS.home);
+    expect(view.router.state.location.search).toBe(
+      "?startapp=unknown&foo=bar",
+    );
+    expect(window.location.pathname).toBe("/");
 
     expectCleanLogs(
       f,

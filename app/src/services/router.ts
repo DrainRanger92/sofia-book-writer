@@ -79,8 +79,33 @@ export function eventKind(event: IncomingEvent): "callback" | "voice" | "text" {
   return event.voice !== null ? "voice" : "text";
 }
 
+/**
+ * Безопасно нормализует `TMA_PUBLIC_URL`: пустая строка, пробелы и не-http(s)
+ * адрес считаются ненастроенным мини-приложением, чтобы в кнопку не попал
+ * пустой или битый `web_app`-URL.
+ */
+function resolveTmaPublicUrl(value: string | undefined): string | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  if (trimmed === "") {
+    return undefined;
+  }
+  try {
+    const url = new URL(trimmed);
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+      return undefined;
+    }
+  } catch {
+    return undefined;
+  }
+  return trimmed;
+}
+
 export function createRouter(deps: RouterDeps): Router {
-  const { authors, messaging, logger, tmaPublicUrl } = deps;
+  const { authors, messaging, logger } = deps;
+  const tmaPublicUrl = resolveTmaPublicUrl(deps.tmaPublicUrl);
   const tmaAvailable = tmaPublicUrl !== undefined;
 
   /** Кнопка `web_app`: единственное действие, которое осталось в чате бота. */

@@ -20,7 +20,12 @@ T-017 спеки 003 удалил из бота команды и inline-мен�
 **Не воссоздавай `callback-data.ts`/`keyboards.ts` и не добавляй шаг меню в
 бота.** Новая функция — это экран TMA (`web/src/screens`), HTTP-маршрут в
 `http/api/handlers/` и сервис; меню в чате противоречит критерию «в боте нет
-команд и inline-кнопок» (AGENTS.md).
+команд и inline-кнопок» (AGENTS.md). После 015 (цикл 61, ADR-120) известные
+легаси-команды `/newbook`/`/mybooks` — не меню, а тонкие точки входа: короткий
+текст + одна inline `web_app` кнопка с `startapp=newbook|mybooks` (без
+`ensureAuthor`/сервисов и без изменения данных), `setMyCommands` — только
+`/start`/`/help`; multi-step callback-меню и действия в боте по-прежнему не
+возвращаются.
 
 ## Когда применять
 

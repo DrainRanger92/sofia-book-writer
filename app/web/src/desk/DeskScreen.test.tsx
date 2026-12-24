@@ -128,6 +128,7 @@ function renderDesk(options: {
   client?: ApiClient;
   telegram?: TelegramContext;
   props?: DeskScreenProps;
+  initialEntry?: string;
 } = {}) {
   const telegram = options.telegram ?? fakeTelegramWithBack(TEST_INIT_DATA);
   const client = options.client ?? makeTestClient().client;
@@ -137,7 +138,7 @@ function renderDesk(options: {
       <TelegramProvider context={telegram}>
         <ApiClientProvider client={client}>
           <QueryClientProvider client={queryClient}>
-            <MemoryRouter initialEntries={[DESK_PATH]}>
+            <MemoryRouter initialEntries={[options.initialEntry ?? DESK_PATH]}>
               <DeskScreen {...options.props} />
             </MemoryRouter>
           </QueryClientProvider>
@@ -949,6 +950,161 @@ describe("DeskScreen: общий поток микрофона сеанса", ()
       } else {
         globalWithRecorder.MediaRecorder = originalRecorder;
       }
+    }
+  });
+});
+
+describe("DeskScreen: стартовый параметр TMA", () => {
+  it("startapp=newbook открывает форму «Новая книга» поверх «Стола» и очищает URL один раз", async () => {
+    const replaceState = vi.spyOn(window.history, "replaceState");
+    const baseline = makeTestClient();
+    const baselineView = renderDesk({ client: baseline.client });
+    await screen.findByRole("main", { name: "Стол" });
+    await waitFor(() => {
+      expect(document.querySelector(".desk-screen")).toHaveAttribute(
+        "data-desk-state",
+        "ready",
+      );
+    });
+    const baselineCalls = [...baseline.calls].sort();
+    expect(baselineCalls.length).toBeGreaterThan(0);
+    baselineView.unmount();
+
+    const testClient = makeTestClient();
+    const view = renderDesk({
+      client: testClient.client,
+      initialEntry: "/?startapp=newbook&foo=bar#top",
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Новая книга" });
+    expect(within(dialog).getByLabelText("Название книги")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(document.querySelector(".desk-screen")).toHaveAttribute(
+        "data-desk-state",
+        "ready",
+      );
+    });
+    expect(document.getElementById("booklist")).toHaveAttribute("hidden");
+    expect(screen.getByRole("button", { name: "Книги и главы" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    await waitFor(() => {
+      expect(replaceState).toHaveBeenCalledWith(
+        expect.anything(),
+        "",
+        "/?foo=bar#top",
+      );
+    });
+    expect(window.location.pathname).toBe("/");
+    expect(window.location.search).toBe("?foo=bar");
+    expect(window.location.hash).toBe("#top");
+    expect([...testClient.calls].sort()).toEqual(baselineCalls);
+
+    fireEvent.click(
+      within(screen.getByRole("dialog", { name: "Новая книга" })).getByRole(
+        "button",
+        { name: "Отмена" },
+      ),
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    // Закрытие и последующий ре-рендер (раскрытие списка) не применяют
+    // стартовый параметр повторно.
+    fireEvent.click(screen.getByRole("button", { name: "Книги и главы" }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Книги и главы" })).toHaveAttribute(
+        "aria-expanded",
+        "true",
+      );
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      replaceState.mock.calls.filter(
+        (call) => typeof call[2] === "string" && call[2] !== "",
+      ),
+    ).toHaveLength(1);
+    view.unmount();
+
+    // Перезагрузка без параметра открывает обычный «Стол».
+    const reloaded = renderDesk({
+      client: testClient.client,
+      initialEntry: DESK_PATH,
+    });
+    await screen.findByRole("main", { name: "Стол" });
+    await waitFor(() => {
+      expect(document.querySelector(".desk-screen")).toHaveAttribute(
+        "data-desk-state",
+        "ready",
+      );
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    reloaded.unmount();
+
+    // Новый запуск TMA по той же кнопке снова применяет действие.
+    renderDesk({
+      client: testClient.client,
+      initialEntry: "/?startapp=newbook",
+    });
+    expect(
+      await screen.findByRole("dialog", { name: "Новая книга" }),
+    ).toBeInTheDocument();
+  });
+
+  it("startapp=mybooks раскрывает список книг как /toc без смены пути и очищает URL", async () => {
+    const replaceState = vi.spyOn(window.history, "replaceState");
+    const { client, calls } = makeTestClient();
+    renderDesk({
+      client,
+      initialEntry: "/?tgWebAppStartParam=mybooks&foo=bar#top",
+    });
+    expect(
+      await screen.findByRole("main", { name: "Стол" }),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(replaceState).toHaveBeenCalledWith(
+        expect.anything(),
+        "",
+        "/?foo=bar#top",
+      );
+    });
+    expect(window.location.pathname).toBe("/");
+    expect(window.location.search).toBe("?foo=bar");
+    expect(window.location.hash).toBe("#top");
+    expect(document.getElementById("booklist")).not.toHaveAttribute("hidden");
+    expect(screen.getByRole("button", { name: "Книги и главы" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => {
+      expect(calls).toContain("/api/books");
+      expect(calls.some((url) => url.endsWith("/chapters"))).toBe(true);
+    });
+  });
+
+  it("игнорирует отсутствующий, пустой и неизвестный стартовый параметр", async () => {
+    const replaceState = vi.spyOn(window.history, "replaceState");
+    for (const entry of ["/?startapp=unknown&foo=bar", "/?startapp="]) {
+      const { client } = makeTestClient();
+      const view = renderDesk({ client, initialEntry: entry });
+      expect(
+        await screen.findByRole("main", { name: "Стол" }),
+      ).toBeInTheDocument();
+      await waitFor(() => {
+        expect(document.querySelector(".desk-screen")).toHaveAttribute(
+          "data-desk-state",
+          "ready",
+        );
+      });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(document.getElementById("booklist")).toHaveAttribute("hidden");
+      expect(
+        replaceState.mock.calls.filter(
+          (call) => typeof call[2] === "string" && call[2] !== "",
+        ),
+      ).toEqual([]);
+      view.unmount();
     }
   });
 });

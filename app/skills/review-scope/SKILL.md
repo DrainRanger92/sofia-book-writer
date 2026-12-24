@@ -264,3 +264,15 @@ description: Как подготовить рабочую копию к ревь
   нет. Правило то же: `git add -N` после **каждой** задачи/нового файла, а
   перед отчётом — `git status --porcelain=v1 --untracked-files=all` и сверка
   с `git diff --stat`; не откладывать на конец батча.
+
+## Цикл 61 (015 T-001…T-003): новые файлы T-003 снова untracked
+
+- T-001/T-002 новых файлов не добавляли (кроме WIP `startapp.ts` уже в
+  `edc3b61`), T-003 создала `startParam.ts` (82) и `startParam.test.ts` (79) —
+  **2 untracked / 161 строка (~19% вставок)** без `git add -N`; diffstat ревью
+  — 12 файлов / +699/−14 против 14 файлов / +860/−14 (плюс `tasks.md` и
+  память ANALYZE). Ревью `4f893ccc…` нашло их через `git status` + `read`,
+  но серия 21/27–32/36/39/49–51/55/61 продолжается: `git add -N <новый файл>`
+  в том же шаге, что `write`, и перед ревью сверять
+  `git status --porcelain=v1 --untracked-files=all` с `git diff --stat`
+  (факт `252`).

@@ -493,4 +493,75 @@ describe("e2e TMA: список книг и глав «Стола»", () => {
       [f.aliceInitData],
     );
   });
+
+  it("startapp=mybooks раскрывает список книг и глав как /toc без редиректа и очищает URL", async () => {
+    const f = fixture();
+    const book = await createBookViaApi(f.aliceClient, "Книга по кнопке");
+    await createChapterViaApi(f.aliceClient, book.id, "Глава по кнопке");
+    const { client, requests } = createObservedClient(
+      f.server,
+      f.aliceInitData,
+    );
+    const replaceState = vi.spyOn(window.history, "replaceState");
+    const view = openTma({
+      fixture: f,
+      client,
+      initialEntries: ["/?startapp=mybooks&foo=bar#top"],
+    });
+    expect(
+      await screen.findByRole("main", { name: "Стол" }),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(replaceState).toHaveBeenCalledWith(
+        expect.anything(),
+        "",
+        "/?foo=bar#top",
+      );
+      expect(document.getElementById("booklist")).not.toHaveAttribute("hidden");
+    });
+    expect(view.router.state.location.pathname).toBe(PATHS.home);
+    expect(window.location.pathname).toBe("/");
+    expect(window.location.search).toBe("?foo=bar");
+    expect(window.location.hash).toBe("#top");
+    await waitFor(() => {
+      expect(bookTitlesInOrder()).toEqual(["Книга по кнопке"]);
+      expect(chapterTitlesInOrder()).toEqual(["Глава по кнопке"]);
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      requests.some(
+        (entry) =>
+          entry.method === "GET" &&
+          entry.path === `/api/books/${book.id}/chapters` &&
+          entry.status === 200,
+      ),
+    ).toBe(true);
+    expect(requests.some((entry) => entry.method !== "GET")).toBe(false);
+    view.unmount();
+
+    // Прямой `/toc` по-прежнему открывает тот же список без стартового параметра.
+    const direct = openTma({
+      fixture: f,
+      client,
+      initialEntries: [PATHS.toc],
+    });
+    await waitFor(() => {
+      expect(document.getElementById("booklist")).not.toHaveAttribute("hidden");
+      expect(bookTitlesInOrder()).toEqual(["Книга по кнопке"]);
+    });
+    expect(direct.router.state.location.pathname).toBe(PATHS.toc);
+    direct.unmount();
+
+    expectCleanLogs(
+      f,
+      [
+        "Книга по кнопке",
+        "Глава по кнопке",
+        ALICE_FIRST_NAME,
+        ALICE_USERNAME,
+        String(ALICE_TELEGRAM_ID),
+      ],
+      [f.aliceInitData],
+    );
+  });
 });

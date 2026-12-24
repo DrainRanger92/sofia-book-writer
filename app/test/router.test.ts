@@ -35,7 +35,7 @@ import type {
   IncomingEvent,
 } from "../src/domain/types.js";
 import type { Logger } from "../src/logging.js";
-import { createRouter, type Router } from "../src/services/router.js";
+import { createRouter, parseCommand, type Router } from "../src/services/router.js";
 import {
   createCapturingLogger,
   createFakeMessagingPort,
@@ -462,6 +462,63 @@ describe("бот: /newbook и /mybooks ведут в TMA кнопками web_ap
     const authors = await app.database.pool.query("select id from authors");
     expect(authors.rows).toEqual([]);
   });
+
+  it("пустой или невалидный TMA_PUBLIC_URL считается ненастроенным: без кнопки и без автора", async () => {
+    const profile: AuthorProfile = {
+      telegramId: 950_006,
+      username: "blank-tma",
+      firstName: "Иван",
+    };
+
+    for (const tmaPublicUrl of ["", "   ", "not a url", "javascript:alert(1)"]) {
+      messaging = createFakeMessagingPort();
+      router = buildRouter(app, messaging, { tmaPublicUrl });
+
+      await router.handle(textEvent(profile, "/newbook"));
+      expect(messaging.lastMessage()?.text, tmaPublicUrl).toBe(newBookText(false));
+      expect(messaging.lastMessage()?.text, tmaPublicUrl).toContain(TMA_NOT_CONFIGURED);
+      expect(messaging.lastMessage()?.keyboard, tmaPublicUrl).toBeUndefined();
+
+      await router.handle(textEvent(profile, "/mybooks@sofia_bot"));
+      expect(messaging.lastMessage()?.text, tmaPublicUrl).toBe(myBooksText(false));
+      expect(messaging.lastMessage()?.keyboard, tmaPublicUrl).toBeUndefined();
+
+      await router.handle(
+        textEvent({ ...profile, telegramId: profile.telegramId + 1 }, "/start"),
+      );
+      expect(messaging.lastMessage()?.text, tmaPublicUrl).toBe(
+        startText("Иван", false),
+      );
+      expect(messaging.lastMessage()?.keyboard, tmaPublicUrl).toBeUndefined();
+    }
+
+    // `/newbook` и `/mybooks` автора не заводят.
+    expect(await app.authors.findByTelegramId(profile.telegramId)).toBeNull();
+  });
+});
+
+describe("разбор команд parseCommand", () => {
+  it.each([
+    ["/start", "start"],
+    [" /START ", "start"],
+    ["/help@Sofia_Bot", "help"],
+    ["/newbook", "newbook"],
+    ["  /NewBook@Sofia_Bot   ", "newbook"],
+    ["/mybooks@bot   аргумент", "mybooks"],
+    ["/book_new Новая книга", "book_new"],
+  ])("%s → %s", (text, expected) => {
+    expect(parseCommand(text)).toBe(expected);
+  });
+
+  it.each([
+    "обычный текст",
+    "/newbook@",
+    "/",
+    "///",
+    "https://example.com/start",
+  ])("не команда: %s → null", (text) => {
+    expect(parseCommand(text)).toBeNull();
+  });
 });
 
 describe("сборка URL кнопки startapp", () => {
@@ -499,6 +556,37 @@ describe("сборка URL кнопки startapp", () => {
     ).toBe("https://tma.example.com/?startapp=newbook&a=1#h");
     expect(buildStartAppUrl("https://tma.example.com/?a=1", "newbook")).toBe(
       "https://tma.example.com/?a=1&startapp=newbook",
+    );
+    expect(
+      buildStartAppUrl(
+        "https://tma.example.com/app?startapp=old&startapp=again&a=1",
+        "mybooks",
+      ),
+    ).toBe("https://tma.example.com/app?startapp=mybooks&a=1");
+    expect(buildStartAppUrl("https://tma.example.com/app?", "newbook")).toBe(
+      "https://tma.example.com/app?startapp=newbook",
+    );
+    expect(
+      buildStartAppUrl("https://tma.example.com/app?&&a=1&&", "newbook"),
+    ).toBe("https://tma.example.com/app?a=1&startapp=newbook");
+  });
+
+  it("сохраняет исходное кодирование и порядок существующих query-параметров", () => {
+    expect(
+      buildStartAppUrl(
+        "https://tma.example.com/app?q=%D1%82%D0%B5%D1%81%D1%82&next=%2Fbooks&flag",
+        "newbook",
+      ),
+    ).toBe(
+      "https://tma.example.com/app?q=%D1%82%D0%B5%D1%81%D1%82&next=%2Fbooks&flag&startapp=newbook",
+    );
+    expect(
+      buildStartAppUrl(
+        "https://tma.example.com/app?x=a+b#section-2",
+        "mybooks",
+      ),
+    ).toBe(
+      "https://tma.example.com/app?x=a+b&startapp=mybooks#section-2",
     );
   });
 
