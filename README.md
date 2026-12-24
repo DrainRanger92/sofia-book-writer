@@ -1,50 +1,109 @@
-# Sofia-book-writer
+# Sofia — a voice-first book assistant on Telegram, built by an agentic SDLC
 
-Проект на AI-native SDLC `aidevteam`: оркестратор ведёт работу циклами
-ANALYZE → PLAN → EXECUTE → REVIEW → VERIFY → LEARN → VERSION → COMMIT.
-Бэкенд агентов — DSH headless, модели идут через подписку OpenCode Go.
-Первая задача — проработать `specs/product.md`.
+**София (Sofia)** is a Telegram bot with a Mini App where an author writes a book by voice: dictations are transcribed and formatted into chapters, the text is edited by voice with a confirmation step, and a book, a chapter or a single sheet is exported to Markdown or DOCX.
 
-## Структура
+This repository is two things at once:
 
-- `orchestrator/` — Python-пакет `aidevteam` (цикл, гейты, задачи, git).
-- `dsh/roles/` — оверлеи четырёх ролей и маршрут `opencode-go` для DSH.
-- `specs/product.md` — vision; `specs/001-product/` — первая спека.
-- `app/` — пока только каркас (AGENTS.md, memory, skills); кода нет.
+- **the product** — `app/`: Telegram bot (grammy), Telegram Mini App (React 19), HTTP API and PostgreSQL 16, deployment for one server;
+- **the delivery pipeline that builds it** — `orchestrator/` (Python package `aidevteam`), `specs/`, `dsh/`: an agent loop that takes a vague request, turns it into specs and tasks, implements them through LLM agents behind deterministic gates, writes its own ADRs and memory, and commits to `main`.
 
-## Подготовка
+| Desk — day theme | Sheets feed |
+| --- | --- |
+| ![Desk, day theme](docs/screenshots/desk-day.png) | ![Sheets feed](docs/screenshots/desk-sheets.png) |
+
+*Screens from the interactive design mockup (`specs/inbox/evidence/2026-12-21-sofia-desk-mockup/`); the app implements this single screen 1:1.*
+
+## Status — 24 Dec 2026
+
+- Active development: app **v0.112.0**, pipeline cycle **60**. Pre-release: no users and no production traffic yet; the deploy contour is ready.
+- Built from the first commit in 13 days (11–24 Dec 2026): **159 commits**, **60 cycles**, **174 tasks closed**.
+
+## What the numbers look like
+
+| Artifact | Count | Check it |
+| --- | --- | --- |
+| Pipeline cycles | 60 | `head -3 app/CHANGELOG.md` |
+| Closed tasks | 174 | `grep -h 'статус: done' specs/*/tasks.md \| wc -l` |
+| Specs (spec → plan → tasks) | 14 | `ls -d specs/0*/ \| wc -l` |
+| Architecture decision records | 119 | `ls app/memory/decisions \| wc -l` |
+| Cycle facts and cost reports | 250 | `ls app/memory/facts \| wc -l` |
+| Project skills the agents load | 43 | `ls -d app/skills/*/ \| wc -l` |
+| Test files / test cases | 168 / ~1,900 | `find app -name '*.test.ts*' \| wc -l` |
+| Orchestrator | 3,300 LOC of Python + 15 test modules | `find orchestrator -name 'test_*.py' \| wc -l` |
+| Commits signed `aidevteam-agent` | 106 of 159 | `git log --author=aidevteam-agent --oneline \| wc -l` |
+
+## How the loop works
+
+One `./aidevteam run` is one cycle; `./aidevteam watch` repeats while there is work:
+
+`ANALYZE → PLAN → EXECUTE → REVIEW → VERIFY → LEARN → VERSION → COMMIT`
+
+- **Roles** (`dsh/roles/`): analyst, planner, developer, reviewer — overlays for a headless agent CLI; all roles share one model route set in `aidevteam.toml`.
+- **EXECUTE** — the developer implements the tasks of the current increment inside `app/`; a run that changed no file counts as a failure.
+- **REVIEW** — an independent reviewer reads the diff against the acceptance criteria and must end with `VERDICT: APPROVE` or `VERDICT: ISSUES`; on issues the developer fixes them. The reviewer runs read-only and the cycle fails if the worktree changed during review. Rejected work after the iteration limit becomes a draft task, not a silent pass.
+- **VERIFY** — deterministic gates the orchestrator runs itself: `npm test` (vitest, ~1,900 cases), `npm run lint` (tsc for server and web), a smoke start of the app with `GET /health` → 200 on a free port; for `sdlc:` tasks also the orchestrator's pytest suite and `aidevteam --version`. Protected paths (`orchestrator/`, `dsh/`, `docker/`, `aidevteam.toml`, the wrapper) cannot be changed by `app:` tasks.
+- **LEARN** — the analyst writes the retrospective into `app/memory/facts/`, records architecture decisions as ADRs, adds a skill when a pattern repeats, updates the index. LEARN may write only markdown under `app/memory/` and `app/skills/`; anything else is reverted.
+- **VERSION / COMMIT** — version and `app/CHANGELOG.md` are bumped; agent commits are signed `aidevteam-agent`, so `git log` shows what the agents wrote and what the owner wrote.
+- **Failures** — a broken cycle leaves its work behind; the state journal and WIP commits let the next cycle resume instead of starting over. Every cycle leaves a cost note (tokens, steps, tool calls, failures). Cycle 60 is a fair example: 12 transport failures (ETIMEDOUT) cost 62.7M tokens before the increment finally landed.
+
+## Why a sequential code factory, not parallel workers
+
+The choice is deliberate. When a spec is fixed by someone else and speed is the constraint (the previous project, LUMUS), parallel workers in isolated git worktrees pay off. Sofia is my own idea whose shape is still being discovered: the bottleneck is finding the requirements, not producing code, so one analyst → planner → developer → reviewer conveyor with gates and a memory that improves each cycle is the cheaper design. The loop spends as much time renegotiating `specs/` as writing code.
+
+## The product
+
+- **One screen, "Desk"** (`/`): book cloud, search, lamp, sheets ribbon and a microphone; books, chapters, sheets, recording, editing, search, export and actions open as overlays and sheets with history and the Telegram BackButton.
+- **Books and chapters**: create, rename, reorder by drag, move between books, read by paragraphs, word counts.
+- **Dictation**: recording in ~25-second segments with live transcription, pause and resume, automatic split into parts at 60 minutes; voice in the TMA goes through ASR only.
+- **Sheets** (Листы): a date-grouped feed of dictations; a sheet is attached to a chapter or dragged onto a book to become a chapter.
+- **Voice edits**: "shorten the paragraph", "move", "delete the last one" come back as a plan that must be confirmed; the last edit can be undone.
+- **Search**: hybrid search across sheets and chapters.
+- **Export**: a book, chapter or sheet as Markdown or DOCX, delivered into the chat.
+- **Offline**: an outbox queue with conflict handling for the TMA.
+- **Design**: the «Рукопись» theme — day «Бумага», evening «Свеча» under the lamp; design tokens, contrast and reduced-motion, local fonts (Old Standard TT, PT Serif, Manrope).
+
+The interface is Russian, like the authors it is made for.
+
+## Architecture
+
+- `app/src` — ports and adapters: domain and services, HTTP API, PostgreSQL migrations and repositories, adapters for Telegram (grammy), speech recognition (Gemini, Groq), LLM (Gemini, OpenCode), export (Markdown/DOCX) and audio storage.
+- `app/web` — React 19 + Vite TMA, single screen with an overlay stack, drag and drop, offline outbox.
+- `app/deploy` — multi-stage Dockerfile, Compose (app + `postgres:16-alpine` + Caddy with automatic HTTPS), health and ready probes, log rotation, backup and rollback runbook; `app/deploy/phone` — a container-less stand on a Linux phone.
+- `orchestrator/src/aidevteam` — cycle, gates, tasks, state, git operations, watch.
+- `specs/` — vision and 14 specs (`spec.md`, `plan.md`, `tasks.md`); `specs/inbox/` — drafts and evidence.
+- `app/memory` — ADRs, facts, index; `app/skills` — 43 skills the agents load.
+
+Read more: `app/README.md` (product manual, TMA scenarios, pilot checklist), `app/deploy/README.md`, `specs/product.md`, `specs/inbox/evidence/` for the interactive mockup and its design system.
+
+## Run it
+
+The pipeline (Python ≥ 3.9, git, agent CLI):
 
 ```sh
-cp .env.example .env     # вставить OPENCODE_GO_API_KEY (из ~/.hermes/.env)
-./aidevteam doctor       # обязательные компоненты
+cp .env.example .env     # provider key, never committed
+./aidevteam doctor       # components and the role map
 ./aidevteam status
-./aidevteam run --dry-run
+./aidevteam next         # preview of the next cycle, deterministic, no LLM
+./aidevteam run          # one cycle
+./aidevteam watch        # run a cycle whenever work appears
 ```
 
-`.env` в `.gitignore`; в репозитории только `.env.example`.
-Модель всех ролей — `opencode-go/deepseek-v4.1-flash`, effort дефолтный
-провайдера. `doctor` показывает отсутствие `DEEPSEEK_API_KEY` как опциональное
-предупреждение — для этого проекта он не используется.
-
-## Работа
+The app (Node.js 22, PostgreSQL 16):
 
 ```sh
-./aidevteam run           # ровно один цикл текущего инкремента
-./aidevteam watch         # повторять циклы, пока есть работа
-./aidevteam add task "…" --desc "…"
-./aidevteam move 003-tma/T-006 current    # в текущий инкремент
-./aidevteam move 003-tma/T-006 backlog    # обратно в бэклог
-./aidevteam move 003-tma/T-006 after 003-tma/T-005   # порядок внутри спеки
+cd app && npm ci && cp .env.example .env && npm run migrate
+npm run dev              # health on APP_PORT
+npm test                 # no network, no tokens
 ```
 
-ID задач (`T-NNN`) уникален только внутри спеки, поэтому по умолчанию `move`
-принимает полный ID `<spec>/<T-ID>`. Короткий `T-NNN` ещё работает, пока он
-уникален среди всех спек; если ID встречается в нескольких спеках, команда
-перечисляет кандидатов (`spec/T-NNN`) и просит уточнить спеку, ничего не меняя.
-Каскад без pending-задач (например, done-задача без pending после неё) пишет
-«нечего переносить» и завершается кодом 1 без правки файла; ошибка после записи
-(линт, git-коммит) возвращает `tasks.md` в состояние до команды и снимает
-staged-изменения.
+Container mode for the pipeline: `AIDEVTEAM_DOCKER=1 ./aidevteam run`.
 
-Защищённые пути (`orchestrator/`, `dsh/`, `docker/`, `aidevteam.toml`,
-wrapper `aidevteam`) меняются только задачами типа `sdlc`.
+## Scope, honestly
+
+This is a personal product and a method demo, not a customer deployment. The owner (one person) holds the product idea, vision and specs, acceptance criteria and acceptance, the UI and its design system, the architecture of the pipeline, and the final review and merge. Agents write the code inside the loop and are signed separately in the history. There are no users or revenue yet, and the numbers above are repository artifacts as of 24 December 2026.
+
+Interface, specs, ADRs and commit messages are in Russian; this README is in English, the Russian version is [README.ru.md](README.ru.md).
+
+## Related
+
+- [tldw-sdlc](https://github.com/DrainRanger92/tldw-sdlc) — the previous case of the same pipeline, with an English write-up of the transition from backend C# to AI-native delivery.
