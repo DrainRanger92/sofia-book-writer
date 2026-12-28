@@ -104,7 +104,3 @@ Container mode for the pipeline: `AIDEVTEAM_DOCKER=1 ./aidevteam run`.
 This is a personal product and a method demo, not a customer deployment. The owner (one person) holds the product idea, vision and specs, acceptance criteria and acceptance, the UI and its design system, the architecture of the pipeline, and the final review and merge. Agents write the code inside the loop and are signed separately in the history. There are no users or revenue yet, and the numbers above are repository artifacts as of 24 December 2026.
 
 Interface, specs, ADRs and commit messages are in Russian; this README is in English, the Russian version is [README.ru.md](README.ru.md).
-
-## Related
-
-- [tldw-sdlc](https://github.com/DrainRanger92/tldw-sdlc) — the previous case of the same pipeline, with an English write-up of the transition from backend C# to AI-native delivery.
