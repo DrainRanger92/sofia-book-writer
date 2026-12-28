@@ -117,13 +117,18 @@ describe("проверка Telegram initData", () => {
     expect(failureOf(params.toString())).toBe("malformed");
   });
 
-  it("не включает поле signature в data_check_string", () => {
+  it("включает поле signature в data_check_string, как требует Telegram", () => {
     const initData = buildSignedInitData({
       authDate: NOW_SEC,
       extra: { signature: "telegram-signature-value" },
     });
 
     expect(verifyTelegramInitData(initData, OPTIONS).telegramId).toBe(TEST_TELEGRAM_ID);
+
+    // Подмена signature после подписи ломает hash: поле входит в строку.
+    const tampered = new URLSearchParams(initData);
+    tampered.set("signature", "other-signature");
+    expect(failureOf(tampered.toString())).toBe("hash");
   });
 
   it("достаёт initData из заголовка и не доверяет массиву значений", () => {

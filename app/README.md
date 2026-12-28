@@ -838,8 +838,12 @@ npm run build:web             # только UI, если backend не меня�
   ожидаемое поведение, реальная TMA проверяется в Telegram.
 - Единственный файл, читающий `window.Telegram.WebApp`, —
   `web/src/telegram/adapter.ts`. Экраны, компоненты и API-клиент получают
-  `initData`, тему, safe-area и back-кнопку через `TelegramContext`; Telegram
-  SDK-пакет не подключается. Мост `window.__SOFIA_NATIVE__` (та же форма данных)
+  `initData`, тему, safe-area и back-кнопку через `TelegramContext`; npm-пакет
+  Telegram SDK в исходники не импортируется. В `web/index.html` подключён
+  официальный скрипт `https://telegram.org/js/telegram-web-app.js` (CSP его
+  разрешает): клиенты вроде Telegram Desktop не инжектируют
+  `window.Telegram.WebApp` сами, и без тега приложение показывает «Откройте из
+  бота». Мост `window.__SOFIA_NATIVE__` (та же форма данных)
   приоритетнее WebApp и предназначен для будущей оболочки WebView.
 - API-клиент (`web/src/api/client.ts`) отправляет заголовок
   `X-Telegram-Init-Data`, ставит таймаут, разбирает конверт ошибки в
@@ -1037,10 +1041,11 @@ npm run build:web             # только UI, если backend не меня�
   фокус-ловушка/возврат фокуса, отсутствие `innerHTML`/
   `dangerouslySetInnerHTML`; `window.Telegram.WebApp` читает только
   `telegram/adapter.ts`.
-- Запрет `innerHTML`/`dangerouslySetInnerHTML`, отсутствие Telegram SDK вне
-  `web/src/telegram/` и единственный читатель `window.Telegram.WebApp`
-  проверяет `test/web-build.test.ts` по исходникам и по собранному бандлу
-  (сборка входит в `npm test`).
+- Запрет `innerHTML`/`dangerouslySetInnerHTML`, отсутствие импортов Telegram SDK
+  вне `web/src/telegram/`, ровно один тег официального SDK в `web/index.html` и
+  единственный читатель `window.Telegram.WebApp` проверяет
+  `test/web-build.test.ts` по исходникам и по собранному бандлу (сборка входит
+  в `npm test`).
 - Темы/доступность/типографика: `web/src/styles/tokens.test.ts` проверяет обе
   палитры «Бумага»/«Свеча», контраст AA, новые классы, локальные `@font-face`
   и файлы `web/public/fonts/`, отсутствие внешних URL, `:focus-visible`,
@@ -1102,11 +1107,12 @@ UI уже отделён от Telegram, поэтому будущая натив
   Telegram и получение `initData`, hosting WebView, тема и safe-area, back-жест,
   загрузка файлов из чата. Переписывать экраны, API-клиент и сервер не требуется.
 
-Границы проверяются гейтами: `test/web-build.test.ts` запрещает Telegram SDK
-вне `web/src/telegram/`, второй читатель `window.Telegram.WebApp`, `innerHTML` и
-секреты в бандле; `web/src/telegram/adapter.test.ts` проверяет приоритет моста
-над WebApp и браузерную заглушку; UI-тесты подменяют контекст и `fetchImpl` и не
-ходят в сеть.
+Границы проверяются гейтами: `test/web-build.test.ts` запрещает импорты Telegram
+SDK вне `web/src/telegram/`, разрешает ровно один тег официального SDK в
+`web/index.html`, запрещает второй читатель `window.Telegram.WebApp`,
+`innerHTML` и секреты в бандле; `web/src/telegram/adapter.test.ts` проверяет
+приоритет моста над WebApp и браузерную заглушку; UI-тесты подменяют контекст и
+`fetchImpl` и не ходят в сеть.
 
 ## Long polling: как бот получает сообщения
 
@@ -1418,7 +1424,7 @@ npm run build   # dist/ с копией SQL-миграций и web/dist чер�
   `XMLHttpRequest` и адаптер Telegram подменяются фейками, `initData` —
   тестовое значение в памяти.
 - `test/web-build.test.ts` проверяет исходники на имена и характерные значения
-  секретов, Telegram SDK, `innerHTML`/`dangerouslySetInnerHTML` и прямые чтения
+  секретов, импорты Telegram SDK, `innerHTML`/`dangerouslySetInnerHTML` и прямые чтения
   `window.Telegram.WebApp` вне адаптера. Настоящий `vite build` во временный
   каталог и скан готового бандла входят в `npm test` (`SOFIA_TEST_BUILD=1`),
   поэтому секреты в сборке ловит штатный прогон гейтов; `npm run test:build`
@@ -1893,6 +1899,15 @@ chapter_changed`/`nothing_to_undo` при отмене значат, что по
 реальный сценарий проходите в Telegram по HTTPS-туннелю или на развёрнутой TMA.
 Если в Telegram видна старая версия UI, пересоберите `web/dist`
 (`npm run build:web`) — сервер раздаёт последнюю сборку.
+
+**В Telegram (особенно Telegram Desktop) по кнопке «Откройте из бота».** Если
+запросов к `/api` нет — клиент не инжектировал `window.Telegram.WebApp`;
+проверьте тег `<script src="https://telegram.org/js/telegram-web-app.js">` в
+`web/index.html` (гейт `test/web-build.test.ts`) и пересоберите `web/dist`.
+Если экран реальных данных мелькает и сменяется на «Откройте из бота» —
+`initData` пришла, но сервер ответил `401`: сверьте `TMA_PUBLIC_URL` с origin
+страницы, срок `auth_date` и что `data-check-string` включает `signature`
+(Telegram исключает его только из Ed25519-проверки, а не из HMAC-`hash`).
 
 **`npm run migrate` завершился кодом `1`.** Без `DATABASE_URL` скрипт прямо
 просит задать переменную. Если переменная есть: Postgres не запущен, база не

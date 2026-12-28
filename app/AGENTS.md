@@ -91,8 +91,9 @@ cutover T-033 или упрощении спеки 013; их имена оста
   который читает `window.Telegram.WebApp`; экраны, компоненты и API-клиент
   получают `initData`, тему, safe-area и back-кнопку только через
   `TelegramContext`. Мост `window.__SOFIA_NATIVE__` приоритетнее WebApp и
-  используется будущей оболочкой Android/iOS; Telegram SDK-пакет не
-  подключается. Адаптер запрашивает полноэкранный режим
+  используется будущей оболочкой Android/iOS; npm-пакет Telegram SDK в
+  исходники не импортируется, официальный скрипт подключён одним тегом в
+  `web/index.html` (клиенты без автоинъекции `window.Telegram.WebApp`). Адаптер запрашивает полноэкранный режим
   (`requestFullscreen` с fallback `expand()`), отдаёт `safeArea`/`contentSafeArea`
   и `viewportStableHeight`; `TelegramProvider` применяет `--safe-*` и
   `--viewport-stable-height`, подписан на `fullscreenChanged`/
@@ -273,7 +274,7 @@ cutover T-033 или упрощении спеки 013; их имена оста
 | Dev | `tsx` — запуск TS без сборки; `npm run build` → `dist/` и `web/dist`; `npm run dev:web` — Vite с proxy `/api` |
 | Линт | `tsc --noEmit` для сервера и `tsc -p web/tsconfig.json` для UI; отдельного eslint нет |
 | UI | `web/`: React 19, Vite, React Router, TanStack Query, CSS-переменные без UI-кита |
-| Telegram в UI | один адаптер `web/src/telegram/adapter.ts` + мост `window.__SOFIA_NATIVE__`; SDK-пакет не подключается |
+| Telegram в UI | один адаптер `web/src/telegram/adapter.ts` + мост `window.__SOFIA_NATIVE__`; SDK-пакет не импортируется, его официальный скрипт — один тег в `web/index.html` |
 
 Зависимости фиксируются в `package-lock.json` (`npm ci` в чистой среде).
 Нативные модули не используются.
@@ -468,7 +469,7 @@ scripts/
 
 ```
 web/
-  index.html            # lang="ru", viewport-fit=cover, без Telegram SDK
+  index.html            # lang="ru", viewport-fit=cover, один тег официального Telegram SDK
   vite.config.ts        # root web, outDir dist, alias @contracts, proxy /api
   tsconfig.json         # strict + jsx react-jsx + DOM; проверяется `npm run lint`
   public/fonts/         # локальные woff2 Old Standard TT / PT Serif / Manrope и OFL
@@ -629,8 +630,8 @@ web/
 `vite build`, указан в `web/.gitignore`/`app/.gitignore`, раздаётся сервером из
 `TMA_STATIC_DIR` (по умолчанию `./web/dist`). Тесты UI — `web/src/**/*.test.ts(x)`
 (проект `web` в `vitest.config.ts`), исходники и границы адаптера —
-`test/web-build.test.ts` (имена и характерные значения секретов, отсутствие
-Telegram SDK и `initData`), а настоящий `vite build` со сканом бандла входит в
+`test/web-build.test.ts` (имена и характерные значения секретов, импорты
+Telegram SDK и `initData`; тег официального SDK в `web/index.html` — ровно один), а настоящий `vite build` со сканом бандла входит в
 `npm test` (`SOFIA_TEST_BUILD=1`); `npm run test:build` запускает только этот
 гейт. `npm run build` собирает backend и UI, `npm run lint` проверяет оба
 `tsconfig`, `npm run build:web`/`npm run dev:web` работают только с UI.

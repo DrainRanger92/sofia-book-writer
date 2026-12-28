@@ -48,6 +48,10 @@ const LOCAL_OFL_FILES = [
   "OFL-Manrope.txt",
 ] as const;
 
+/** Официальный скрипт Telegram Mini Apps — единственная внешняя ссылка в index.html. */
+const TELEGRAM_SDK_TAG =
+  '<script src="https://telegram.org/js/telegram-web-app.js"></script>';
+
 /** Внешние источники шрифтов и CDN запрещены в UI, CSS и сборке. */
 const EXTERNAL_FONT_PATTERN =
   /fonts\.googleapis\.com|fonts\.gstatic\.com|googleapis|gstatic|\bcdn\b|cdnjs|unpkg|jsdelivr|cloudflare/iu;
@@ -181,19 +185,25 @@ describe("исходники UI: границы адаптера и безопа
     expect(readers[0]?.endsWith(join("telegram", "adapter.ts"))).toBe(true);
   });
 
-  it("экраны и компоненты не подключают Telegram SDK", () => {
+  it("экраны и компоненты не подключают Telegram SDK, а index.html — ровно один тег SDK", () => {
     for (const entry of productionSources) {
       expect(entry.text, entry.path).not.toMatch(
         /@telegram-apps|telegram-web-app\.js|telegram\.org/,
       );
     }
     const indexHtml = readText(join(WEB_ROOT, "index.html"));
-    expect(indexHtml).not.toMatch(/telegram\.org|telegram-web-app/);
+    // Клиенты Telegram (например, Desktop) не инжектируют window.Telegram.WebApp
+    // сами: без тега официального скрипта адаптер получает заглушку и UI
+    // показывает «Откройте из бота». Кроме этого тега внешних ссылок нет.
+    expect(indexHtml.split(TELEGRAM_SDK_TAG)).toHaveLength(2);
+    expect(indexHtml.replace(TELEGRAM_SDK_TAG, "")).not.toMatch(
+      /telegram\.org|telegram-web-app/,
+    );
   });
 
   it("index.html, CSS и исходники не подключают внешние URL, @import и Google Fonts", () => {
     const indexHtml = readText(join(WEB_ROOT, "index.html"));
-    expect(indexHtml).not.toMatch(/https?:\/\//);
+    expect(indexHtml.replace(TELEGRAM_SDK_TAG, "")).not.toMatch(/https?:\/\//);
     expect(indexHtml).not.toMatch(/@import/iu);
     expect(indexHtml).not.toMatch(EXTERNAL_FONT_PATTERN);
 
@@ -395,11 +405,12 @@ describe.skipIf(!RUN_BUNDLE_GATE)("собранный клиентский ба�
     return [...names, join(outDir, "index.html")];
   };
 
-  it("собирает index.html и JS-ассеты без внешних скриптов", () => {
+  it("собирает index.html и JS-ассеты без внешних скриптов, кроме тега Telegram SDK", () => {
     const indexHtml = readText(join(outDir, "index.html"));
     expect(indexHtml).toContain('<div id="root"></div>');
     expect(indexHtml).toContain('lang="ru"');
-    expect(indexHtml).not.toMatch(/src="https?:/);
+    expect(indexHtml).toContain(TELEGRAM_SDK_TAG);
+    expect(indexHtml.replace(TELEGRAM_SDK_TAG, "")).not.toMatch(/src="https?:/);
 
     const assets = readdirSync(join(outDir, "assets"));
     expect(assets.some((name) => name.endsWith(".js"))).toBe(true);
@@ -408,7 +419,7 @@ describe.skipIf(!RUN_BUNDLE_GATE)("собранный клиентский ба�
 
   it("копирует локальные шрифты и не содержит внешних URL, Google Fonts и @import", () => {
     const indexHtml = readText(join(outDir, "index.html"));
-    expect(indexHtml).not.toMatch(/https?:\/\//);
+    expect(indexHtml.replace(TELEGRAM_SDK_TAG, "")).not.toMatch(/https?:\/\//);
     expect(indexHtml).not.toMatch(/@import/iu);
     expect(indexHtml).not.toMatch(EXTERNAL_FONT_PATTERN);
 
@@ -510,6 +521,17 @@ describe.skipIf(!RUN_BUNDLE_GATE)("собранный клиентский ба�
     for (const { path, text } of bundle) {
       expectNoSecrets(text, path);
       expect(text, path).not.toMatch(/OPENCODE_GO_[A-Z_]+/);
+      if (path.endsWith("index.html")) {
+        // В собранной разметке остаётся ровно один тег официального SDK.
+        expect(text, path).toContain(TELEGRAM_SDK_TAG);
+        const withoutSdk = text.replace(TELEGRAM_SDK_TAG, "");
+        expect(withoutSdk, path).not.toMatch(/telegram-web-app|telegram\.org|@telegram-apps/);
+        expect(withoutSdk, path).not.toMatch(/query_id=|auth_date=/);
+        expect(withoutSdk, path).not.toMatch(
+          /initData["']?\s*[:=]\s*["'][^"']+["']/,
+        );
+        continue;
+      }
       expect(text, path).not.toMatch(/telegram-web-app|telegram\.org|@telegram-apps/);
       // Живое значение initData приходит из WebApp в рантайме: в бандле нет
       // ни характерных полей строки, ни непустой константы initData.

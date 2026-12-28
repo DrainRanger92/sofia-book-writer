@@ -66,9 +66,10 @@ export function initDataFromHeader(
  *
  * Алгоритм: `secret_key = HMAC_SHA256("WebAppData", bot_token)`, подпись —
  * `HMAC_SHA256(secret_key, data_check_string)` в hex, где `data_check_string` —
- * все поля кроме `hash` и `signature`, отсортированные по имени. Сравнение
- * подписи — `timingSafeEqual`. `auth_date` не старше окна и не из будущего
- * больше чем на минуту.
+ * все поля кроме `hash`, отсортированные по имени (Telegram включает в строку
+ * и `signature`: он исключается только из Ed25519-проверки третьих сторон, а
+ * не из HMAC-`hash`). Сравнение подписи — `timingSafeEqual`. `auth_date` не
+ * старше окна и не из будущего больше чем на минуту.
  *
  * @throws {InitDataError} если строки нет, она слишком длинная, подпись не
  * сходится, срок истёк/из будущего или в ней нет корректного `user`.
@@ -98,11 +99,12 @@ export function verifyTelegramInitData(
     throw new InitDataError("malformed");
   }
 
-  // `signature` появился в новых клиентах Telegram и в подпись не входит;
-  // `hash` — сама подпись. Остальные поля сортируются по имени.
+  // `hash` — сама подпись; в data_check_string входят все остальные поля,
+  // включая `signature` из новых клиентов Telegram (иначе HMAC не сходится
+  // и реальные initData получают 401).
   const entries: Array<[string, string]> = [];
   for (const [key, value] of params) {
-    if (key !== "hash" && key !== "signature") {
+    if (key !== "hash") {
       entries.push([key, value]);
     }
   }

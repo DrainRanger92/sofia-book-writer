@@ -61,15 +61,16 @@ export function buildSignedInitData(options: SignedInitDataOptions = {}): string
 }
 
 /**
- * Подпись `data_check_string`: все поля кроме `hash` и `signature`, сортировка
- * по имени, `key=value` через `\n`; ключ — `HMAC_SHA256("WebAppData", token)`.
+ * Подпись `data_check_string`: все поля кроме `hash` (включая `signature`),
+ * сортировка по имени, `key=value` через `\n`; ключ — `HMAC_SHA256("WebAppData",
+ * token)`.
  */
 export function signDataCheckString(
   params: URLSearchParams,
   botToken: string = TEST_BOT_TOKEN,
 ): string {
   const entries = [...params]
-    .filter(([key]) => key !== "hash" && key !== "signature")
+    .filter(([key]) => key !== "hash")
     .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
   const dataCheckString = entries.map(([key, value]) => `${key}=${value}`).join("\n");
   const secretKey = createHmac("sha256", "WebAppData").update(botToken).digest();

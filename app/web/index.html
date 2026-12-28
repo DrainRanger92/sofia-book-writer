@@ -10,12 +10,18 @@
     <meta name="theme-color" content="#f6f5f2" />
     <meta name="format-detection" content="telephone=no" />
     <title>София — книга голосом</title>
+    <!--
+      Официальный скрипт Telegram Mini Apps: заполняет window.Telegram.WebApp
+      и initData. Клиенты Telegram инжектируют его не всегда (Telegram Desktop
+      не инжектирует), поэтому тег обязателен; CSP уже разрешает этот домен.
+    -->
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
   </head>
   <body>
     <div id="root"></div>
     <!--
-      Telegram SDK сюда не подключается: единственный источник данных Telegram —
-      web/src/telegram/adapter.ts (specs/003-tma/plan.md §3).
+      Единственный источник данных Telegram — web/src/telegram/adapter.ts
+      (specs/003-tma/plan.md §3); импорты SDK-пакета в исходниках запрещены.
     -->
     <script type="module" src="/src/main.tsx"></script>
   </body>

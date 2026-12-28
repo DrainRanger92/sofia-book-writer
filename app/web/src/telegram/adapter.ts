@@ -3,7 +3,9 @@
  *
  * Это единственный файл UI, который читает `window.Telegram.WebApp`; экраны,
  * компоненты и API-клиент получают `initData`, тему, safe-area и back-кнопку
- * только через `TelegramContext`. Telegram SDK-пакет не подключается.
+ * только через `TelegramContext`. Официальный скрипт SDK подключён тегом в
+ * `web/index.html` и заполняет `window.Telegram.WebApp`; npm-пакет SDK в
+ * исходники не импортируется.
  *
  * Порядок источников:
  * 1. мост `window.__SOFIA_NATIVE__` (тонкая оболочка WebView на Android/iOS);

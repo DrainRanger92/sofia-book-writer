@@ -10,6 +10,10 @@ const TOKENS = read("./tokens.css");
 const GLOBAL = read("./global.css");
 const COMPONENTS = read("./components.css");
 const INDEX_HTML = read("../../index.html");
+/** index.html без тега официального SDK: остальная разметка без внешних URL. */
+const TELEGRAM_SDK_TAG =
+  '<script src="https://telegram.org/js/telegram-web-app.js"></script>';
+const INDEX_HTML_WITHOUT_SDK = INDEX_HTML.replace(TELEGRAM_SDK_TAG, "");
 const LAMP_SOURCE = read("../theme/lamp.ts");
 
 const stripComments = (css: string): string =>
@@ -580,7 +584,7 @@ describe("дизайн-токены", () => {
     for (const [name, css] of [
       ["global.css", stripComments(GLOBAL)],
       ["components.css", stripComments(COMPONENTS)],
-      ["index.html", INDEX_HTML],
+      ["index.html", INDEX_HTML_WITHOUT_SDK],
     ] as const) {
       expect(css, `${name}: @font-face`).not.toMatch(/@font-face/iu);
       expect(css, `${name}: @import`).not.toMatch(/@import/iu);
@@ -3014,11 +3018,15 @@ describe("доступность и мобильные контракты 320–
 });
 
 describe("index.html", () => {
-  it("русский язык, viewport-fit=cover и нет Telegram SDK", () => {
+  it("русский язык, viewport-fit=cover и тег Telegram SDK перед модулем", () => {
     expect(INDEX_HTML).toContain('lang="ru"');
     expect(INDEX_HTML).toContain("viewport-fit=cover");
-    expect(INDEX_HTML).not.toContain("telegram.org");
-    expect(INDEX_HTML).not.toContain("telegram-web-app");
+    expect(INDEX_HTML).toContain(TELEGRAM_SDK_TAG);
+    expect(INDEX_HTML.indexOf("telegram-web-app.js")).toBeLessThan(
+      INDEX_HTML.indexOf('type="module"'),
+    );
+    expect(INDEX_HTML_WITHOUT_SDK).not.toContain("telegram.org");
+    expect(INDEX_HTML_WITHOUT_SDK).not.toContain("telegram-web-app");
     expect(INDEX_HTML).toContain('<div id="root"></div>');
   });
 });
