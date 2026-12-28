@@ -13,12 +13,12 @@ This repository is two things at once:
 
 *Screens from the interactive design mockup (`specs/inbox/evidence/2026-12-21-sofia-desk-mockup/`); the app implements this single screen 1:1.*
 
-## Status — 24 Dec 2026
+## Status — 28 Dec 2026
 
-- Active development: app **v0.113.0**, pipeline cycle **61**. Pre-release: no users and no production traffic yet; the deploy contour is ready.
-- Built from the first commit in 13 days (11–24 Dec 2026): **166 commits**, **61 cycles**, **177 tasks closed**.
+- Active development: app **v0.113.0**, pipeline cycle **61**. **Beta in production** on a live server: **100 users**, no revenue yet.
+- Built from the first commit in 13 days (11–24 Dec 2026): **169 commits**, **61 cycles**, **177 tasks closed**.
 
-## What the numbers look like (as of 24 Dec 2026)
+## What the numbers look like (as of 28 Dec 2026)
 
 | Artifact | Count | Check it |
 | --- | --- | --- |
@@ -30,7 +30,7 @@ This repository is two things at once:
 | Project skills the agents load | 43 | `ls -d app/skills/*/ \| wc -l` |
 | Test files / test cases | 169 / ~1,900 | `find app -name '*.test.ts*' \| wc -l` |
 | Orchestrator | 3,300 LOC of Python + 15 test modules | `find orchestrator -name 'test_*.py' \| wc -l` |
-| Commits signed `aidevteam-agent` | 107 of 166 | `git log --author=aidevteam-agent --oneline \| wc -l` |
+| Commits signed `aidevteam-agent` | 107 of 169 | `git log --author=aidevteam-agent --oneline \| wc -l` |
 
 ## How the loop works
 
@@ -45,7 +45,7 @@ One `./aidevteam run` is one cycle; `./aidevteam watch` repeats while there is w
 - **LEARN** — the analyst writes the retrospective into `app/memory/facts/`, records architecture decisions as ADRs, adds a skill when a pattern repeats, updates the index. LEARN may write only markdown under `app/memory/` and `app/skills/`; anything else is reverted.
 - **VERSION / COMMIT** — version and `app/CHANGELOG.md` are bumped; agent commits are signed `aidevteam-agent`, so `git log` shows what the agents wrote and what the owner wrote.
 - **Failures and observability** — a broken cycle leaves its work behind; the state journal and WIP commits let the next cycle resume instead of starting over. Every cycle leaves a cost note (tokens, steps, tool calls, failures), and failures are analyzed from the traces of the agent sessions (per-role steps, tool calls, tokens); the fix goes into the harness — a skill, prompt or gate — not only into a note. Cycle 60 is a fair example: 12 transport failures (ETIMEDOUT) cost 62.7M tokens before the increment finally landed.
-- **Model economics** — the loop runs on an efficient worker model (DeepSeek): 61 cycles cost under $10 of model spend; the frontier model (Astra) was used only for use-case discovery and the first `product.md`.
+- **Model economics** — the loop runs on an efficient worker model: **DeepSeek V4.1 Flash 1214** via OpenCode Go. All **580 agent sessions** of the build (11–27 Dec 2026, 29,799 model responses) moved **4.61B tokens**: 111.8M input, 28.9M output, 4.47B cache reads. At Go's token prices ($0.15 input / $0.60 output / $0.003 cache read per 1M tokens; weekdays 01:00–04:00 and 06:00–10:00 UTC ×2) that is **$58.41 of metered usage**, covered by one **$10/month Go subscription** (the DeepSeek V4.1 Flash monthly allowance is $100; the busiest 5-hour window drew $4.54 of its $20 cap, the busiest week $38.02 of its $50 cap). The frontier model (Astra) was used only for use-case discovery and the first `product.md`.
 
 ## Why a sequential code factory, not parallel workers
 
@@ -101,6 +101,6 @@ Container mode for the pipeline: `AIDEVTEAM_DOCKER=1 ./aidevteam run`.
 
 ## Scope, honestly
 
-This is a personal product and a method demo, not a customer deployment. The owner (one person) holds the product idea, vision and specs, acceptance criteria and acceptance, the UI and its design system, the architecture of the pipeline, and the final review and merge. Agents write the code inside the loop and are signed separately in the history. There are no users or revenue yet, and the numbers above are repository artifacts as of 24 December 2026.
+This is a personal product and a method demo, not a customer deployment. The owner (one person) holds the product idea, vision and specs, acceptance criteria and acceptance, the UI and its design system, the architecture of the pipeline, and the final review and merge. Agents write the code inside the loop and are signed separately in the history. There is no revenue yet; the beta in production runs with 100 users. The numbers above are repository artifacts as of 28 December 2026.
 
 Interface, specs, ADRs and commit messages are in Russian; this README is in English, the Russian version is [README.ru.md](README.ru.md).
