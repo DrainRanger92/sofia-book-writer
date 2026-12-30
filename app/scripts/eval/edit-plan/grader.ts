@@ -17,14 +17,14 @@ import {
   parseModelEditPlan,
   splitParagraphs,
 } from "../../../src/domain/edit-plan.js";
-import type { EditPlan } from "../../../src/domain/types.js";
-import type { EvalCase } from "./cases.js";
+import type { EditOperation, EditPlan } from "../../../src/domain/types.js";
+import type { EvalCase } from "./types.js";
 
 export type {
   EvalCase,
   EvalCaseCriticalIf,
   EvalCasePlan,
-} from "./cases.js";
+} from "./types.js";
 
 /**
  * Результат SUT: либо план `EditPlan`, либо ошибка планирования/сети/схемы,
@@ -176,7 +176,8 @@ export function gradeEvalCase(
 
   let appliedText: string;
   try {
-    appliedText = applyEditOperations(evalCase.chapter, parsed.plan.operations);
+    const operations: readonly EditOperation[] = parsed.plan.operations;
+    appliedText = applyEditOperations(evalCase.chapter, operations);
   } catch (error) {
     if (error instanceof EditPlanApplicationError) {
       return failResult(evalCase, [], [`план не применим: ${error.reason}`]);

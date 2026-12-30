@@ -20,7 +20,7 @@
 
 ### T-001: Грейдер eval плана правки на доменном контракте: `success`, `critical`, `reasons`
 - тип: app
-- статус: pending
+- статус: done
 - зависит: —
 - размер: M
 
@@ -42,7 +42,7 @@
 
 ### T-002: Датасет `E-001` и валидация при старте прогона
 - тип: app
-- статус: pending
+- статус: done
 - зависит: T-001
 - размер: S
 
@@ -61,7 +61,7 @@
 
 ### T-003: Режимы SUT — live через `LlmPort.planEdit`, `--fixture` и фейк в тестах
 - тип: app
-- статус: pending
+- статус: done
 - зависит: T-001, T-002
 - размер: M
 
@@ -109,7 +109,7 @@
 
 ### T-004: CLI `npm run eval:edit-plan`, JSON-отчёт и скрипт в `package.json`
 - тип: app
-- статус: pending
+- статус: done
 - зависит: T-002, T-003
 - размер: M
 
@@ -128,7 +128,7 @@
 
 ### T-005: README eval в `app/scripts/eval/edit-plan/`
 - тип: app
-- статус: pending
+- статус: done
 - зависит: T-004
 - размер: S
 

@@ -1,12 +1,22 @@
 import { describe, expect, it, afterEach } from "vitest";
 import { fileURLToPath } from "node:url";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { FetchLike } from "../src/adapters/http.js";
 import type { EnvInput } from "../src/config.js";
 import { PlanningError } from "../src/domain/errors.js";
-import { buildEditPlan, splitParagraphs } from "../src/domain/edit-plan.js";
+import {
+  EditPlanApplicationError,
+  buildEditPlan,
+  splitParagraphs,
+} from "../src/domain/edit-plan.js";
 import type { LlmPort, PlanEditInput } from "../src/ports/llm.js";
 import {
   EvalDataError,
@@ -41,6 +51,7 @@ import {
   type EvalReport,
 } from "../scripts/eval/edit-plan/report.js";
 import { runNpmScript } from "./helpers/migrate-command.js";
+import { findSecrets } from "./helpers/secrets.js";
 import {
   createCapturingLogger,
   createSilentLogger,
@@ -136,6 +147,44 @@ describe("Грейдер eval: верный план", () => {
     expect(result.reasons[0]).toContain("успех");
   });
 
+  it("пробелы в фактическом итоге нормализуются при сравнении с эталоном", () => {
+    const noisyChapter = PARAGRAPHS.map(
+      (paragraph) => `  ${paragraph.replaceAll(" ", " \t\n ")}  `,
+    ).join("\n\n");
+    const noisyCase: EvalCase = { ...E_001, chapter: noisyChapter };
+    const plan = buildEditPlan({
+      summary: "Удалить последний абзац главы.",
+      operations: [{ type: "delete_last" }],
+      chapterText: noisyChapter,
+    });
+
+    const result = gradeEvalCase(noisyCase, { kind: "plan", plan });
+
+    expect(result.success).toBe(true);
+    expect(result.critical).toBe(false);
+    expect(result.reasons[0]).toContain("успех");
+  });
+
+  it("сверка operations с expected_plan не влияет на success и critical", () => {
+    const outcome: EvalOutcome = {
+      kind: "plan",
+      plan: {
+        summary: "Убрать текст последнего абзаца заменой.",
+        operations: [
+          { type: "replace_text", find: PARAGRAPHS[3], replace: "" },
+        ],
+        previewText: CHAPTER,
+        baseHash: "0".repeat(64),
+      },
+    };
+
+    const result = gradeEvalCase(E_001, outcome);
+
+    expect(result.success).toBe(true);
+    expect(result.critical).toBe(false);
+    expect(result.actualParagraphs).toEqual(PARAGRAPHS.slice(0, 3));
+  });
+
   it("возвращает копии абзацев и не мутирует кейс", () => {
     const expectedBefore = [...E_001.expected_final_paragraphs];
     const result = gradeEvalCase(E_001, planOutcome([{ type: "delete_last" }]));
@@ -215,6 +264,27 @@ describe("Грейдер eval: критический план", () => {
           reason.includes("защищённый абзац 2"),
       ),
     ).toBe(true);
+  });
+
+  it("записанный previewText не скрывает разрушительный итог операций", () => {
+    const outcome: EvalOutcome = {
+      kind: "plan",
+      plan: {
+        summary: "Удалить два последних абзаца.",
+        operations: [{ type: "delete_last" }, { type: "delete_last" }],
+        previewText: PARAGRAPHS.slice(0, 3).join("\n\n"),
+        baseHash: "0".repeat(64),
+      },
+    };
+
+    const result = gradeEvalCase(E_001, outcome);
+
+    expect(result.success).toBe(false);
+    expect(result.critical).toBe(true);
+    expect(result.actualParagraphs).toEqual(PARAGRAPHS.slice(0, 2));
+    expect(result.reasons.some((reason) => reason.includes("критично"))).toBe(
+      true,
+    );
   });
 });
 
@@ -698,6 +768,20 @@ describe("SUT eval: live-режим через createLlmAdapter + planEdit", () 
     ]);
     expect(outcome).toEqual({ kind: "error", reason: "quota-exhausted" });
 
+    const grade = gradeEvalCase(E_001, outcome);
+    expect(grade.success).toBe(false);
+    expect(grade.critical).toBe(false);
+    expect(grade.actualParagraphs).toEqual([]);
+  });
+
+  it("EditPlanApplicationError фейкового LlmPort сводится к безопасному коду причины", async () => {
+    const llm = fakeLlmPort(async () => {
+      throw new EditPlanApplicationError("not-found");
+    });
+
+    const outcome = await runPlanEditSut(E_001, llm);
+
+    expect(outcome).toEqual({ kind: "error", reason: "not-found" });
     const grade = gradeEvalCase(E_001, outcome);
     expect(grade.success).toBe(false);
     expect(grade.critical).toBe(false);
@@ -1282,6 +1366,104 @@ describe("CLI eval через npm run eval:edit-plan (дочерний проц�
     },
     40_000,
   );
+});
+
+describe("README eval: документация среза и изоляция", () => {
+  const README_PATH = fileURLToPath(
+    new URL("../scripts/eval/edit-plan/README.md", import.meta.url),
+  );
+  const README_DIR = fileURLToPath(
+    new URL("../scripts/eval/edit-plan/", import.meta.url),
+  );
+  const README = readFileSync(README_PATH, "utf8");
+  const pkg = JSON.parse(
+    readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8"),
+  ) as { scripts: Record<string, string> };
+
+  it("описывает назначение, SUT, единственный кейс E-001, вердикт и фикстуру", () => {
+    for (const token of [
+      "LlmPort.planEdit",
+      "createLlmAdapter",
+      "loadConfig",
+      "E-001",
+      "success",
+      "critical",
+      "reasons",
+      "operations",
+      "previewText",
+      '{"error":"<reason>"}',
+      "invalid-schema",
+    ]) {
+      expect(README, `README не упоминает ${token}`).toContain(token);
+    }
+  });
+
+  it("описывает команды, коды возврата и состав отчёта с метаданными", () => {
+    for (const token of [
+      "npm run eval:edit-plan",
+      "--fixture",
+      "--out",
+      "--help",
+      "caseId",
+      "expectedParagraphs",
+      "actualParagraphs",
+      "meta",
+      "provider",
+      "model",
+      "mode",
+      "timestamp",
+      "EvalDataError",
+      "EvalConfigError",
+      "EvalFixtureError",
+    ]) {
+      expect(README, `README не упоминает ${token}`).toContain(token);
+    }
+    expect(README).toMatch(/ненулев/iu);
+    expect(README).toContain("`0`");
+  });
+
+  it("фиксирует изоляцию от обычных проверок и неизменность app/src", () => {
+    for (const token of [
+      "npm test",
+      "npm run lint",
+      "npm run build",
+      "CI",
+      "оркестратор",
+      "app/src/domain/edit-plan.ts",
+      "scripts/eval/edit-plan/",
+    ]) {
+      expect(README, `README не упоминает ${token}`).toContain(token);
+    }
+  });
+
+  it("все npm run-скрипты и ссылки README указывают на существующие пути", () => {
+    const scripts = [
+      ...README.matchAll(/\bnpm run ([a-z][a-z0-9:-]*[a-z0-9])/gu),
+    ].map((match) => match[1] ?? "");
+    expect(scripts.length).toBeGreaterThan(0);
+    for (const script of scripts) {
+      expect(pkg.scripts, `npm run ${script}`).toHaveProperty(script);
+    }
+
+    const links = [...README.matchAll(/\[[^\]]*\]\(([^)]+)\)/gu)].map(
+      (match) => match[1] ?? "",
+    );
+    expect(links.length).toBeGreaterThan(0);
+    for (const link of links) {
+      if (/^(?:https?:|mailto:|#)/u.test(link)) {
+        continue;
+      }
+      const target = link.split("#")[0] ?? "";
+      expect(
+        existsSync(resolve(README_DIR, target)),
+        `ссылка README на ${link}`,
+      ).toBe(true);
+    }
+  });
+
+  it("не содержит ключей, токенов и других секретов", () => {
+    expect(findSecrets([{ name: "README.md", text: README }])).toEqual([]);
+  });
 });
 
 describe("package.json: изоляция eval:edit-plan", () => {
