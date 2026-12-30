@@ -19,7 +19,8 @@
     "test:deploy": "SOFIA_DEPLOY_TOOLS=1 vitest run test/deploy-tools.test.ts",
     "lint": "tsc --noEmit && tsc -p web/tsconfig.json",
     "migrate": "tsx scripts/migrate.ts",
-    "latency": "tsx scripts/latency.ts"
+    "latency": "tsx scripts/latency.ts",
+    "eval:edit-plan": "tsx scripts/eval/edit-plan/cli.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.7",
