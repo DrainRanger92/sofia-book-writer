@@ -17,9 +17,40 @@ export interface EvalReportMetadata {
   timestamp: string;
 }
 
+/**
+ * Явный класс исхода прогона: успех, обычная ошибка без вреда тексту главы
+ * или критическая ошибка (вред тексту главы).
+ */
+export type FailureClass = "none" | "ordinary" | "critical";
+
+/** Русские подписи классов исхода для stdout-отчёта. */
+const FAILURE_CLASS_LABELS: Record<FailureClass, string> = {
+  none: "успех",
+  ordinary: "обычная ошибка",
+  critical: "критическая ошибка",
+};
+
+/**
+ * Однозначно выводит класс исхода из вердикта грейдера:
+ * `success=true` → `none`, `success=false, critical=false` → `ordinary`,
+ * `critical=true` → `critical` (критический вред приоритетнее успеха).
+ */
+export function classifyFailure(
+  grade: Pick<GradeResult, "success" | "critical">,
+): FailureClass {
+  if (grade.critical) {
+    return "critical";
+  }
+  if (grade.success) {
+    return "none";
+  }
+  return "ordinary";
+}
+
 /** JSON-отчёт eval одного кейса. */
 export interface EvalReport {
   caseId: string;
+  failureClass: FailureClass;
   success: boolean;
   critical: boolean;
   reasons: string[];
@@ -40,6 +71,7 @@ export function buildReport(
 ): EvalReport {
   return {
     caseId,
+    failureClass: classifyFailure(grade),
     success: grade.success,
     critical: grade.critical,
     reasons: [...grade.reasons],
@@ -79,6 +111,7 @@ export function formatReport(report: EvalReport): string {
     `Кейс (caseId): ${report.caseId}`,
     `Успех (success): ${report.success ? "да" : "нет"}`,
     `Критично (critical): ${report.critical ? "да" : "нет"}`,
+    `Класс исхода (failureClass): ${FAILURE_CLASS_LABELS[report.failureClass]} (${report.failureClass})`,
     "Причины (reasons):",
     ...reasons,
     `Метаданные (meta): режим ${report.meta.mode}, ` +

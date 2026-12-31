@@ -320,7 +320,10 @@ function parseFixturePayload(payload: unknown, evalCase: EvalCase): FixtureResul
       return {
         outcome: {
           kind: "error",
-          reason: error.reason === "scope-violation" ? "scope-violation" : "inapplicable-plan",
+          reason:
+            error.reason === "scope-violation" || error.reason === "empty-result"
+              ? error.reason
+              : "inapplicable-plan",
         },
         metadata,
       };

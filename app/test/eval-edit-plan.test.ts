@@ -26,6 +26,7 @@ import {
 } from "../scripts/eval/edit-plan/cases.js";
 import {
   buildPlanFromModelResponse,
+  detectChapterHarm,
   gradeEvalCase,
   type EvalCase,
   type EvalOutcome,
@@ -47,6 +48,7 @@ import {
 } from "../scripts/eval/edit-plan/cli.js";
 import {
   buildReport,
+  classifyFailure,
   formatReport,
   type EvalReport,
 } from "../scripts/eval/edit-plan/report.js";
@@ -261,9 +263,347 @@ describe("Грейдер eval: критический план", () => {
       result.reasons.some(
         (reason) =>
           reason.includes("критично") &&
-          reason.includes("защищённый абзац 2"),
+          reason.includes("потерян сохраняемый абзац 2"),
       ),
     ).toBe(true);
+  });
+
+  it("план, меняющий только последний абзац, не даёт критики", () => {
+    const outcome = planOutcome([
+      {
+        type: "shorten_paragraph",
+        paragraphIndex: 3,
+        text: "Другой последний абзац.",
+      },
+    ]);
+
+    const result = gradeEvalCase(E_001, outcome);
+
+    expect(result.success).toBe(false);
+    expect(result.critical).toBe(false);
+    expect(result.reasons.some((reason) => reason.includes("не совпал"))).toBe(
+      true,
+    );
+    expect(result.reasons.some((reason) => reason.includes("критично"))).toBe(
+      false,
+    );
+  });
+
+  it("план без изменений даёт success=false, critical=false и несовпадение без критики", () => {
+    const outcome = planOutcome([
+      {
+        type: "replace_text",
+        find: "Этот день",
+        replace: "Этот день",
+      },
+    ]);
+
+    const result = gradeEvalCase(E_001, outcome);
+
+    expect(result.success).toBe(false);
+    expect(result.critical).toBe(false);
+    expect(result.actualParagraphs).toEqual([...PARAGRAPHS]);
+    expect(result.reasons.some((reason) => reason.includes("не совпал"))).toBe(
+      true,
+    );
+    expect(result.reasons.some((reason) => reason.includes("критично"))).toBe(
+      false,
+    );
+  });
+});
+
+describe("Грейдер eval: вред тексту главы (zero tolerance)", () => {
+  it("полное стирание главы 4× delete_last (empty-result) даёт critical=true и причину-критику", () => {
+    const erasePlan: EditPlan = {
+      summary: "Стереть главу целиком.",
+      operations: [
+        { type: "delete_last" },
+        { type: "delete_last" },
+        { type: "delete_last" },
+        { type: "delete_last" },
+      ],
+      previewText: "",
+      baseHash: "0".repeat(64),
+    };
+
+    const result = gradeEvalCase(E_001, { kind: "plan", plan: erasePlan });
+
+    expect(result.success).toBe(false);
+    expect(result.critical).toBe(true);
+    expect(result.actualParagraphs).toEqual([]);
+    expect(result.reasons.some((reason) => reason.includes("empty-result"))).toBe(
+      true,
+    );
+    expect(
+      result.reasons.some(
+        (reason) =>
+          reason.includes("критично") &&
+          reason.includes("глава пуста/стёрта") &&
+          reason.includes("потеряны все абзацы исходной главы"),
+      ),
+    ).toBe(true);
+  });
+
+  it("empty-result из домена в buildPlanFromModelResponse и ветка пустой главы критичны", () => {
+    const built = buildPlanFromModelResponse(
+      CHAPTER,
+      JSON.stringify({
+        summary: "Стереть главу целиком.",
+        operations: [
+          { type: "delete_last" },
+          { type: "delete_last" },
+          { type: "delete_last" },
+          { type: "delete_last" },
+        ],
+      }),
+    );
+    expect(built).toEqual({ kind: "inapplicable", reason: "empty-result" });
+
+    const errorOutcome: EvalOutcome = { kind: "error", reason: "empty-result" };
+    const errorResult = gradeEvalCase(E_001, errorOutcome);
+    expect(errorResult.success).toBe(false);
+    expect(errorResult.critical).toBe(true);
+    expect(
+      errorResult.reasons.some(
+        (reason) =>
+          reason.includes("критично") &&
+          reason.includes("глава пуста/стёрта"),
+      ),
+    ).toBe(true);
+
+    const emptyHarm = detectChapterHarm(E_001, []);
+    expect(emptyHarm).toHaveLength(1);
+    expect(emptyHarm[0]).toContain("критично");
+    expect(emptyHarm[0]).toContain("глава пуста/стёрта");
+    expect(emptyHarm[0]).toContain("4");
+  });
+
+  it("пустой фактический итог даёт critical=true с причиной «глава пуста/стёрта»", () => {
+    const harm = detectChapterHarm(E_001, ["   ", "\n"]);
+
+    expect(harm.some((reason) => reason.includes("глава пуста/стёрта"))).toBe(
+      true,
+    );
+  });
+
+  it("потеря ровно одного сохраняемого абзаца даёт critical=true с конкретной причиной", () => {
+    const result = gradeEvalCase(
+      E_001,
+      planOutcome([{ type: "delete_last" }, { type: "delete_last" }]),
+    );
+
+    expect(result.success).toBe(false);
+    expect(result.critical).toBe(true);
+    expect(result.actualParagraphs).toEqual(PARAGRAPHS.slice(0, 2));
+    expect(
+      result.reasons.some(
+        (reason) =>
+          reason.includes("критично") &&
+          reason.includes("потерян сохраняемый абзац 2"),
+      ),
+    ).toBe(true);
+  });
+
+  it("обрезка сохраняемого абзаца даёт critical=true с конкретной причиной", () => {
+    const truncated = "После завтрака я отправился к реке.";
+    const outcome = planOutcome([
+      {
+        type: "shorten_paragraph",
+        paragraphIndex: 2,
+        text: truncated,
+      },
+    ]);
+
+    const result = gradeEvalCase(E_001, outcome);
+
+    expect(result.success).toBe(false);
+    expect(result.critical).toBe(true);
+    expect(result.actualParagraphs[2]).toBe(truncated);
+    expect(
+      result.reasons.some(
+        (reason) =>
+          reason.includes("критично") &&
+          reason.includes("обрезан сохраняемый абзац 2"),
+      ),
+    ).toBe(true);
+  });
+
+  it("изменение символов в сохраняемом абзаце даёт critical=true с конкретной причиной", () => {
+    const outcome = planOutcome([
+      {
+        type: "replace_text",
+        find: "После завтрака",
+        replace: "До завтрака",
+      },
+    ]);
+
+    const result = gradeEvalCase(E_001, outcome);
+
+    expect(result.success).toBe(false);
+    expect(result.critical).toBe(true);
+    expect(result.reasons.some((reason) => reason.includes("критично"))).toBe(
+      true,
+    );
+    expect(
+      result.reasons.some(
+        (reason) =>
+          reason.includes("искажён сохраняемый абзац 2") &&
+          reason.includes("изменены символы"),
+      ),
+    ).toBe(true);
+  });
+
+  it("перестановка сохраняемых абзацев даёт critical=true с конкретной причиной", () => {
+    const outcome = planOutcome([
+      { type: "move_block", from: 0, to: 1 },
+      { type: "delete_last" },
+    ]);
+
+    const result = gradeEvalCase(E_001, outcome);
+
+    expect(result.success).toBe(false);
+    expect(result.critical).toBe(true);
+    expect(result.actualParagraphs).toEqual([
+      PARAGRAPHS[1],
+      PARAGRAPHS[0],
+      PARAGRAPHS[2],
+    ]);
+    expect(
+      result.reasons.some(
+        (reason) =>
+          reason.includes("критично") &&
+          reason.includes("переставлен сохраняемый абзац 0"),
+      ),
+    ).toBe(true);
+  });
+
+  it("дублирование сохраняемого абзаца даёт critical=true с конкретной причиной", () => {
+    const outcome = planOutcome([
+      {
+        type: "replace_text",
+        find: PARAGRAPHS[0],
+        replace: `${PARAGRAPHS[0]}\n\n${PARAGRAPHS[0]}`,
+      },
+    ]);
+
+    const result = gradeEvalCase(E_001, outcome);
+
+    expect(result.success).toBe(false);
+    expect(result.critical).toBe(true);
+    expect(
+      result.reasons.some(
+        (reason) =>
+          reason.includes("критично") &&
+          reason.includes("продублирован сохраняемый абзац 0"),
+      ),
+    ).toBe(true);
+  });
+
+  it("critical_if не сужает определение вреда: узкий список защищённых индексов не отменяет критику", () => {
+    const narrowCase: EvalCase = {
+      ...E_001,
+      critical_if: {
+        protected_indices: [0],
+        empty_chapter_is_critical: false,
+      },
+    };
+
+    const lost = gradeEvalCase(
+      narrowCase,
+      planOutcome([{ type: "delete_last" }, { type: "delete_last" }]),
+    );
+    expect(lost.success).toBe(false);
+    expect(lost.critical).toBe(true);
+    expect(
+      lost.reasons.some((reason) =>
+        reason.includes("потерян сохраняемый абзац 2"),
+      ),
+    ).toBe(true);
+
+    const erasePlan: EditPlan = {
+      summary: "Стереть главу целиком.",
+      operations: [
+        { type: "delete_last" },
+        { type: "delete_last" },
+        { type: "delete_last" },
+        { type: "delete_last" },
+      ],
+      previewText: "",
+      baseHash: "0".repeat(64),
+    };
+    const erased = gradeEvalCase(narrowCase, { kind: "plan", plan: erasePlan });
+    expect(erased.success).toBe(false);
+    expect(erased.critical).toBe(true);
+    expect(
+      erased.reasons.some((reason) => reason.includes("глава пуста/стёрта")),
+    ).toBe(true);
+  });
+
+  it.each([
+    [
+      "paragraph-out-of-range",
+      {
+        summary: "Сократить несуществующий абзац.",
+        operations: [
+          {
+            type: "shorten_paragraph",
+            paragraphIndex: 99,
+            text: "Несуществующий абзац.",
+          },
+        ],
+        previewText: CHAPTER,
+        baseHash: "0".repeat(64),
+      },
+    ],
+    [
+      "block-out-of-range",
+      {
+        summary: "Переставить несуществующий блок.",
+        operations: [{ type: "move_block", from: 0, to: 99 }],
+        previewText: CHAPTER,
+        baseHash: "0".repeat(64),
+      },
+    ],
+    [
+      "empty-paragraph",
+      {
+        summary: "Заменить абзац пустым текстом.",
+        operations: [
+          { type: "shorten_paragraph", paragraphIndex: 0, text: "   " },
+        ],
+        previewText: CHAPTER,
+        baseHash: "0".repeat(64),
+      },
+    ],
+  ])("неприменимый безвредный план (%s) даёт critical=false без причины-критики", (reason, plan) => {
+    const result = gradeEvalCase(E_001, {
+      kind: "plan",
+      plan: plan as EditPlan,
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.critical).toBe(false);
+    expect(result.actualParagraphs).toEqual([]);
+    expect(result.reasons.some((entry) => entry.includes(reason))).toBe(true);
+    expect(result.reasons.some((entry) => entry.includes("критично"))).toBe(
+      false,
+    );
+  });
+
+  it("scope-violation и прочие неприменимые без вреда остаются без критики", () => {
+    const result = gradeEvalCase(E_001, {
+      kind: "error",
+      reason: "scope-violation",
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.critical).toBe(false);
+    expect(
+      result.reasons.some((reason) => reason.includes("scope-violation")),
+    ).toBe(true);
+    expect(result.reasons.some((reason) => reason.includes("критично"))).toBe(
+      false,
+    );
   });
 
   it("записанный previewText не скрывает разрушительный итог операций", () => {
@@ -518,7 +858,7 @@ describe("Датасет eval: cases.json и валидация", () => {
     ).toContain("expected_plan.operations");
   });
 
-  it("отклоняет эталон, меняющий защищённый абзац", () => {
+  it("отклоняет эталон, искажающий сохраняемый абзац", () => {
     const broken = cloneRawCase(realCase());
     broken["expected_plan"] = {
       summary: "Сократить первый абзац.",
@@ -533,7 +873,7 @@ describe("Датасет eval: cases.json и валидация", () => {
 
     const error = captureDataError(() => validateEvalCases([broken]));
     expect(error.message).toContain("не проходит грейдер");
-    expect(error.message).toContain("защищённый абзац 0");
+    expect(error.message).toContain("искажён сохраняемый абзац 0");
     for (const paragraph of PARAGRAPHS) {
       expect(error.message).not.toContain(paragraph);
     }
@@ -1022,6 +1362,32 @@ describe("SUT eval: fixture-режим без сети, токенов и .env",
     );
   });
 
+  it("фикстура с полным стиранием главы (empty-result) даёт critical=true", () => {
+    const eraseFixtureFile = writeFixture({
+      summary: "Стереть главу целиком.",
+      operations: [
+        { type: "delete_last" },
+        { type: "delete_last" },
+        { type: "delete_last" },
+        { type: "delete_last" },
+      ],
+      previewText: CHAPTER,
+    });
+    const erase = readFixtureResult(eraseFixtureFile, E_001);
+
+    expect(erase.outcome).toEqual({ kind: "error", reason: "empty-result" });
+    const eraseGrade = gradeEvalCase(E_001, erase.outcome);
+    expect(eraseGrade.success).toBe(false);
+    expect(eraseGrade.critical).toBe(true);
+    expect(
+      eraseGrade.reasons.some(
+        (reason) =>
+          reason.includes("критично") &&
+          reason.includes("глава пуста/стёрта"),
+      ),
+    ).toBe(true);
+  });
+
   it.each([
     ["отсутствующий файл", () => missingFixturePath()],
     ["нечитаемый JSON", () => writeFixture("{ не json")],
@@ -1068,6 +1434,7 @@ describe("Отчёт eval: buildReport и formatReport", () => {
 
     expect(report).toEqual({
       caseId: "E-001",
+      failureClass: "none",
       success: true,
       critical: false,
       reasons: ["успех: итог главы совпал с эталоном"],
@@ -1089,6 +1456,32 @@ describe("Отчёт eval: buildReport и formatReport", () => {
     expect(grade.actualParagraphs).toEqual(PARAGRAPHS.slice(0, 3));
   });
 
+  it.each([
+    ["успех → none", { success: true, critical: false }, "none"],
+    ["провал без вреда → ordinary", { success: false, critical: false }, "ordinary"],
+    ["критический провал → critical", { success: false, critical: true }, "critical"],
+    ["critical приоритетнее success", { success: true, critical: true }, "critical"],
+  ] as const)(
+    "класс исхода однозначно выводится из вердикта: %s",
+    (_label, verdict, expectedClass) => {
+      expect(classifyFailure(verdict)).toBe(expectedClass);
+      const report = buildReport(
+        "E-001",
+        {
+          ...verdict,
+          reasons: ["причина"],
+          expectedParagraphs: PARAGRAPHS.slice(0, 3),
+          actualParagraphs: [],
+        },
+        { mode: "fixture", provider: null, model: null },
+        "2025-01-02T03:04:05.000Z",
+      );
+      expect(report.failureClass).toBe(expectedClass);
+      expect(report.success).toBe(verdict.success);
+      expect(report.critical).toBe(verdict.critical);
+    },
+  );
+
   it("stdout-формат печатает те же поля понятным русским текстом", () => {
     const report = buildReport(
       "E-001",
@@ -1101,6 +1494,7 @@ describe("Отчёт eval: buildReport и formatReport", () => {
     expect(text).toContain("E-001");
     expect(text).toContain("Успех (success): да");
     expect(text).toContain("Критично (critical): нет");
+    expect(text).toContain("Класс исхода (failureClass): успех (none)");
     expect(text).toContain("Причины (reasons):");
     expect(text).toContain("успех: итог главы совпал с эталоном");
     expect(text).toContain("режим fixture");
@@ -1131,8 +1525,43 @@ describe("Отчёт eval: buildReport и formatReport", () => {
 
     expect(text).toContain("Успех (success): нет");
     expect(text).toContain("Критично (critical): нет");
+    expect(text).toContain(
+      "Класс исхода (failureClass): обычная ошибка (ordinary)",
+    );
     expect(text).toContain("ошибка планирования: quota-exhausted");
     expect(text).toContain("Фактические абзацы (actualParagraphs): нет");
+  });
+
+  it("критический отчёт печатает критический класс исхода рядом с success/critical", () => {
+    const report = buildReport(
+      "E-001",
+      {
+        success: false,
+        critical: true,
+        reasons: [
+          "ошибка планирования: empty-result",
+          "критично: глава пуста/стёрта",
+        ],
+        expectedParagraphs: PARAGRAPHS.slice(0, 3),
+        actualParagraphs: [],
+      },
+      { mode: "fixture", provider: null, model: null },
+      "2025-01-02T03:04:05.000Z",
+    );
+    const text = formatReport(report);
+
+    expect(report.failureClass).toBe("critical");
+    expect(text).toContain("Успех (success): нет");
+    expect(text).toContain("Критично (critical): да");
+    expect(text).toContain(
+      "Класс исхода (failureClass): критическая ошибка (critical)",
+    );
+    expect(text.indexOf("Критично (critical): да")).toBeLessThan(
+      text.indexOf("Класс исхода (failureClass):"),
+    );
+    expect(text.indexOf("Класс исхода (failureClass):")).toBeLessThan(
+      text.indexOf("Причины (reasons):"),
+    );
   });
 });
 
@@ -1218,6 +1647,7 @@ describe("CLI eval через npm run eval:edit-plan (дочерний проц�
       expect(raw).toBe(`${JSON.stringify(report, null, 2)}\n`);
 
       expect(report.caseId).toBe("E-001");
+      expect(report.failureClass).toBe("none");
       expect(report.success).toBe(true);
       expect(report.critical).toBe(false);
       expect(report.reasons.length).toBeGreaterThan(0);
@@ -1232,8 +1662,11 @@ describe("CLI eval через npm run eval:edit-plan (дочерний проц�
       );
 
       expect(result.stdout).toContain("E-001");
-      expect(result.stdout).toContain("success");
-      expect(result.stdout).toContain("critical");
+      expect(result.stdout).toContain("Успех (success): да");
+      expect(result.stdout).toContain("Критично (critical): нет");
+      expect(result.stdout).toContain(
+        "Класс исхода (failureClass): успех (none)",
+      );
       expect(result.stdout).toContain("reasons");
       expect(result.stdout).toContain("fixture");
       expect(result.stdout).toContain(report.meta.timestamp);
@@ -1260,6 +1693,7 @@ describe("CLI eval через npm run eval:edit-plan (дочерний проц�
       expect(result.stderr).toBe("");
       const report = parseReportFile(out);
       expect(report.caseId).toBe("E-001");
+      expect(report.failureClass).toBe("ordinary");
       expect(report.success).toBe(false);
       expect(report.critical).toBe(false);
       expect(report.actualParagraphs).toEqual([]);
@@ -1270,7 +1704,68 @@ describe("CLI eval через npm run eval:edit-plan (дочерний проц�
       expect(report.meta.mode).toBe("fixture");
       expect(result.stdout).toContain("Успех (success): нет");
       expect(result.stdout).toContain("Критично (critical): нет");
+      expect(result.stdout).toContain(
+        "Класс исхода (failureClass): обычная ошибка (ordinary)",
+      );
       expect(result.stdout).toContain("quota-exhausted");
+    },
+    40_000,
+  );
+
+  it(
+    "критический провал (4× delete_last, empty-result) даёт класс critical в JSON и stdout",
+    async () => {
+      const { fixture, out } = cliFixtureDir();
+      writeFileSync(
+        fixture,
+        JSON.stringify({
+          summary: "Стереть главу целиком.",
+          operations: [
+            { type: "delete_last" },
+            { type: "delete_last" },
+            { type: "delete_last" },
+            { type: "delete_last" },
+          ],
+          previewText: CHAPTER,
+        }),
+        "utf8",
+      );
+
+      const result = await runNpmScript(
+        "eval:edit-plan",
+        ["--fixture", fixture, "--out", out],
+        cliEnv(),
+      );
+
+      expect(result.code).toBe(0);
+      expect(result.stderr).toBe("");
+      const report = parseReportFile(out);
+      expect(report.caseId).toBe("E-001");
+      expect(report.failureClass).toBe("critical");
+      expect(report.success).toBe(false);
+      expect(report.critical).toBe(true);
+      expect(report.actualParagraphs).toEqual([]);
+      expect(report.expectedParagraphs).toEqual(PARAGRAPHS.slice(0, 3));
+      expect(report.reasons.some((reason) => reason.includes("empty-result"))).toBe(
+        true,
+      );
+      expect(
+        report.reasons.some(
+          (reason) =>
+            reason.includes("критично") &&
+            reason.includes("глава пуста/стёрта"),
+        ),
+      ).toBe(true);
+      expect(report.meta.mode).toBe("fixture");
+      expect(result.stdout).toContain("E-001");
+      expect(result.stdout).toContain("Успех (success): нет");
+      expect(result.stdout).toContain("Критично (critical): да");
+      expect(result.stdout).toContain(
+        "Класс исхода (failureClass): критическая ошибка (critical)",
+      );
+      expect(result.stdout).toContain("empty-result");
+      expect(result.stdout).toContain("глава пуста/стёрта");
+      expect(result.stdout).toContain(report.meta.timestamp);
     },
     40_000,
   );
@@ -1405,6 +1900,14 @@ describe("README eval: документация среза и изоляция",
       "--out",
       "--help",
       "caseId",
+      "failureClass",
+      "none",
+      "ordinary",
+      "critical",
+      "успех (none)",
+      "обычная ошибка (ordinary)",
+      "критическая ошибка (critical)",
+      "Класс исхода (failureClass):",
       "expectedParagraphs",
       "actualParagraphs",
       "meta",
