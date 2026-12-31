@@ -80,16 +80,19 @@ def cmd_run(root: Path, args: list[str], ui: UI) -> int:
 
 
 def run_cycle(root: Path, cfg: Config, ui: UI, agent=team.run_agent) -> int:
-    state = State.load(root)
-    cycle_no = state.cycles + 1
+    state = State()
+    cycle_no = 1
     started = datetime.now(timezone.utc).isoformat()
     budget = CallBudget(cfg.max_agent_calls)
     usage = {"tokens": 0, "cost": 0.0}
     current = {"stage": "PREFLIGHT"}
-    ui.plain(f"\naidevteam — цикл #{cycle_no}   (HEAD {gitops.head_sha(root)[:7]})")
+    done_ids: list[str] = []
+    all_tasks: list = []
+    verified = False
+    version_done = False
+    new_version: str | None = None
 
     def call(role: str, prompt: str) -> AgentResult:
-        current["stage"] = _stage_of(role)
         budget.spend()
         res = agent(root, role, prompt, timeout=cfg.stage_timeout_sec)
         usage["tokens"] += getattr(res, "tokens", 0)
@@ -97,11 +100,107 @@ def run_cycle(root: Path, cfg: Config, ui: UI, agent=team.run_agent) -> int:
         if ui.verbose and res.text:
             ui.plain(f"[dim]· {role}: {res.text[:2000]}[/dim]")
         if not res.ok:
-            raise AidevteamFailure(_stage_of(role), f"агент {role}: {res.error}")
+            raise AidevteamFailure(current["stage"], f"агент {role}: {res.error}")
         return res
 
+    def fail_cycle(stage: str, original: str, failure_body: str) -> int:
+        closed_sha: str | None = None
+        closed_version = new_version
+        close_error: str | None = None
+        if verified and done_ids and stage in ("LEARN", "VERSION", "COMMIT"):
+            try:
+                if not version_done:
+                    titles = {t.id: t.title for t in all_tasks}
+                    closed_version = bump_app_version(
+                        root, cycle_no, [(i, titles.get(i, "")) for i in done_ids]
+                    )
+                msg = f"feat(app): цикл {cycle_no} — {', '.join(done_ids)}"
+                closed_sha = gitops.commit_all(
+                    root, msg, cfg.agent_author_name, cfg.agent_author_email
+                )
+                if closed_sha is None:
+                    closed_sha = gitops.head_sha(root)
+            except Exception as exc:
+                close_error = f"{type(exc).__name__}: {exc}"
+        usage_summary = {
+            "calls": budget.used,
+            "tokens": usage["tokens"],
+            "cost": round(usage["cost"], 4),
+        }
+        if close_error:
+            write_failure(
+                root, stage,
+                failure_body
+                + f"\n\nЗакрывающий коммит после VERIFY не удался: {close_error}",
+            )
+            append_journal(root, {
+                "cycle": cycle_no, "started": started,
+                "finished": datetime.now(timezone.utc).isoformat(),
+                "ok": False, "commit": None,
+                "summary": (
+                    f"сбой на {stage}: {original}; "
+                    f"закрывающий коммит не удался: {close_error}"
+                ),
+                "usage": usage_summary,
+            })
+            ui.report(f"ЦИКЛ #{cycle_no}: СБОЙ ({stage})", [
+                ("Ошибка", original[:200]),
+                ("Закрытие", f"не удалось: {close_error[:200]}"),
+                ("Состояние", "main не тронут; изменения остались в рабочей копии"),
+                ("Дальше", "следующий aidevteam run разберёт .aidevteam/last-failure.md"),
+            ])
+            return 2
+        if closed_sha:
+            state.last_processed_commit = closed_sha
+            state.save(root)
+            write_failure(root, stage, failure_body)
+            entry = {
+                "cycle": cycle_no, "started": started,
+                "finished": datetime.now(timezone.utc).isoformat(),
+                "ok": False, "commit": closed_sha,
+                "summary": (
+                    f"сбой на {stage}: {original}; "
+                    f"работа закрыта штатным коммитом {closed_sha[:7]}"
+                ),
+                "usage": usage_summary,
+            }
+            if closed_version:
+                entry["version"] = closed_version
+            append_journal(root, entry)
+            ui.report(f"ЦИКЛ #{cycle_no}: СБОЙ ({stage})", [
+                ("Ошибка", original[:200]),
+                ("Закрытие", (
+                    f"работа закрыта штатным коммитом {closed_sha[:7]} "
+                    f"(feat(app): цикл {cycle_no} — {', '.join(done_ids)})"
+                )),
+                ("Состояние", (
+                    "рабочая копия чиста; версия и CHANGELOG зафиксированы"
+                    if closed_version else "рабочая копия чиста"
+                )),
+                ("Дальше", "следующий aidevteam run разберёт .aidevteam/last-failure.md"),
+            ])
+            return 2
+        write_failure(root, stage, failure_body)
+        append_journal(root, {
+            "cycle": cycle_no, "started": started,
+            "finished": datetime.now(timezone.utc).isoformat(),
+            "ok": False, "commit": None, "summary": f"сбой на {stage}: {original}",
+            "usage": usage_summary,
+        })
+        ui.report(f"ЦИКЛ #{cycle_no}: СБОЙ ({stage})", [
+            ("Ошибка", original[:200]),
+            ("Состояние", "main не тронут; изменения остались в рабочей копии"),
+            ("Дальше", "следующий aidevteam run разберёт .aidevteam/last-failure.md"),
+        ])
+        return 2
+
     try:
+        state = State.load(root)
+        cycle_no = state.cycles + 1
+        ui.plain(f"\naidevteam — цикл #{cycle_no}   (HEAD {gitops.head_sha(root)[:7]})")
+
         # --- PREFLIGHT -----------------------------------------------------
+        current["stage"] = "PREFLIGHT"
         with ui.stage("PREFLIGHT") as st:
             backend = team.agent_backend(cfg)
             if not team.probe(root, cfg):
@@ -148,6 +247,7 @@ def run_cycle(root: Path, cfg: Config, ui: UI, agent=team.run_agent) -> int:
         cycle_start_sha = gitops.head_sha(root)
 
         # --- SYNC ----------------------------------------------------------
+        current["stage"] = "SYNC"
         with ui.stage("SYNC") as st:
             new_commits = gitops.commits_since(root, state.last_processed_commit)
             st.ok(f"новых коммитов: {len(new_commits) or 'нет'}")
@@ -165,6 +265,83 @@ def run_cycle(root: Path, cfg: Config, ui: UI, agent=team.run_agent) -> int:
                 )
             all_tasks = taskmod.load_tasks(root)
             inc = taskmod.pending_current(all_tasks)
+
+        # Детерминированная дозапись после WIP-коммита: если задач к выполнению
+        # нет, но WIP-коммит закрыл выполненные задачи без версии и CHANGELOG
+        # (или их записи не попали в CHANGELOG), фиксируем это штатным коммитом
+        # до отчёта «работы нет». LLM и сеть не нужны.
+        if not inc:
+            missing = undocumented_wip_tasks(root, all_tasks)
+            if missing:
+                current["stage"] = "VERSION"
+                with ui.stage("VERSION", "дозапись версии и CHANGELOG после WIP-коммита") as st:
+                    new_version = bump_app_version(
+                        root, cycle_no, [(t.id, t.title) for t in missing]
+                    )
+                    version_done = True
+                    if new_version:
+                        st.ok(
+                            f"app v{new_version} · запись в app/CHANGELOG.md "
+                            f"({len(missing)} задач)"
+                        )
+                    else:
+                        st.off(
+                            "app/package.json | pyproject.toml ещё нет — "
+                            "версия не меняется"
+                        )
+                if new_version:
+                    current["stage"] = "COMMIT"
+                    msg = (
+                        f"feat(app): цикл {cycle_no} — "
+                        + ", ".join(t.id for t in missing)
+                    )
+                    with ui.stage("COMMIT") as st:
+                        sha = gitops.commit_all(
+                            root, msg, cfg.agent_author_name, cfg.agent_author_email
+                        )
+                        if sha is None:
+                            sha = gitops.head_sha(root)
+                            st.ok(f"нечего коммитить — {msg} (HEAD {sha[:7]})")
+                            st.off("push: пропуск — нового коммита нет")
+                        else:
+                            push = (
+                                "skipped: отключён конфигом (git.push = never)"
+                                if cfg.push == "never"
+                                else gitops.try_push(root)
+                            )
+                            st.ok(f"main @ {sha[:7]}  {msg}")
+                            if push == "ok":
+                                st.ok("push: ok")
+                            else:
+                                st.off(f"push: {push}")
+                    state.cycles = cycle_no
+                    state.last_processed_commit = sha
+                    state.save(root)
+                    append_journal(root, {
+                        "cycle": cycle_no, "started": started,
+                        "finished": datetime.now(timezone.utc).isoformat(),
+                        "ok": True, "commit": sha,
+                        "summary": (
+                            "дозапись после WIP-коммита: "
+                            + ", ".join(t.id for t in missing)
+                        ),
+                        "usage": {
+                            "calls": budget.used,
+                            "tokens": usage["tokens"],
+                            "cost": round(usage["cost"], 4),
+                        },
+                        "version": new_version,
+                    })
+                    ui.report(f"ЦИКЛ #{cycle_no} ЗАВЕРШЁН", [
+                        ("Сделано", (
+                            f"дозапись после WIP-коммита: {len(missing)} задач "
+                            f"({', '.join(t.id for t in missing)})"
+                        )),
+                        ("Версия", f"app v{new_version}"),
+                        ("Коммит", f"main @ {sha[:7]}  {msg}"),
+                        ("Дальше", "следующий aidevteam run проверит новую работу"),
+                    ])
+                    return 0
         drafts = taskmod.load_drafts(root)
         ready = [d for d in drafts if taskmod.draft_ready(d)]
         blocked = [d for d in drafts if d not in ready]
@@ -181,6 +358,7 @@ def run_cycle(root: Path, cfg: Config, ui: UI, agent=team.run_agent) -> int:
             return 0
 
         # --- ANALYZE -------------------------------------------------------
+        current["stage"] = "ANALYZE"
         if failure or new_commits or ready:
             with ui.stage("ANALYZE", "аналитик изучает проект") as st:
                 specs_before = {
@@ -226,6 +404,7 @@ def run_cycle(root: Path, cfg: Config, ui: UI, agent=team.run_agent) -> int:
 
         # --- SPECIFY / PLAN -------------------------------------------------
         ui.skip("SPECIFY", "делегировано аналитику (ANALYZE)")
+        current["stage"] = "PLAN"
         new_specs = [
             p.parent.name
             for p in (root / "specs").glob("*/spec.md")
@@ -257,7 +436,8 @@ def run_cycle(root: Path, cfg: Config, ui: UI, agent=team.run_agent) -> int:
             inc = taskmod.pending_current(taskmod.load_tasks(root))
 
         # --- EXECUTE -------------------------------------------------------
-        done_ids: list[str] = []
+        current["stage"] = "EXECUTE"
+        done_ids = []
         if inc:
             with ui.stage("EXECUTE", f"разработчик выполняет текущий инкремент (#{state.increment_no})") as st:
                 for t in inc:
@@ -281,6 +461,7 @@ def run_cycle(root: Path, cfg: Config, ui: UI, agent=team.run_agent) -> int:
             ui.skip("EXECUTE", "задач для выполнения нет")
 
         # --- REVIEW --------------------------------------------------------
+        current["stage"] = "REVIEW"
         if done_ids:
             with ui.stage("REVIEW", "ревьюер проверяет изменения") as st:
                 approved = False
@@ -343,10 +524,12 @@ def run_cycle(root: Path, cfg: Config, ui: UI, agent=team.run_agent) -> int:
                     raise AidevteamFailure("VERIFY", f"{g.name}: {g.detail}")
                 st.ok(f"{g.name}: ok" if not g.detail else f"{g.name}: {g.detail[:60]}")
 
+        verified = True
         for t in inc:
             taskmod.mark_done(t)
 
         # --- LEARN ---------------------------------------------------------
+        current["stage"] = "LEARN"
         if done_ids:
             with ui.stage("LEARN", "ретроспектива → память проекта") as st:
                 before = set(gitops.dirty_paths(root))
@@ -379,14 +562,14 @@ def run_cycle(root: Path, cfg: Config, ui: UI, agent=team.run_agent) -> int:
             ui.skip("LEARN", "не было выполненных задач")
 
         # --- VERSION -------------------------------------------------------
-        new_version = None
+        current["stage"] = "VERSION"
         if done_ids:
-            current["stage"] = "VERSION"
             with ui.stage("VERSION", "версия приложения и changelog") as st:
                 titles = {t.id: t.title for t in all_tasks}
                 new_version = bump_app_version(
                     root, cycle_no, [(i, titles.get(i, "")) for i in done_ids]
                 )
+                version_done = True
                 if new_version:
                     st.ok(f"app v{new_version} · запись в app/CHANGELOG.md")
                     # VERIFY уже прошёл до bump: проверяем состояние, которое
@@ -413,14 +596,25 @@ def run_cycle(root: Path, cfg: Config, ui: UI, agent=team.run_agent) -> int:
                 if done_ids
                 else f"chore(sdlc): цикл {cycle_no} — актуализация артефактов"
             )
-            sha = gitops.commit_all(root, msg, cfg.agent_author_name, cfg.agent_author_email)
-            push = "skipped: отключён конфигом (git.push = never)" if cfg.push == "never" \
-                else gitops.try_push(root)
-            st.ok(f"main @ {sha[:7]}  {msg}")
-            if push == "ok":
-                st.ok("push: ok")
+            try:
+                sha = gitops.commit_all(
+                    root, msg, cfg.agent_author_name, cfg.agent_author_email
+                )
+            except (RuntimeError, OSError) as exc:
+                st.fail(str(exc))
+                raise AidevteamFailure("COMMIT", str(exc)) from exc
+            if sha is None:
+                sha = gitops.head_sha(root)
+                st.ok(f"нечего коммитить — {msg} (HEAD {sha[:7]})")
+                st.off("push: пропуск — нового коммита нет")
             else:
-                st.off(f"push: {push}")
+                push = "skipped: отключён конфигом (git.push = never)" if cfg.push == "never" \
+                    else gitops.try_push(root)
+                st.ok(f"main @ {sha[:7]}  {msg}")
+                if push == "ok":
+                    st.ok("push: ok")
+                else:
+                    st.off(f"push: {push}")
 
         # .aidevteam/ — локальное состояние (в .gitignore); прогресс проекта
         # переносится статусами в tasks.md, которые закоммичены выше.
@@ -486,20 +680,17 @@ def run_cycle(root: Path, cfg: Config, ui: UI, agent=team.run_agent) -> int:
         return 130
 
     except (AidevteamFailure, BudgetExceeded) as exc:
-        stage = getattr(exc, "stage", "CYCLE")
-        write_failure(root, stage, f"{exc}\n\n{traceback.format_exc(limit=3)}")
-        append_journal(root, {
-            "cycle": cycle_no, "started": started,
-            "finished": datetime.now(timezone.utc).isoformat(),
-            "ok": False, "commit": None, "summary": f"сбой на {stage}: {exc}",
-            "usage": {"calls": budget.used, "tokens": usage["tokens"], "cost": round(usage["cost"], 4)},
-        })
-        ui.report(f"ЦИКЛ #{cycle_no}: СБОЙ ({stage})", [
-            ("Ошибка", str(exc)[:200]),
-            ("Состояние", "main не тронут; изменения остались в рабочей копии"),
-            ("Дальше", "следующий aidevteam run разберёт .aidevteam/last-failure.md"),
-        ])
-        return 2
+        stage = getattr(exc, "stage", None) or current["stage"]
+        return fail_cycle(
+            stage, str(exc), f"{exc}\n\n{traceback.format_exc(limit=3)}"
+        )
+
+    except Exception as exc:
+        stage = current["stage"]
+        detail = f"{type(exc).__name__}: {exc}"
+        return fail_cycle(
+            stage, detail, f"{detail}\n\n{traceback.format_exc(limit=5)}"
+        )
 
 
 def _worktree_snapshot(root: Path, base: str) -> tuple[set[str], str]:
@@ -517,8 +708,57 @@ def _parse_verdict(text: str) -> str:
     return verdict
 
 
-def _stage_of(role: str) -> str:
-    return {"analyst": "ANALYZE", "developer": "EXECUTE", "reviewer": "REVIEW", "planner": "PLAN"}.get(role, "CYCLE")
+WIP_COMMIT_MESSAGE = "wip: незавершённая работа после сбоя цикла"
+
+
+def _wip_task_specs(root: Path) -> set[str]:
+    """Спеки, чьи `tasks.md` менялись в WIP-коммитах после сбоя цикла."""
+    out = gitops.run_git(root, "log", "--format=%H%x09%s", "HEAD")
+    specs: set[str] = set()
+    for line in out.splitlines():
+        if "\t" not in line:
+            continue
+        sha, subject = line.split("\t", 1)
+        if subject.strip() != WIP_COMMIT_MESSAGE:
+            continue
+        changed = gitops.run_git(
+            root, "diff-tree", "--no-commit-id", "--name-only", "-r", "--root", sha
+        )
+        for path in changed.splitlines():
+            parts = path.split("/")
+            if len(parts) == 3 and parts[0] == "specs" and parts[2] == "tasks.md":
+                specs.add(parts[1])
+    return specs
+
+
+def _task_in_changelog(changelog: str, task_id: str, title: str) -> bool:
+    """Есть ли в CHANGELOG строка с парой (T-NNN, название)."""
+    id_re = re.compile(rf"(?<![A-Za-z0-9-]){re.escape(task_id)}(?![0-9])")
+    for line in changelog.splitlines():
+        if id_re.search(line) and (not title or title in line):
+            return True
+    return False
+
+
+def undocumented_wip_tasks(root: Path, tasks: list) -> list:
+    """Выполненные задачи WIP-коммитов, пары (ID, название) которых нет в CHANGELOG."""
+    specs = _wip_task_specs(root)
+    if not specs:
+        return []
+    ch_path = root / "app" / "CHANGELOG.md"
+    changelog = ch_path.read_text(encoding="utf-8") if ch_path.exists() else ""
+    missing = []
+    seen: set[tuple[str, str]] = set()
+    for task in tasks:
+        if task.spec not in specs or task.status != "done":
+            continue
+        key = (task.id, task.title)
+        if key in seen:
+            continue
+        if not _task_in_changelog(changelog, task.id, task.title):
+            missing.append(task)
+            seen.add(key)
+    return missing
 
 
 def bump_app_version(root: Path, cycle_no: int, done: list[tuple[str, str]]) -> str | None:

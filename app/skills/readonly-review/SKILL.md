@@ -1060,3 +1060,23 @@ API, чтобы проверить BotFather `/setdomain`. Дифф был де�
   20–30 шагов**; untracked снова не в diffstat (скил `review-scope`), но
   найден без лишних шагов, потому что `git status --short` первым.
 
+## Цикл 62 (017, оркестратор): read-only без tempdir — не искать pytest
+
+- Дифф 6 файлов `orchestrator/` / +891/−49 (+2 строки критериев в `tasks.md`,
+  0 untracked): **3,25M / 46 шагов / 58 инструментов / 0 правок** — почти
+  втрое дороже вилки; 50 `bash` (git diff/status, `cat`/`sed`, поиск окружения),
+  4 `read`, 4 `grep`, 1 python AST-проверка, `APPROVE` + 8 неблокирующих.
+- `ruff check --no-cache .` из `.aidevteam/venv/bin/ruff` — зелёный;
+  `python3 -c "import ast; ast.parse(...)"` подтвердил синтаксис 6 файлов.
+  `pytest`/`pip` в песочнице падают раньше тестов: `FileNotFoundError: No
+  usable temporary directory found in ['/tmp', '/var/tmp', '/usr/tmp',
+  '/home/.../orchestrator']`; `TMPDIR=/dev/shm` тоже отклонён. **0 прогонов
+  тестов**, так и писать в вердикте; не тратить 10–15 шагов на `which python`,
+  `find / -name pytest`, `pip install --target` — рабочих `pytest` в системе
+  нет, только `.aidevteam/venv/bin/python -m pytest` у разработчика.
+- Правило: в read-only для Python-диффа начинать с `git diff --stat`, `ruff
+  --no-cache`, `ast.parse`; дальше статическая сверка критериев. Бюджет
+  7 файлов / +900 строк `sdlc`-диффа — **1,5–2,5M / 25–30 шагов**, а не
+  пол 1,9–3,1M; цена 46 шагов в цикле 62 — это поиск окружения и чтение
+  исторических файлов, а не объём диффа (факт `255`, ADR-121).
+

@@ -19,7 +19,16 @@ description: Как посчитать фактический расход ци�
 
    ```sh
    ls -1 .aidevteam/dsh-home/sessions/--workspace--/session-*/session.v4.jsonl.zstd
+   ls -1 ~/.dsh/sessions/--home-friend-sofia-book-writer--/session-*/session.v4.jsonl.zstd
    ```
+
+   В этой среде сессии DSH этого воркспейса лежат в
+   `~/.dsh/sessions/--home-friend-sofia-book-writer--/`, а не в
+   `.aidevteam/dsh-home/sessions/--workspace--` (там старые сессии до 14.12);
+   проверять оба пути и фильтровать по времени/запросу. Быстрее одним
+   `zstd -dc` + Python: считать `assistant/message.data.usage.totalTokens`,
+   `step/end`, `tool/call`, первый `user/message` и последний
+   `assistant/message` (`VERDICT:`).
 
 2. Распакуй и просуммируй `usage` скриптом (Node 22+ с `zlib.zstdDecompressSync`,
    в этом проекте проверено на Node 24):
@@ -1931,4 +1940,21 @@ T-017 (`f441e797…` 11,48M + `40b46174…`/`4c559e52…` 4,27M). Уроки: (1
   ANALYZE-ретраев и прерванные dev-сессии), отдельно `полезные` и `прямые
   потери`; ANALYZE, который «просто сверяет» после сбоя, всё равно стоит
   0,1–3,4M; резерв WIP 1,5–2× (факты `251`–`253`, ADR-118/120).
+
+## Цикл 62 (30–31.12): 016 и 017, потерянный LEARN и 4 `M` sdlc
+
+- **016 (eval плана правки):** 22 сессии, 23,49M / 272 шага / 477 инструментов;
+  INTAKE 0,57 + ANALYZE/PLAN 0,68 + dev 16,06 (две попытки 8,41 + 7,65) +
+  ревью 1,24 + LEARN 4,35 (оборван `TIMEOUT`, 0 `edit`/`write`) + ANALYZE
+  после WIP 0,43. Работа в WIP `3b7113b`/`076d89d`, версия `0.113.0`,
+  CHANGELOG без T-001…T-005 (факт `254`).
+- **017 (оркестратор):** 7 сессий, 11,45M до LEARN / 149 шагов / 256
+  инструментов; `aidevteam plan` 0,47M + ANALYZE 0,61M + dev 7,12M / 70 шагов +
+  ревью 3,25M / 46 шагов (0 прогонов тестов). 4 `M` = 7,12M dev = 0,32×
+  наивных 22,52M; ревью — 46% цикла из-за поиска pytest/tempdir (факт `255`).
+- Уроки: LM-сессии DSH — в `~/.dsh/...`, а не в `.aidevteam/dsh-home`;
+  LEARN-сессия 016 (4,35M) весь бюджет потратила на разведку без записи —
+  сначала `write` фактов/ADR; ярлык `M` не годится для не-UI задач (факт
+  `256`); при `state.cycles=61` новый заход после сбоя снова получает номер
+  62 — различать цикл по дате/спеке.
 

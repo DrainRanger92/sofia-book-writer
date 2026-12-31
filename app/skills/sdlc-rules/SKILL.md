@@ -69,5 +69,23 @@ description: Как делать и оценивать sdlc-задачу пра�
   `- [ ]`/`- [x]`) или менять `app/README.md` с чек-листом владельца.
 - Считать `0 write/edit` признаком маленькой правки: смотри `git diff --stat`.
 
-**Связанные:** факты `015`, `017`, `092`, `093`; ADR-047; скилы `docs-task`,
-`edit-batching`, `code-gates`, `git-sandbox`.
+## Цикл 62 (017, оркестратор Python): 4 `M` = 7,12M dev, ревью 3,25M
+
+- Задачи T-001…T-004 (питон-пакет `orchestrator/src/aidevteam/`: `gitops.py`,
+  `cycle.py`, `watch.py` + тесты) дали **1,37 / 1,77 / 2,28 / 1,70M dev**,
+  всего 7,12M / 70 шагов / 151 инструмент — ярлыки `M` завышают в 2,5–4,1×
+  (факт `256`). Правки: T-001 6 `edit`, T-002 14 `edit`, T-003 0 `edit` +
+  3 python-heredoc (самый дорогой — 2,28M и 1 красный тест), T-004 2 `edit` +
+  `cat >>` теста. Коммиты только в `orchestrator/`; `specs/` правит ANALYZE
+  (2 строки критериев, 0,61M), не исполнитель.
+- Рабочие гейты — только venv: `PYTHONPATH=orchestrator/src
+  .aidevteam/venv/bin/python -m pytest orchestrator/tests -q` (179→187→193→194
+  passed) и `.aidevteam/venv/bin/ruff check orchestrator`; системные `pytest`,
+  `ruff`, `python3 -m pytest` отсутствуют (не тратить шаги на поиск).
+- В read-only ревью `.aidevteam/venv/bin/ruff check --no-cache .` работает, а
+  `pytest`/`pip` падают на создании tempdir (нет `/tmp`/`/var/tmp`/`/dev/shm`) —
+  **0 прогонов**; проверить синтаксис `ast.parse` и сверять критерии статикой,
+  зафиксировать «0 прогонов». Не искать окружение 10+ шагами (см. `readonly-review`).
+
+**Связанные:** факты `015`, `017`, `092`, `093`, `254`–`256`; ADR-047, ADR-121;
+скилы `docs-task`, `edit-batching`, `code-gates`, `git-sandbox`, `readonly-review`.

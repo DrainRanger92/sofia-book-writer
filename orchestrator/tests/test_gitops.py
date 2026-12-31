@@ -1,4 +1,12 @@
+import pytest
+
 from aidevteam import gitops
+
+
+def _install_failing_pre_commit(repo):
+    hook = repo / ".git" / "hooks" / "pre-commit"
+    hook.write_text("#!/bin/sh\necho 'pre-commit hook failed' >&2\nexit 1\n", encoding="utf-8")
+    hook.chmod(0o755)
 
 
 def test_head_and_commits_since(repo):
@@ -27,3 +35,19 @@ def test_commit_author(repo):
 
 def test_try_push_without_remote(repo):
     assert gitops.try_push(repo).startswith("skipped")
+
+
+def test_commit_all_nothing_to_commit_is_none(repo):
+    head = gitops.head_sha(repo)
+    assert gitops.commit_all(repo, "пусто", "a", "a@e") is None
+    assert gitops.head_sha(repo) == head
+
+
+def test_commit_all_real_git_error_not_masked(repo):
+    _install_failing_pre_commit(repo)
+    (repo / "x.txt").write_text("1", encoding="utf-8")
+    head = gitops.head_sha(repo)
+    with pytest.raises(RuntimeError, match="commit"):
+        gitops.commit_all(repo, "feat: x", "a", "a@e")
+    assert gitops.head_sha(repo) == head
+    assert gitops.has_staged_changes(repo)

@@ -20,7 +20,7 @@
 
 ### T-001: Пустой COMMIT — штатный пропуск без маскировки ошибок git
 - тип: sdlc
-- статус: pending
+- статус: done
 - зависит: —
 - размер: M
 
@@ -35,11 +35,11 @@
 - Цикл с пустым COMMIT (рабочая копия чистая после WIP-коммита или актуализации артефактов) завершается кодом 0: в `.aidevteam/journal.jsonl` запись `ok:true`, `commit` равен текущему `HEAD`, `state.cycles` увеличен на 1, `state.last_processed_commit` равен `HEAD`, новый коммит не создаётся
 - Реальная ошибка git на коммите (например, падающий pre-commit хук или иной ненулевой код возврата `git commit`) не трактуется как пустой COMMIT: этап COMMIT завершается сбоем, пишется `.aidevteam/last-failure.md` с этапом COMMIT, в журнал — `ok:false`, `run_cycle` возвращает 2
 - В `orchestrator/tests/test_gitops.py` и/или `test_cycle.py` добавлены тесты обоих исходов на временном git-репозитории без сети, LLM и токенов
-- `pytest orchestrator/tests -q` и `ruff check orchestrator` зелёные; изменения только в `orchestrator/`, `app/`, `specs/` и защищённые пути не тронуты
+- `pytest orchestrator/tests -q` и `ruff check orchestrator` зелёные; изменения ограничены `orchestrator/` (код, тесты и документация оркестратора); `app/`, `specs/`, `dsh/`, `docker/`, `aidevteam.toml` и wrapper `aidevteam` не тронуты
 
 ### T-002: Авария любого этапа не роняет watch и не крутит PREFLIGHT без паузы
 - тип: sdlc
-- статус: pending
+- статус: done
 - зависит: —
 - размер: M
 
@@ -53,11 +53,11 @@
 - В `orchestrator/src/aidevteam/watch.py` сбой цикла (код 2 или перехваченное исключение) печатает предупреждение и продолжает наблюдение, не завершая процесс и не возвращая приглашение шелла; при `--once` после предупреждения возвращает 0
 - После сбойного цикла следующий тик не запускает PREFLIGHT немедленно: выдерживается пауза не меньше `watch_interval_sec` (как при `worked=False`), а `KeyboardInterrupt` сохраняет прежнее поведение — код 130 в `run_cycle` и штатная остановка `watch`
 - В `orchestrator/tests/test_watch.py` и `test_cycle.py` добавлены тесты: исключение на этапе даёт `ok:false` в журнале, `last-failure.md` и код 2; `watch` после сбоя продолжает работу (второй тик выполняется), спит `watch_interval_sec` (sleep замокан) и не крутит цикл без паузы; `--once` возвращает 0 после сбоя; прерывание сохраняет код 130
-- `pytest orchestrator/tests -q` и `ruff check orchestrator` зелёные; изменения только в `orchestrator/`, `app/`, `specs/` и защищённые пути не тронуты
+- `pytest orchestrator/tests -q` и `ruff check orchestrator` зелёные; изменения ограничены `orchestrator/` (код, тесты и документация оркестратора); `app/`, `specs/`, `dsh/`, `docker/`, `aidevteam.toml` и wrapper `aidevteam` не тронуты
 
 ### T-003: Сбой после VERIFY закрывает проверенную работу штатным коммитом
 - тип: sdlc
-- статус: pending
+- статус: done
 - зависит: T-002
 - размер: M
 
@@ -71,11 +71,11 @@ CHANGELOG, а не оставлять её в рабочей копии до WIP
 - После закрывающего пути рабочая копия чиста, `state.last_processed_commit` указывает на закрывающий коммит, в журнале запись `ok:false` содержит ненулевой `commit` с этим SHA и причину сбоя, а `.aidevteam/last-failure.md` сохраняет исходную ошибку; повторного bump версии и дублирования записи CHANGELOG нет
 - Сбои до или на VERIFY и `KeyboardInterrupt` работу автоматически не коммитят и сохраняют прежнее поведение (код 2 для сбоя, 130 для прерывания); если закрывающий коммит сам не удался, в отчёте о сбое присутствуют исходная и новая причины и возвращается код 2
 - В `orchestrator/tests/test_cycle.py` добавлены тесты на временном git-репозитории с фейковым агентом: сбой LEARN (например, `dsh: TIMEOUT`/`AidevteamFailure`), сбой VERSION и сбой COMMIT после зелёного VERIFY с выполненными задачами дают один штатный коммит `feat(app): цикл N — T-…`, bump версии в `app/package.json` (или `pyproject.toml`), запись в `app/CHANGELOG.md`, чистую копию и `ok:false` с SHA в журнале; сбой до VERIFY работу не коммитит; тесты не требуют сети, LLM и токенов
-- `pytest orchestrator/tests -q` и `ruff check orchestrator` зелёные; изменения только в `orchestrator/`, `app/`, `specs/` и защищённые пути не тронуты
+- `pytest orchestrator/tests -q` и `ruff check orchestrator` зелёные; изменения ограничены `orchestrator/` (код, тесты и документация оркестратора); `app/`, `specs/`, `dsh/`, `docker/`, `aidevteam.toml` и wrapper `aidevteam` не тронуты
 
 ### T-004: Следующий цикл дозаписывает версию и CHANGELOG после WIP-закрытия
 - тип: sdlc
-- статус: pending
+- статус: done
 - зависит: T-003
 - размер: M
 
@@ -89,6 +89,6 @@ CHANGELOG, а не оставлять её в рабочей копии до WIP
 - При наличии таких задач версия приложения поднимается один раз (bump в `app/package.json` или `app/pyproject.toml`), в `app/CHANGELOG.md` добавляется запись со всеми недостающими задачами и их названиями из `tasks.md`, изменение коммитится штатным коммитом, а `state.last_processed_commit` обновляется; при отсутствии недостающих задач отчёт «работы нет» возвращается без нового коммита
 - Сверка идемпотентна: повторный цикл на том же репозитории не поднимает версию ещё раз и не дублирует записи CHANGELOG; старые выполненные задачи, уже отражённые в CHANGELOG, и задачи других спек не затрагиваются
 - В `orchestrator/tests/test_cycle.py` добавлен тест на фикстуре, повторяющей случай 30 декабря: WIP-коммит с `specs/016-edit-plan-eval/tasks.md` (T-001..T-005 в статусе `done`), `app/package.json` с версией `0.113.0`, отсутствие записей о T-001..T-005 в `app/CHANGELOG.md`, нет pending-задач и черновиков; следующий цикл без вызовов агента повышает версию до `0.114.0`, добавляет в CHANGELOG одну запись с T-001..T-005 и их названиями, коммитит её и не печатает «работы нет» до закрытия; повторный запуск ничего не меняет
-- `pytest orchestrator/tests -q` и `ruff check orchestrator` зелёные; история git в тестах не переписывается; изменения только в `orchestrator/`, `app/`, `specs/` и защищённые пути не тронуты
+- `pytest orchestrator/tests -q` и `ruff check orchestrator` зелёные; история git в тестах не переписывается; изменения ограничены `orchestrator/` (код, тесты и документация оркестратора); `app/`, `specs/`, `dsh/`, `docker/`, `aidevteam.toml` и wrapper `aidevteam` не тронуты
 
 ## Бэклог

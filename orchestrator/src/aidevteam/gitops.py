@@ -35,6 +35,12 @@ def changed_since(root: Path, sha: str) -> list[str]:
     return sorted(set(committed) | set(dirty_paths(root)))
 
 
+def has_staged_changes(root: Path) -> bool:
+    """Есть ли изменения в индексе (после `git add`)."""
+    out = run_git(root, "status", "--porcelain", "-uno")
+    return any(line[0] not in (" ", "?") for line in out.splitlines() if line)
+
+
 def _commit(root: Path, message: str, name: str, email: str) -> str:
     run_git(
         root, "-c", f"user.name={name}", "-c", f"user.email={email}",
@@ -43,13 +49,21 @@ def _commit(root: Path, message: str, name: str, email: str) -> str:
     return head_sha(root)
 
 
-def commit_all(root: Path, message: str, name: str, email: str) -> str:
+def commit_all(root: Path, message: str, name: str, email: str) -> str | None:
+    """Закоммитить всё; `None` — коммитить нечего (новый коммит не создан)."""
     run_git(root, "add", "-A")
+    if not has_staged_changes(root):
+        return None
     return _commit(root, message, name, email)
 
 
-def commit_paths(root: Path, paths: list[str], message: str, name: str, email: str) -> str:
+def commit_paths(
+    root: Path, paths: list[str], message: str, name: str, email: str
+) -> str | None:
+    """Закоммитить указанные пути; `None` — коммитить нечего."""
     run_git(root, "add", "--", *paths)
+    if not has_staged_changes(root):
+        return None
     return _commit(root, message, name, email)
 
 

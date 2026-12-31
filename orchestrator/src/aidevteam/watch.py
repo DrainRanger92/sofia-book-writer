@@ -65,22 +65,35 @@ def cmd_watch(root: Path, args: list[str], ui: UI) -> int:
         return 1
     try:
         while True:
-            gitops.run_git(root, "fetch", "--quiet", check=False)
             worked = False
-            if has_work(root):
-                worked = True
-                code = run_cycle(root, cfg, ui)
-                if code == 2:
-                    worked = False
-                    ui.plain("  ⚠ цикл упал — наблюдение продолжается, отчёт в .aidevteam/last-failure.md")
-                elif code != 0:
-                    # код 1 (PREFLIGHT/линт) или 130 (прервано): повтор не поможет,
-                    # а немедленный цикл в while превращался в бесконечный спам.
-                    ui.plain(f"  ⏹ цикл не завершён (код {code}) — наблюдение остановлено")
-                    return code
-            else:
+            try:
+                gitops.run_git(root, "fetch", "--quiet", check=False)
+                if has_work(root):
+                    worked = True
+                    code = run_cycle(root, cfg, ui)
+                    if code == 2:
+                        worked = False
+                        ui.plain(
+                            "  ⚠ цикл упал — наблюдение продолжается, "
+                            "отчёт в .aidevteam/last-failure.md"
+                        )
+                    elif code != 0:
+                        # код 1 (PREFLIGHT/линт) или 130 (прервано): повтор не поможет,
+                        # а немедленный цикл в while превращался в бесконечный спам.
+                        ui.plain(
+                            f"  ⏹ цикл не завершён (код {code}) — наблюдение остановлено"
+                        )
+                        return code
+                else:
+                    ui.plain(
+                        "  жду изменений… следующая проверка через "
+                        f"{cfg.watch_interval_sec // 60} мин (Ctrl+C — выход)"
+                    )
+            except Exception as exc:
+                worked = False
                 ui.plain(
-                    f"  жду изменений… следующая проверка через {cfg.watch_interval_sec // 60} мин (Ctrl+C — выход)"
+                    f"  ⚠ авария цикла: {type(exc).__name__}: {exc} — "
+                    "наблюдение продолжается, отчёт в .aidevteam/last-failure.md"
                 )
             if "--once" in args:
                 return 0
