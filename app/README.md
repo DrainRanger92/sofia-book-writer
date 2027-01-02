@@ -1505,6 +1505,45 @@ npm run build   # dist/ с копией SQL-миграций и web/dist чер�
 - LibreOffice в автоматических гейтах не нужен: OOXML проверяется распаковкой
   ZIP и well-formed XML, открытие в Writer — шаг пилота.
 
+### Eval плана правки (edit-plan)
+
+Отдельная офлайн-прослойка тестирования над `npm test`: eval стохастической
+части плана правки главы запускается по запросу и не заменяет штатные гейты.
+
+- **Что проверяет.** Кейс `E-001` из `scripts/eval/edit-plan/cases.json`:
+  глава из четырёх абзацев и команда «Удали последний абзац.»; эталонный
+  итог — первые три абзаца. SUT — `LlmPort.planEdit({ instruction,
+  chapterText })`, итог пересчитывается доменным контрактом
+  `src/domain/edit-plan.ts` (`parseModelEditPlan`, `buildEditPlan`,
+  `applyEditOperations`, `splitParagraphs`); записанный `previewText`
+  источником истины не является, правила схемы, области и применения
+  операций не дублируются.
+- **Отчёт и вердикт.** В JSON-отчёте и stdout одни и те же поля: `caseId`,
+  `success`, `critical`, `failureClass` (`none` — успех, `ordinary` —
+  обычная ошибка, `critical` — критическая), `reasons`,
+  `expectedParagraphs`, `actualParagraphs` и `meta` (`mode`, `provider`,
+  `model`, `timestamp`). `critical` — вред тексту главы при zero tolerance:
+  пустой итог либо потеря/искажение/перестановка/дублирование текста,
+  который эталон сохраняет. Несовпадение без вреда и ошибки планирования —
+  обычная ошибка (`ordinary`, `critical=false`).
+- **Запуск.** Из каталога `app/`:
+  `npm run eval:edit-plan` — живой прогон через `LlmPort.planEdit` (нужен
+  ключ выбранного провайдера в окружении или локальном `app/.env`);
+  `npm run eval:edit-plan -- --fixture fixture.json` — офлайн-прогон по
+  записанной фикстуре без сети, токенов и `.env`;
+  `npm run eval:edit-plan -- --fixture fixture.json --out report.json` —
+  офлайн-прогон с записью JSON-отчёта в файл; `--out report.json` — запись
+  отчёта живого прогона; `--help`/`-h` — справка. Код возврата `0` — отчёт
+  сформирован (независимо от вердикта, включая `--help`), ненулевой — ошибка
+  запуска (аргументы, датасет, конфигурация или ключ, фикстура, запись
+  отчёта).
+- **Изоляция.** Eval не входит в `npm test`, `npm run lint`, `npm run build`,
+  CI и гейты оркестратора: это отдельный скрипт `eval:edit-plan` в
+  `package.json`. Обычные тесты среза `test/eval-edit-plan.test.ts` идут в
+  `npm test` без сети, токенов и `.env` (фейковый SUT/`fetch`). Подробности,
+  формат фикстуры и примеры отчёта — в
+  [README среза](scripts/eval/edit-plan/README.md).
+
 Расчёт p50/p95 можно проверить без базы:
 
 ```sh

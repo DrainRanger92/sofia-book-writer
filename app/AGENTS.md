@@ -114,6 +114,12 @@ cutover T-033 или упрощении спеки 013; их имена оста
   Library, сборка сканируется на секреты и Telegram SDK. Opt-in live-тесты
   включаются только `TEST_DATABASE_URL`; `npm run lint` проверяет оба
   `tsconfig`, `npm run build` собирает backend и UI.
+- **Eval плана правки — не гейт.** Запускается по запросу через
+  `npm run eval:edit-plan` и не входит в `npm test`, `npm run lint`,
+  `npm run build` и гейты оркестратора (подробности —
+  `scripts/eval/edit-plan/README.md`). Домен `src/domain/edit-plan.ts` —
+  источник истины и под eval не меняется; правила схемы, области и применения
+  операций не дублируются.
 - **Провайдеры по умолчанию.** ASR — Groq (`ASR_PROVIDER` пуст или `groq`), без
   резерва Gemini; LLM — opencode-go (`LLM_PROVIDER` пуст или `opencode-go`),
   модель `OPENCODE_GO_MODEL` (пусто = `deepseek-v4.1-flash`), необязательная
