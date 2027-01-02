@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.116.0 — цикл 64, 2027-01-02
+
+- T-001 Грейдер eval плана правки на доменном контракте: `success`, `critical`, `reasons`
+- T-002 Датасет `E-001` и валидация при старте прогона
+- T-003 Режимы SUT — live через `LlmPort.planEdit`, `--fixture` и фейк в тестах
+- T-004 CLI `npm run eval:edit-plan`, JSON-отчёт и скрипт в `package.json`
+- T-005 README eval в `app/scripts/eval/edit-plan/`
+
 ## 0.115.0 — цикл 63, 2026-12-31
 
 - T-006 Грейдер eval: критическая ошибка — вред тексту главы (zero tolerance), несовпадение без вреда — обычная
